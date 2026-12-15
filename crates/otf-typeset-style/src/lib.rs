@@ -40,3 +40,8 @@ pub use values::*;
 
 /// The Tailwind release Typeset's class table follows.
 pub const TAILWIND_VERSION: &str = generated::TAILWIND_VERSION;
+
+// The README examples run as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

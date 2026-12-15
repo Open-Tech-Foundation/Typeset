@@ -1,0 +1,463 @@
+//! The box tree: elements and text sorted into block, inline and flex boxes
+//! as CSS's display types make them, with anonymous blocks where inline and
+//! block content mix.
+
+use otf_typeset_style::{ComputedStyle, Display, Position, Styles};
+use otf_typeset_tree::{Error, ImageSource, Node, NodePath, Segment, Text, Tree};
+
+/// A box.
+#[derive(Debug)]
+pub(crate) struct BoxNode {
+    /// Unique in the tree, for caches.
+    pub id: usize,
+    /// Index into the arena of styles.
+    pub style: usize,
+    /// The element's index in document order; `None` for anonymous boxes.
+    pub node: Option<usize>,
+    /// The element's step in node paths, for errors.
+    pub segment: Option<Segment>,
+    pub kind: BoxKind,
+    /// `absolute` or `fixed`: out of flow.
+    pub out_of_flow: bool,
+}
+
+#[derive(Debug)]
+pub(crate) enum BoxKind {
+    /// A block container whose children are block-level.
+    Flow(Vec<BoxNode>),
+    /// A block container holding one inline formatting context.
+    Inline(Vec<InlineItem>),
+    /// A flex container and its items.
+    Flex(Vec<BoxNode>),
+    /// An image, with its intrinsic size in CSS px.
+    Image {
+        node: usize,
+        width: f32,
+        height: f32,
+    },
+}
+
+/// One piece of inline content.
+#[derive(Debug)]
+pub(crate) enum InlineItem {
+    /// Text in a style (its parent element's).
+    Text { text: String, style: usize },
+    /// An inline element starts.
+    Open { style: usize, node: usize },
+    /// The innermost open inline element ends.
+    Close,
+    /// An inline-block or inline image: one unbreakable object.
+    Atomic(BoxNode),
+    /// An absolutely positioned box among the text.
+    OutOfFlow(BoxNode),
+    /// A forced line break (`br`), in its parent's style.
+    Break { style: usize },
+}
+
+/// The intrinsic size of an image, in CSS px.
+pub type ImageSize<'a> = &'a dyn Fn(usize, &ImageSource) -> Result<(f32, f32), Error>;
+
+pub(crate) struct Builder<'a> {
+    pub styles: Vec<ComputedStyle>,
+    image_size: ImageSize<'a>,
+    next_id: usize,
+    next_style: usize,
+    path: NodePath,
+}
+
+/// What one child turns into.
+enum Built {
+    None,
+    Block(BoxNode),
+    Inline(Vec<InlineItem>),
+}
+
+impl<'a> Builder<'a> {
+    pub(crate) fn new(styles: &Styles, image_size: ImageSize<'a>) -> Self {
+        Self {
+            styles: styles.iter().cloned().collect(),
+            image_size,
+            next_id: 0,
+            next_style: 0,
+            path: NodePath::new(),
+        }
+    }
+
+    fn id(&mut self) -> usize {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    fn anonymous(&mut self, parent: usize, display: Display) -> usize {
+        let parent = self
+            .styles
+            .get(parent)
+            .cloned()
+            .unwrap_or_else(ComputedStyle::initial);
+        let mut style = ComputedStyle::inherit(&parent);
+        style.display = display;
+        self.styles.push(style);
+        self.styles.len() - 1
+    }
+
+    /// The root's box: always block-level.
+    pub(crate) fn root(&mut self, tree: &Tree) -> Result<Option<BoxNode>, Error> {
+        let root = tree.root();
+        let segment = Segment::root(root.name()).with_id(root.id());
+        Ok(match self.node(root, segment)? {
+            Built::None => None,
+            Built::Block(b) => Some(b),
+            Built::Inline(items) => {
+                // An inline root still makes a block of its own.
+                let style = self.anonymous(0, Display::Block);
+                let id = self.id();
+                Some(BoxNode {
+                    id,
+                    style,
+                    node: None,
+                    segment: None,
+                    kind: BoxKind::Inline(items),
+                    out_of_flow: false,
+                })
+            }
+        })
+    }
+
+    fn style(&self, index: usize) -> &ComputedStyle {
+        // Every element has a style; the arena is built from them all.
+        self.styles
+            .get(index)
+            .unwrap_or_else(|| unreachable_style())
+    }
+
+    fn node(&mut self, node: &Node, segment: Segment) -> Result<Built, Error> {
+        let index = match node {
+            Node::Text(_) => return Ok(Built::None),
+            _ => {
+                let index = self.next_style;
+                self.next_style += 1;
+                index
+            }
+        };
+        self.path.push(segment.clone());
+        let built = self.element(node, index, segment);
+        let built = built.map_err(|e| {
+            if e.path().is_some() {
+                e
+            } else {
+                e.at(&self.path)
+            }
+        });
+        self.path.pop();
+        built
+    }
+
+    fn element(&mut self, node: &Node, index: usize, segment: Segment) -> Result<Built, Error> {
+        let style = self.style(index);
+        let display = style.display;
+        let out_of_flow = matches!(style.position, Position::Absolute | Position::Fixed);
+        if display == Display::None {
+            self.skip_children(node);
+            return Ok(Built::None);
+        }
+        let id = self.id();
+        let make = |kind, out_of_flow| BoxNode {
+            id,
+            style: index,
+            node: Some(index),
+            segment: Some(segment.clone()),
+            kind,
+            out_of_flow,
+        };
+        let kind = match node {
+            Node::Image(image) => {
+                let (width, height) = (self.image_size)(index, &image.src)?;
+                BoxKind::Image {
+                    node: index,
+                    width,
+                    height,
+                }
+            }
+            Node::Vector(_) => {
+                return Err(Error::unsupported(
+                    "inline svg (it arrives with docs/PLAN.md T4)",
+                ));
+            }
+            Node::Text(_) => return Ok(Built::None),
+            Node::Element(element) => match display {
+                Display::Grid => {
+                    return Err(Error::unsupported(
+                        "display: grid (it arrives with docs/PLAN.md T4)",
+                    ));
+                }
+                Display::Table
+                | Display::TableHeaderGroup
+                | Display::TableRowGroup
+                | Display::TableFooterGroup
+                | Display::TableRow
+                | Display::TableCell => {
+                    return Err(Error::unsupported(
+                        "table layout (it arrives with docs/PLAN.md T4)",
+                    ));
+                }
+                Display::Flex => BoxKind::Flex(self.flex_items(&element.children, index)?),
+                Display::Inline if !out_of_flow => {
+                    let (blocks, items) = self.children(&element.children, index)?;
+                    if blocks {
+                        // A block inside an inline element: the element
+                        // becomes a block, a simplification of CSS's split.
+                        self.flow(items, index)
+                    } else {
+                        let mut all = vec![InlineItem::Open {
+                            style: index,
+                            node: index,
+                        }];
+                        all.extend(items.into_iter().filter_map(Piece::into_inline));
+                        all.push(InlineItem::Close);
+                        return Ok(Built::Inline(all));
+                    }
+                }
+                _ => {
+                    let (_, items) = self.children(&element.children, index)?;
+                    self.flow(items, index)
+                }
+            },
+        };
+        let b = make(kind, out_of_flow);
+        if out_of_flow {
+            return Ok(Built::Block(b));
+        }
+        Ok(match (display, &b.kind) {
+            (Display::InlineBlock | Display::Inline, _) => {
+                Built::Inline(vec![InlineItem::Atomic(b)])
+            }
+            _ => Built::Block(b),
+        })
+    }
+
+    /// Advances the style counter past a subtree that makes no boxes.
+    fn skip_children(&mut self, node: &Node) {
+        let mut stack: Vec<&Node> = match node {
+            Node::Element(e) => e.children.iter().collect(),
+            _ => Vec::new(),
+        };
+        while let Some(n) = stack.pop() {
+            match n {
+                Node::Text(_) => {}
+                Node::Element(e) => {
+                    self.next_style += 1;
+                    stack.extend(e.children.iter());
+                }
+                Node::Image(_) | Node::Vector(_) => self.next_style += 1,
+            }
+        }
+    }
+
+    /// A node's children as pieces, and whether any is block-level.
+    fn children(&mut self, children: &[Node], parent: usize) -> Result<(bool, Vec<Piece>), Error> {
+        let mut pieces = Vec::new();
+        let mut blocks = false;
+        let mut counts: std::collections::HashMap<&'static str, usize> =
+            std::collections::HashMap::new();
+        for child in children {
+            let count = counts.entry(child.name()).or_insert(0);
+            *count += 1;
+            match child {
+                Node::Text(text) => {
+                    let text = match text {
+                        Text::Literal(s) => s.clone(),
+                        // One page: both placeholders read 1.
+                        Text::PageNumber | Text::PageCount => "1".to_owned(),
+                        _ => String::new(),
+                    };
+                    pieces.push(Piece::Inline(InlineItem::Text {
+                        text,
+                        style: parent,
+                    }));
+                }
+                _ => {
+                    let is_br =
+                        matches!(child, Node::Element(e) if e.tag == otf_typeset_tree::Tag::Br);
+                    let segment = Segment::child(child.name(), *count).with_id(child.id());
+                    if is_br {
+                        let index = self.next_style;
+                        self.next_style += 1;
+                        if self.style(index).display != Display::None {
+                            pieces.push(Piece::Inline(InlineItem::Break { style: parent }));
+                        }
+                        continue;
+                    }
+                    match self.node(child, segment)? {
+                        Built::None => {}
+                        Built::Block(b) if b.out_of_flow => pieces.push(Piece::OutOfFlow(b)),
+                        Built::Block(b) => {
+                            blocks = true;
+                            pieces.push(Piece::Block(b));
+                        }
+                        Built::Inline(items) => pieces.extend(items.into_iter().map(Piece::Inline)),
+                    }
+                }
+            }
+        }
+        Ok((blocks, pieces))
+    }
+
+    /// A block container from pieces: inline runs among blocks go into
+    /// anonymous blocks.
+    fn flow(&mut self, pieces: Vec<Piece>, parent: usize) -> BoxKind {
+        let has_blocks = pieces.iter().any(|p| matches!(p, Piece::Block(_)));
+        if !has_blocks {
+            return BoxKind::Inline(pieces.into_iter().filter_map(Piece::into_inline).collect());
+        }
+        let mut boxes = Vec::new();
+        let mut run: Vec<InlineItem> = Vec::new();
+        for piece in pieces {
+            match piece {
+                Piece::Block(b) => {
+                    self.close_run(&mut run, &mut boxes, parent);
+                    boxes.push(b);
+                }
+                Piece::OutOfFlow(b) => {
+                    if run.is_empty() {
+                        boxes.push(b);
+                    } else {
+                        run.push(InlineItem::OutOfFlow(b));
+                    }
+                }
+                Piece::Inline(item) => run.push(item),
+            }
+        }
+        self.close_run(&mut run, &mut boxes, parent);
+        BoxKind::Flow(boxes)
+    }
+
+    fn close_run(&mut self, run: &mut Vec<InlineItem>, boxes: &mut Vec<BoxNode>, parent: usize) {
+        if run.is_empty() {
+            return;
+        }
+        let items = std::mem::take(run);
+        if is_blank(&items) {
+            // Only collapsible spaces: CSS makes an empty anonymous block.
+            for item in items {
+                if let InlineItem::OutOfFlow(b) = item {
+                    boxes.push(b);
+                }
+            }
+            return;
+        }
+        let style = self.anonymous(parent, Display::Block);
+        let id = self.id();
+        boxes.push(BoxNode {
+            id,
+            style,
+            node: None,
+            segment: None,
+            kind: BoxKind::Inline(items),
+            out_of_flow: false,
+        });
+    }
+
+    /// A flex container's items: each in-flow child is blockified; runs of
+    /// text become anonymous items.
+    fn flex_items(&mut self, children: &[Node], parent: usize) -> Result<Vec<BoxNode>, Error> {
+        let (_, pieces) = self.children(children, parent)?;
+        let mut items = Vec::new();
+        let mut run: Vec<InlineItem> = Vec::new();
+        for piece in pieces {
+            match piece {
+                Piece::Block(b) | Piece::OutOfFlow(b) => {
+                    self.close_run(&mut run, &mut items, parent);
+                    items.push(b);
+                }
+                Piece::Inline(InlineItem::Atomic(b)) => {
+                    self.close_run(&mut run, &mut items, parent);
+                    items.push(b);
+                }
+                Piece::Inline(item @ InlineItem::Open { .. }) if run.is_empty() => {
+                    // An inline element as a flex item: blockified, it
+                    // holds its own content.
+                    run.push(item);
+                }
+                Piece::Inline(item) => {
+                    let closes = matches!(item, InlineItem::Close);
+                    run.push(item);
+                    if closes
+                        && balanced(&run)
+                        && matches!(run.first(), Some(InlineItem::Open { .. }))
+                    {
+                        self.close_item(&mut run, &mut items);
+                    }
+                }
+            }
+        }
+        self.close_run(&mut run, &mut items, parent);
+        Ok(items)
+    }
+
+    /// An inline element that is a flex item: a block of its own content.
+    fn close_item(&mut self, run: &mut Vec<InlineItem>, items: &mut Vec<BoxNode>) {
+        let mut taken = std::mem::take(run);
+        let Some(InlineItem::Open { style, node }) = taken.first() else {
+            return;
+        };
+        let (style, node) = (*style, *node);
+        taken.remove(0);
+        taken.pop();
+        if let Some(s) = self.styles.get_mut(style) {
+            s.display = Display::Block;
+        }
+        let id = self.id();
+        items.push(BoxNode {
+            id,
+            style,
+            node: Some(node),
+            segment: None,
+            kind: BoxKind::Inline(taken),
+            out_of_flow: false,
+        });
+    }
+}
+
+fn balanced(items: &[InlineItem]) -> bool {
+    let mut depth = 0i32;
+    for item in items {
+        match item {
+            InlineItem::Open { .. } => depth += 1,
+            InlineItem::Close => depth -= 1,
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+/// Inline content with nothing but collapsible white space.
+fn is_blank(items: &[InlineItem]) -> bool {
+    items.iter().all(|item| match item {
+        InlineItem::Text { text, .. } => {
+            text.chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r'))
+        }
+        InlineItem::OutOfFlow(_) => true,
+        _ => false,
+    })
+}
+
+enum Piece {
+    Block(BoxNode),
+    OutOfFlow(BoxNode),
+    Inline(InlineItem),
+}
+
+impl Piece {
+    fn into_inline(self) -> Option<InlineItem> {
+        match self {
+            Piece::Inline(item) => Some(item),
+            Piece::OutOfFlow(b) => Some(InlineItem::OutOfFlow(b)),
+            Piece::Block(_) => None,
+        }
+    }
+}
+
+fn unreachable_style() -> &'static ComputedStyle {
+    static INITIAL: std::sync::OnceLock<ComputedStyle> = std::sync::OnceLock::new();
+    INITIAL.get_or_init(ComputedStyle::initial)
+}

@@ -1,0 +1,204 @@
+//! What layout produces: a tree of positioned boxes, text and images.
+
+use std::rc::Rc;
+
+use otf_fonts::Layout;
+use otf_typeset_style::ComputedStyle;
+
+use crate::fonts::Stack;
+
+/// A rectangle in CSS px.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub width: f32,
+    /// Height.
+    pub height: f32,
+}
+
+impl Rect {
+    /// A rectangle at (`x`, `y`) of this size.
+    pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+/// Four sides' sizes, in CSS px.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sides {
+    /// Top.
+    pub top: f32,
+    /// Right.
+    pub right: f32,
+    /// Bottom.
+    pub bottom: f32,
+    /// Left.
+    pub left: f32,
+}
+
+impl Sides {
+    pub(crate) fn horizontal(&self) -> f32 {
+        self.left + self.right
+    }
+
+    pub(crate) fn vertical(&self) -> f32 {
+        self.top + self.bottom
+    }
+}
+
+/// A laid-out page or image.
+#[derive(Debug)]
+pub struct Page {
+    /// Its width, in CSS px.
+    pub width: f32,
+    /// Its height, in CSS px.
+    pub height: f32,
+    /// The styles fragments point into: the tree's elements in document
+    /// order, then the anonymous boxes layout made.
+    pub styles: Vec<ComputedStyle>,
+    /// The page box: the whole page, holding the root element's fragment and
+    /// `fixed` boxes.
+    pub root: Fragment,
+}
+
+/// A box placed on the page.
+#[derive(Clone, Debug)]
+pub struct Fragment {
+    /// Its style, in [`Page::styles`].
+    pub style: usize,
+    /// Its element's index in document order (the tree's non-text nodes),
+    /// or `None` for a box layout made (the page, anonymous blocks).
+    pub node: Option<usize>,
+    /// The border box, relative to the parent fragment's border box (the
+    /// page's top left for the page's children).
+    pub rect: Rect,
+    /// Border widths, as laid out.
+    pub border: Sides,
+    /// Padding, as laid out.
+    pub padding: Sides,
+    /// What it holds besides child boxes.
+    pub content: Content,
+    /// Child boxes, in document order.
+    pub children: Vec<Fragment>,
+    /// It is positioned (`relative`, `absolute` or `fixed`) and so paints
+    /// after its parent's other children.
+    pub positioned: bool,
+}
+
+impl Fragment {
+    pub(crate) fn new(style: usize, node: Option<usize>, rect: Rect) -> Self {
+        Self {
+            style,
+            node,
+            rect,
+            border: Sides::default(),
+            padding: Sides::default(),
+            content: Content::None,
+            children: Vec::new(),
+            positioned: false,
+        }
+    }
+
+    /// Moves it by (`dx`, `dy`).
+    pub(crate) fn shift(&mut self, dx: f32, dy: f32) {
+        self.rect.x += dx;
+        self.rect.y += dy;
+    }
+}
+
+/// What a fragment holds besides child boxes.
+#[derive(Clone, Debug)]
+pub enum Content {
+    /// Nothing.
+    None,
+    /// Lines of text.
+    Text(Box<Text>),
+    /// An image: the element's index in document order, and the box its
+    /// pixels fill after `object-fit`, relative to the fragment.
+    Image {
+        /// The `img` element, in document order.
+        node: usize,
+        /// Where the image's pixels go, relative to the fragment's border
+        /// box; may reach outside the content box with `object-cover`.
+        dest: Rect,
+        /// The content box, which clips `dest`.
+        clip: Rect,
+    },
+    /// Where an absolutely positioned box would have been: used while
+    /// laying out, never in a finished page.
+    Placeholder(usize),
+}
+
+/// A paragraph: lines from Fonts' rich-text layout, with what painting needs
+/// to know about each span.
+#[derive(Clone, Debug)]
+pub struct Text {
+    /// Where the lines' coordinates start, relative to the fragment's border
+    /// box.
+    pub x: f32,
+    /// See [`x`](Self::x).
+    pub y: f32,
+    /// The lines.
+    pub layout: Layout,
+    /// The paragraph text the layout's ranges point into.
+    pub text: String,
+    /// The paragraph's own style, which sets the ellipsis.
+    pub base: TextSpan,
+    /// Each span of the layout: its style and fonts. Spans of inline boxes'
+    /// edges and atomic inlines are here too, with no stack.
+    pub spans: Vec<TextSpan>,
+    /// Inline boxes with backgrounds or borders, to paint behind the text.
+    pub boxes: Vec<InlineBox>,
+}
+
+/// One span of a paragraph.
+#[derive(Clone, Debug)]
+pub struct TextSpan {
+    /// Its style, in [`Page::styles`].
+    pub style: usize,
+    /// Its fonts; `None` for an atom.
+    pub stack: Option<Rc<Stack>>,
+    /// The font size, in CSS px.
+    pub size: f32,
+    /// Lines through it: decorations of its own and of the inline boxes it
+    /// is in, each with the colour of the box that set it.
+    pub decorations: Vec<SpanDecoration>,
+}
+
+/// A decoration a span draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpanDecoration {
+    /// Underline, or line-through.
+    pub underline: bool,
+    /// The style whose colour it takes.
+    pub style: usize,
+}
+
+/// An inline box (a `span` with a background, padding or a border): the
+/// spans it holds, so painting can find its runs on each line.
+#[derive(Clone, Debug)]
+pub struct InlineBox {
+    /// Its style, in [`Page::styles`].
+    pub style: usize,
+    /// Its element's index in document order.
+    pub node: Option<usize>,
+    /// The spans it holds, from its start edge to its end edge.
+    pub spans: std::ops::Range<usize>,
+    /// Its font's ascent above the baseline: the top of its content area.
+    pub ascent: f32,
+    /// Its font's descent below the baseline.
+    pub descent: f32,
+    /// Padding.
+    pub padding: Sides,
+    /// Border widths.
+    pub border: Sides,
+}

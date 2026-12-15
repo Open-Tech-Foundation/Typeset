@@ -1,0 +1,181 @@
+//! `render_image`: a page drawn by 2D-Engine's CPU renderer and encoded by
+//! Pixels.
+
+use otf_2d_engine_cpu::{
+    CpuRenderer, ImageView, PixelFormat, Pixmap, RenderParams, otf_fonts_core,
+};
+use otf_2d_engine_geom::Affine;
+use otf_pixels::{ChannelOrder, EncodeOptions, Format, Image};
+use otf_typeset_tree::{Error, Limit, Tree};
+
+use crate::{Color, PageOptions, Resources, render_page};
+
+/// An image file format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ImageFormat {
+    /// PNG, lossless.
+    Png,
+    /// JPEG at a quality from 1 to 100. It has no alpha: give a background.
+    Jpeg {
+        /// 1 to 100.
+        quality: u8,
+    },
+    /// WebP at a quality from 1 to 100.
+    WebP {
+        /// 1 to 100.
+        quality: u8,
+    },
+    /// AVIF at a quality from 1 to 100.
+    Avif {
+        /// 1 to 100.
+        quality: u8,
+    },
+    /// No file: the pixels, RGBA 8 bits a channel in sRGB with straight
+    /// alpha, row after row with no gaps.
+    Rgba,
+}
+
+/// How to render a page as an image.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ImageOptions {
+    /// The page: its size in CSS px, and its limits.
+    pub page: PageOptions,
+    /// The file format. Default PNG.
+    pub format: ImageFormat,
+    /// Device pixels per CSS px. Default 1; 2 renders a 1200 × 630 card as
+    /// 2400 × 1260 pixels.
+    pub scale: f32,
+    /// What the page is drawn on; `None` leaves it transparent. Default
+    /// white.
+    pub background: Option<Color>,
+    /// The most pixels the output may have. Default 64 million.
+    pub max_output_pixels: u64,
+}
+
+impl ImageOptions {
+    /// A PNG of a page `width` × `height` CSS px, at scale 1, on white.
+    pub fn new(width: f32, height: f32) -> Self {
+        Self {
+            page: PageOptions::new(width, height),
+            format: ImageFormat::Png,
+            scale: 1.0,
+            background: Some(Color::WHITE),
+            max_output_pixels: 64_000_000,
+        }
+    }
+
+    /// Sets the format.
+    #[must_use]
+    pub fn format(mut self, format: ImageFormat) -> Self {
+        self.format = format;
+        self
+    }
+
+    /// Sets the device-pixel ratio.
+    #[must_use]
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// Sets the background; `None` is transparent.
+    #[must_use]
+    pub fn background(mut self, background: Option<Color>) -> Self {
+        self.background = background;
+        self
+    }
+}
+
+/// Renders `tree` as one page and encodes it.
+///
+/// # Errors
+///
+/// As [`render_scenes`](crate::render_scenes), and `ERR_TYPESET_INVALID` for
+/// a scale that is not finite and positive or a quality outside 1 to 100;
+/// `ERR_TYPESET_LIMIT` past [`ImageOptions::max_output_pixels`].
+pub fn render_image(
+    tree: &Tree,
+    resources: &Resources,
+    options: &ImageOptions,
+) -> Result<Vec<u8>, Error> {
+    let (pixmap, width, height) = render_pixels(tree, resources, options)?;
+    let image = Image::from_linear_premultiplied(
+        width,
+        height,
+        width as usize * 4,
+        ChannelOrder::Rgba,
+        pixmap.data(),
+    )
+    .map_err(|e| Error::invalid(format!("encoding: {e}")))?;
+    let quality =
+        |q: u8| EncodeOptions::with_quality(q).map_err(|e| Error::invalid(format!("quality: {e}")));
+    let (format, encode) = match options.format {
+        ImageFormat::Png => (Format::Png, EncodeOptions::default()),
+        ImageFormat::Jpeg { quality: q } => (Format::Jpeg, quality(q)?),
+        ImageFormat::WebP { quality: q } => (Format::WebP, quality(q)?),
+        ImageFormat::Avif { quality: q } => (Format::Avif, quality(q)?),
+        ImageFormat::Rgba => (Format::Raw, EncodeOptions::default()),
+    };
+    image
+        .output(format, encode)
+        .bytes()
+        .map_err(|e| Error::invalid(format!("encoding: {e}")))
+}
+
+/// Renders `tree` to pixels: RGBA, alpha premultiplied in linear light.
+pub(crate) fn render_pixels(
+    tree: &Tree,
+    resources: &Resources,
+    options: &ImageOptions,
+) -> Result<(Pixmap, u32, u32), Error> {
+    let scale = options.scale;
+    if !(scale.is_finite() && scale > 0.0) {
+        return Err(Error::invalid(format!("scale {scale}")));
+    }
+    let page = &options.page;
+    if !(page.width.is_finite() && page.height.is_finite() && page.width > 0.0 && page.height > 0.0)
+    {
+        return Err(Error::invalid(format!(
+            "page size {} × {}",
+            page.width, page.height
+        )));
+    }
+    let width = (f64::from(page.width) * f64::from(scale)).ceil();
+    let height = (f64::from(page.height) * f64::from(scale)).ceil();
+    let max = options.max_output_pixels as f64;
+    if width * height > max || width > f64::from(u32::MAX) || height > f64::from(u32::MAX) {
+        return Err(Error::limit_exceeded(
+            Limit::OutputPixels,
+            usize::try_from(options.max_output_pixels).unwrap_or(usize::MAX),
+        ));
+    }
+    let (width, height) = (width as u32, height as u32);
+    let rendered = render_page(tree, resources, page)?;
+
+    // The renderer reads fonts through otf-fonts-core 0.5 (2D-Engine 0.2):
+    // the same bytes, parsed again.
+    let mut fonts = Vec::with_capacity(rendered.fonts.len());
+    for face in &rendered.fonts {
+        let font = otf_fonts_core::Font::from_bytes(face.font.data().clone(), face.font.index())
+            .map_err(|e| Error::invalid(format!("font: {e}")))?;
+        fonts.push(font);
+    }
+    let views: Vec<ImageView<'_>> = rendered
+        .images
+        .iter()
+        .map(|i| ImageView::new(&i.pixels, i.width, i.height, PixelFormat::Rgba8Premul))
+        .collect();
+
+    let mut pixmap = Pixmap::new(width, height, PixelFormat::Rgba8Premul);
+    let mut params: RenderParams<'_> = RenderParams::new(width, height);
+    params.base_color = options.background.unwrap_or(Color::TRANSPARENT);
+    params.transform = Affine::scale(f64::from(scale));
+    params.fonts = Some(&fonts);
+    params.images = Some(&views);
+    CpuRenderer::new()
+        .render(&rendered.scene, &mut pixmap.as_target(), &params)
+        .map_err(|e| Error::invalid(format!("rendering: {e}")))?;
+    Ok((pixmap, width, height))
+}

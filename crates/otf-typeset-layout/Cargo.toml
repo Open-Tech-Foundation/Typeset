@@ -11,5 +11,10 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[dependencies]
+otf-typeset-tree.workspace = true
+otf-typeset-style.workspace = true
+otf-fonts.workspace = true
+
 [lints]
 workspace = true

@@ -1,0 +1,24 @@
+{"type": "div", "className": "flex h-full w-full items-center justify-center bg-slate-100 p-6",
+  "children": [
+    {"type": "div", "className": "relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-white",
+     "children": [
+      {"type": "div", "className": "h-20 bg-linear-to-r from-sky-500 to-emerald-400"},
+      {"type": "div", "className": "absolute top-3 right-3 rounded-full bg-white/90 px-3 py-1 text-xs font-bold uppercase tracking-wider text-sky-700",
+       "children": [{"type": "#text", "text": "Speaker"}]},
+      {"type": "div", "className": "flex gap-4 px-6 pb-6", "children": [
+        {"type": "img", "src": "avatar.png",
+         "className": "-mt-10 h-20 w-20 shrink-0 rounded-full border-4 border-white object-cover"},
+        {"type": "div", "className": "min-w-0 flex-1 pt-3", "children": [
+          {"type": "h2", "className": "truncate text-xl font-bold text-slate-900",
+           "children": [{"type": "#text", "text": "Grace Brewster Murray Hopper"}]},
+          {"type": "p", "className": "text-sm text-slate-500",
+           "children": [{"type": "#text", "text": "Compilers · Navy · COBOL"}]}]}]},
+      {"type": "p", "className": "line-clamp-2 px-6 text-sm leading-5 text-slate-700", "children": [
+        {"type": "#text", "text": "Wrote the first compiler, popularised the word "},
+        {"type": "em", "className": "font-semibold text-slate-900", "children": [{"type": "#text", "text": "debugging"}]},
+        {"type": "#text", "text": " and argued, all her life, that it is easier to ask forgiveness than permission. This line is cut off."}]},
+      {"type": "div", "className": "flex flex-wrap gap-2 px-6 pt-4 pb-6", "children": [
+        {"type": "span", "className": "rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800", "children": [{"type": "#text", "text": "Keynote"}]},
+        {"type": "span", "className": "rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800", "children": [{"type": "#text", "text": "Hall A"}]},
+        {"type": "span", "className": "rounded-full border border-dashed border-slate-400 px-2.5 py-0.5 text-xs text-slate-600", "children": [{"type": "#text", "text": "09:30"}]},
+        {"type": "span", "className": "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800", "children": [{"type": "#text", "text": "Recorded"}]}]}]}]}

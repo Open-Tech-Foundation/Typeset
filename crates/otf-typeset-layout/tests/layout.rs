@@ -1,0 +1,566 @@
+//! Layout from JSON trees and Tailwind classes to boxes, checked against
+//! what a browser lays out for the same markup.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+use otf_typeset_layout::{Content, Fonts, Fragment, LayoutOptions, Page, Rect, layout};
+use otf_typeset_style::{Media, Theme, compute};
+use otf_typeset_tree::{Error, ErrorCode, ImageSource, Tree};
+
+const FONT: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/Cantarell-VF.otf");
+
+fn fonts() -> Fonts {
+    let mut fonts = Fonts::new();
+    fonts.add(FONT).unwrap();
+    fonts
+}
+
+fn images(_: usize, src: &ImageSource) -> Result<(f32, f32), Error> {
+    match src {
+        ImageSource::Key(k) if k == "wide" => Ok((200.0, 100.0)),
+        ImageSource::Key(k) if k == "square" => Ok((50.0, 50.0)),
+        _ => Err(Error::invalid("image: unknown")),
+    }
+}
+
+fn try_lay(json: &str, w: f32, h: f32) -> Result<Page, Error> {
+    let tree = Tree::from_json(json.as_bytes())?;
+    let styles = compute(&tree, &Theme::new(), Media::new(w, h))?;
+    layout(
+        &tree,
+        &styles,
+        &fonts(),
+        &LayoutOptions::new(w, h).image_size(&images),
+    )
+}
+
+fn lay(json: &str) -> Page {
+    try_lay(json, 400.0, 300.0).unwrap()
+}
+
+/// The fragment of element `node` (document order), with its border box in
+/// page coordinates.
+fn find(page: &Page, node: usize) -> (Rect, &Fragment) {
+    fn walk(f: &Fragment, x: f32, y: f32, node: usize) -> Option<(Rect, &Fragment)> {
+        let (x, y) = (x + f.rect.x, y + f.rect.y);
+        if f.node == Some(node) {
+            return Some((Rect::new(x, y, f.rect.width, f.rect.height), f));
+        }
+        f.children.iter().find_map(|c| walk(c, x, y, node))
+    }
+    walk(&page.root, 0.0, 0.0, node).unwrap_or_else(|| panic!("no fragment for node {node}"))
+}
+
+fn rect(page: &Page, node: usize) -> (f32, f32, f32, f32) {
+    let (r, _) = find(page, node);
+    (r.x, r.y, r.width, r.height)
+}
+
+fn close(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) {
+    let ok = [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)]
+        .iter()
+        .all(|(x, y)| (x - y).abs() < 0.01);
+    assert!(ok, "got {a:?}, expected {b:?}");
+}
+
+fn div(class: &str, children: &str) -> String {
+    format!(r#"{{"type": "div", "className": "{class}", "children": [{children}]}}"#)
+}
+
+#[test]
+fn blocks_stack_and_fill_the_line() {
+    let page = lay(&div(
+        "p-4",
+        &[div("h-10", ""), div("h-6 mx-8", "")].join(","),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 400.0, 16.0 + 40.0 + 24.0 + 16.0));
+    close(rect(&page, 1), (16.0, 16.0, 368.0, 40.0));
+    close(rect(&page, 2), (48.0, 56.0, 304.0, 24.0));
+}
+
+#[test]
+fn sibling_margins_collapse_to_the_larger() {
+    let page = lay(&div(
+        "",
+        &[div("h-10 mb-4", ""), div("h-10 mt-8", "")].join(","),
+    ));
+    close(rect(&page, 2), (0.0, 72.0, 400.0, 40.0));
+}
+
+#[test]
+fn negative_margins_collapse_with_positive_ones() {
+    let page = lay(&div(
+        "",
+        &[div("h-10 mb-8", ""), div("h-10 -mt-2", "")].join(","),
+    ));
+    // 32 + (−8) = 24.
+    close(rect(&page, 2), (0.0, 64.0, 400.0, 40.0));
+}
+
+#[test]
+fn a_first_child_margin_collapses_through_its_parent() {
+    // No border or padding on the parent: the child's top margin is the
+    // parent's (CSS 2 §8.3.1).
+    let page = lay(&div("", &[div("mt-4", &div("h-10 mt-8", ""))].join(",")));
+    close(rect(&page, 1), (0.0, 32.0, 400.0, 40.0));
+    close(rect(&page, 2), (0.0, 32.0, 400.0, 40.0));
+    // A border stops it.
+    let page = lay(&div(
+        "",
+        &[div("mt-4 border-t", &div("h-10 mt-8", ""))].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 16.0, 400.0, 1.0 + 32.0 + 40.0));
+    close(rect(&page, 2), (0.0, 49.0, 400.0, 40.0));
+}
+
+#[test]
+fn auto_margins_centre_a_block() {
+    let page = lay(&div("", &div("mx-auto w-40 h-4", "")));
+    close(rect(&page, 1), (120.0, 0.0, 160.0, 16.0));
+    let page = lay(&div("", &div("ml-auto w-40 h-4", "")));
+    close(rect(&page, 1), (240.0, 0.0, 160.0, 16.0));
+}
+
+#[test]
+fn sizes_are_border_box_and_clamped() {
+    let page = lay(&div("", &div("w-20 h-10 p-2 border-4", "")));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 40.0));
+    let page = lay(&div("", &div("w-1/2 max-w-24 min-h-12", "")));
+    close(rect(&page, 1), (0.0, 0.0, 96.0, 48.0));
+    // Padding and border win over a smaller width.
+    let page = lay(&div("", &div("w-2 px-4", "")));
+    close(rect(&page, 1), (0.0, 0.0, 32.0, 0.0));
+}
+
+#[test]
+fn percent_heights_resolve_against_a_definite_parent() {
+    let page = lay(&div("h-40", &div("h-1/2", "")));
+    close(rect(&page, 1), (0.0, 0.0, 400.0, 80.0));
+    // `h-full` on the root is the page.
+    let page = lay(&div("h-full", ""));
+    close(rect(&page, 0), (0.0, 0.0, 400.0, 300.0));
+}
+
+#[test]
+fn flex_row_grows_and_shrinks() {
+    let page = lay(&div(
+        "flex w-[300px]",
+        &[
+            div("w-20 h-4", ""),
+            div("grow h-4", ""),
+            div("w-10 h-4", ""),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 16.0));
+    close(rect(&page, 2), (80.0, 0.0, 180.0, 16.0));
+    close(rect(&page, 3), (260.0, 0.0, 40.0, 16.0));
+    // Too wide: shrink in proportion to size × shrink.
+    let page = lay(&div(
+        "flex w-[100px]",
+        &[div("w-[100px] h-4", ""), div("w-[100px] h-4", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 50.0, 16.0));
+    close(rect(&page, 2), (50.0, 0.0, 50.0, 16.0));
+    // `shrink-0` holds.
+    let page = lay(&div(
+        "flex w-[100px]",
+        &[div("w-[80px] shrink-0 h-4", ""), div("w-[100px] h-4", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 16.0));
+    close(rect(&page, 2), (80.0, 0.0, 20.0, 16.0));
+}
+
+#[test]
+fn flex_grow_respects_max_width() {
+    let page = lay(&div(
+        "flex w-[300px]",
+        &[div("grow max-w-20 h-4", ""), div("grow h-4", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 16.0));
+    close(rect(&page, 2), (80.0, 0.0, 220.0, 16.0));
+}
+
+#[test]
+fn flex_justify_and_align() {
+    let items = [div("w-10 h-4", ""), div("w-10 h-8", "")].join(",");
+    let page = lay(&div(
+        "flex h-20 w-[200px] justify-between items-center",
+        &items,
+    ));
+    close(rect(&page, 1), (0.0, 32.0, 40.0, 16.0));
+    close(rect(&page, 2), (160.0, 24.0, 40.0, 32.0));
+    let page = lay(&div("flex w-[200px] justify-center gap-4", &items));
+    close(rect(&page, 1), (52.0, 0.0, 40.0, 16.0));
+    close(rect(&page, 2), (108.0, 0.0, 40.0, 32.0));
+    // Stretch is the default: an item without a height fills the line.
+    let page = lay(&div(
+        "flex h-20",
+        &[div("w-10", ""), div("w-10 h-8", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 40.0, 80.0));
+    let page = lay(&div("flex w-[200px] justify-end", &items));
+    close(rect(&page, 2), (160.0, 0.0, 40.0, 32.0));
+}
+
+#[test]
+fn flex_auto_margins_take_free_space() {
+    let page = lay(&div(
+        "flex w-[200px]",
+        &[div("w-10 h-4", ""), div("ml-auto w-10 h-4", "")].join(","),
+    ));
+    close(rect(&page, 2), (160.0, 0.0, 40.0, 16.0));
+}
+
+#[test]
+fn flex_wrap_breaks_lines() {
+    let items: Vec<String> = (0..5).map(|_| div("w-20 h-4", "")).collect();
+    let page = lay(&div("flex flex-wrap w-[200px] gap-2", &items.join(",")));
+    // 80 + 8 + 80 = 168 fits, a third does not.
+    close(rect(&page, 2), (88.0, 0.0, 80.0, 16.0));
+    close(rect(&page, 3), (0.0, 24.0, 80.0, 16.0));
+    close(rect(&page, 5), (0.0, 48.0, 80.0, 16.0));
+    close(rect(&page, 0), (0.0, 0.0, 200.0, 64.0));
+}
+
+#[test]
+fn flex_column_with_reverse_and_grow() {
+    let page = lay(&div(
+        "flex flex-col h-40",
+        &[div("h-10", ""), div("grow", ""), div("h-10", "")].join(","),
+    ));
+    close(rect(&page, 2), (0.0, 40.0, 400.0, 80.0));
+    close(rect(&page, 3), (0.0, 120.0, 400.0, 40.0));
+    let page = lay(&div(
+        "flex flex-col-reverse h-40",
+        &[div("h-10", ""), div("h-4", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 120.0, 400.0, 40.0));
+    close(rect(&page, 2), (0.0, 104.0, 400.0, 16.0));
+    // Items centred across a column fit their content.
+    let page = lay(&div("flex flex-col items-center", &div("w-10 h-4", "")));
+    close(rect(&page, 1), (180.0, 0.0, 40.0, 16.0));
+}
+
+#[test]
+fn absolute_boxes_sit_in_their_positioned_ancestor() {
+    let page = lay(&div(
+        "p-10",
+        &div(
+            "relative h-40 w-40 m-4",
+            &[
+                div("absolute top-2 right-2 w-4 h-4", ""),
+                div("absolute inset-0", ""),
+            ]
+            .join(","),
+        ),
+    ));
+    close(rect(&page, 1), (56.0, 56.0, 160.0, 160.0));
+    close(
+        rect(&page, 2),
+        (56.0 + 160.0 - 8.0 - 16.0, 64.0, 16.0, 16.0),
+    );
+    // `inset-0` stretches to the padding box.
+    close(rect(&page, 3), (56.0, 56.0, 160.0, 160.0));
+    assert!(find(&page, 2).1.positioned);
+}
+
+#[test]
+fn absolute_without_offsets_stays_where_it_would_have_been() {
+    let page = lay(&div(
+        "relative",
+        &[div("h-10", ""), div("absolute w-4 h-4", ""), div("h-2", "")].join(","),
+    ));
+    close(rect(&page, 2), (0.0, 40.0, 16.0, 16.0));
+    // It takes no room in the flow.
+    close(rect(&page, 3), (0.0, 40.0, 400.0, 8.0));
+}
+
+#[test]
+fn fixed_boxes_sit_on_the_page() {
+    let page = lay(&div(
+        "relative m-10 h-20",
+        &div("fixed bottom-0 left-0 w-8 h-8", ""),
+    ));
+    close(rect(&page, 1), (0.0, 268.0, 32.0, 32.0));
+}
+
+#[test]
+fn absolute_auto_width_shrinks_to_fit() {
+    let page = lay(&div(
+        "relative h-20",
+        &div("absolute left-4 top-0 px-2", &div("w-10 h-4", "")),
+    ));
+    close(rect(&page, 1), (16.0, 0.0, 56.0, 16.0));
+}
+
+#[test]
+fn relative_offsets_move_without_reflow() {
+    let page = lay(&div(
+        "",
+        &[div("relative top-2 left-4 h-4", ""), div("h-4", "")].join(","),
+    ));
+    close(rect(&page, 1), (16.0, 8.0, 400.0, 16.0));
+    close(rect(&page, 2), (0.0, 16.0, 400.0, 16.0));
+}
+
+#[test]
+fn display_none_takes_no_room() {
+    let page = lay(&div(
+        "",
+        &[div("hidden h-10", &div("h-4", "")), div("h-4", "")].join(","),
+    ));
+    close(rect(&page, 3), (0.0, 0.0, 400.0, 16.0));
+}
+
+#[test]
+fn images_keep_their_ratio() {
+    let img = |class: &str, src: &str| {
+        format!(r#"{{"type": "img", "src": "{src}", "className": "{class}"}}"#)
+    };
+    // Preflight: block, max-width 100%.
+    let page = lay(&div("w-[100px]", &img("", "wide")));
+    close(rect(&page, 1), (0.0, 0.0, 100.0, 50.0));
+    let page = lay(&div("", &img("h-10", "wide")));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 40.0));
+    let page = lay(&div("", &img("w-20 h-20 object-cover", "wide")));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 80.0));
+    let Content::Image { dest, clip, .. } = &find(&page, 1).1.content else {
+        panic!("not an image")
+    };
+    // Covered: the height fills, the width overflows and is clipped.
+    assert!(
+        (dest.height - 80.0).abs() < 0.01 && (dest.width - 160.0).abs() < 0.01,
+        "{dest:?}"
+    );
+    assert!((dest.x + 40.0).abs() < 0.01, "{dest:?}");
+    assert_eq!(*clip, Rect::new(0.0, 0.0, 80.0, 80.0));
+    let page = lay(&div("", &img("w-20 h-20 object-contain", "wide")));
+    let Content::Image { dest, .. } = &find(&page, 1).1.content else {
+        panic!("not an image")
+    };
+    assert_eq!(*dest, Rect::new(0.0, 20.0, 80.0, 40.0));
+}
+
+#[test]
+fn text_wraps_and_sets_the_height() {
+    let text = r##"{"type": "#text", "text": "The quick brown fox jumps over the lazy dog, again and again and again."}"##;
+    let page = lay(&div("w-[120px] text-base leading-6", text));
+    let (r, f) = find(&page, 0);
+    let Content::Text(t) = &f.content else {
+        panic!("no text")
+    };
+    let lines = t.layout.lines.len();
+    assert!(lines >= 3, "{lines} lines");
+    assert!((r.height - 24.0 * lines as f32).abs() < 0.01, "{r:?}");
+    // One line, no wrapping, as wide as the page.
+    let page = lay(&div("whitespace-nowrap", text));
+    let Content::Text(t) = &find(&page, 0).1.content else {
+        panic!("no text")
+    };
+    assert_eq!(t.layout.lines.len(), 1);
+}
+
+#[test]
+fn line_clamp_and_truncate_end_with_an_ellipsis() {
+    let text = r##"{"type": "#text", "text": "The quick brown fox jumps over the lazy dog, again and again and again."}"##;
+    let page = lay(&div("w-[120px] line-clamp-2 leading-6", text));
+    let (r, f) = find(&page, 0);
+    let Content::Text(t) = &f.content else {
+        panic!("no text")
+    };
+    assert_eq!(t.layout.lines.len(), 2);
+    assert!(t.layout.truncated);
+    assert!((r.height - 48.0).abs() < 0.01);
+    let page = lay(&div("w-[120px] truncate", text));
+    let Content::Text(t) = &find(&page, 0).1.content else {
+        panic!("no text")
+    };
+    assert_eq!(t.layout.lines.len(), 1);
+    assert!(t.layout.lines[0].ellipsis);
+}
+
+#[test]
+fn text_inside_a_paragraph_follows_css_white_space() {
+    let text = r##"{"type": "#text", "text": "  a   b\n c  "}"##;
+    let page = lay(&div("", text));
+    let Content::Text(t) = &find(&page, 0).1.content else {
+        panic!("no text")
+    };
+    assert_eq!(t.text, "a b c ");
+}
+
+#[test]
+fn inline_blocks_sit_on_the_line() {
+    let children = [
+        r##"{"type": "#text", "text": "ab "}"##.to_owned(),
+        div("inline-block w-10 h-10", ""),
+        r##"{"type": "#text", "text": " cd"}"##.to_owned(),
+    ]
+    .join(",");
+    let page = lay(&div("leading-4", &children));
+    let (r, _) = find(&page, 1);
+    // On the baseline: its bottom edge on the text's baseline.
+    let Content::Text(t) = &find(&page, 0).1.content else {
+        panic!("no text")
+    };
+    let baseline = t.layout.lines[0].baseline;
+    assert!(
+        (r.y + r.height - baseline).abs() < 0.01,
+        "{r:?} baseline {baseline}"
+    );
+    assert!(r.x > 0.0);
+}
+
+#[test]
+fn inline_box_padding_takes_room_on_the_line() {
+    let plain = lay(&div("", r##"{"type": "#text", "text": "ab"}"##));
+    let padded = lay(&div(
+        "",
+        r##"{"type": "span", "className": "px-4", "children": [{"type": "#text", "text": "ab"}]}"##,
+    ));
+    let width = |p: &Page| {
+        let Content::Text(t) = &find(p, 0).1.content else {
+            panic!("no text")
+        };
+        t.layout.lines[0].width
+    };
+    assert!((width(&padded) - width(&plain) - 32.0).abs() < 0.01);
+}
+
+#[test]
+fn unsupported_layout_is_an_error_with_a_path() {
+    for (class, what) in [("grid", "grid"), ("table", "")] {
+        let json = div("", &div(class, ""));
+        let e = match try_lay(&json, 400.0, 300.0) {
+            Err(e) => e,
+            Ok(_) => panic!("{class} laid out"),
+        };
+        assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+        assert!(e.to_string().contains(what), "{e}");
+        assert!(e.path().is_some(), "{e}");
+    }
+    let e = try_lay(r#"{"type": "table", "children": []}"#, 400.0, 300.0).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+    let svg =
+        r#"{"type": "div", "children": [{"type": "svg", "viewBox": "0 0 24 24", "children": []}]}"#;
+    let e = try_lay(svg, 400.0, 300.0).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+    assert!(
+        e.to_string().contains("svg > ") || e.to_string().contains("svg"),
+        "{e}"
+    );
+}
+
+#[test]
+fn bad_input_is_an_error() {
+    let e = try_lay(&div("", ""), 0.0, 300.0).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    let e = try_lay(&div("", ""), f32::NAN, 300.0).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    // An image the sizer refuses names the image's node.
+    let e = try_lay(
+        &div("", r#"{"type": "img", "src": "missing"}"#),
+        400.0,
+        300.0,
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("img"), "{e}");
+    // Text with no fonts at all.
+    let tree = Tree::from_json(br##"{"type": "p", "children": [{"type": "#text", "text": "x"}]}"##)
+        .unwrap();
+    let styles = compute(&tree, &Theme::new(), Media::new(100.0, 100.0)).unwrap();
+    let e = layout(
+        &tree,
+        &styles,
+        &Fonts::new(),
+        &LayoutOptions::new(100.0, 100.0),
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("no fonts"), "{e}");
+}
+
+#[test]
+fn deep_trees_lay_out() {
+    // At the tree's default depth limit, every kind of box nests. Layout
+    // recurses once per level: a release build needs about 1.2 MB of stack
+    // here, a debug build about 5 MB, so this runs on an 8 MiB thread.
+    let run = || {
+        for class in [
+            "p-px",
+            "flex",
+            "flex flex-col items-center",
+            "relative",
+            "inline-block",
+        ] {
+            let mut json = String::new();
+            for _ in 0..255 {
+                json.push_str(&format!(
+                    r#"{{"type": "div", "className": "{class}", "children": ["#
+                ));
+            }
+            json.push_str(r##"{"type": "#text", "text": "x"}"##);
+            for _ in 0..255 {
+                json.push_str("]}");
+            }
+            let started = std::time::Instant::now();
+            try_lay(&json, 1000.0, 1000.0).unwrap();
+            // Polynomial, not exponential, in the depth: a flex item laid
+            // out twice per level would take years here.
+            assert!(
+                started.elapsed().as_secs() < 30,
+                "{class}: {:?}",
+                started.elapsed()
+            );
+        }
+    };
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(run)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn absolute_boxes_in_measured_flex_items_are_placed_once() {
+    // A column flex item is laid out to measure it and again at its final
+    // size; the absolute box inside must come out once.
+    let page = lay(&div(
+        "flex flex-col h-40",
+        &div("relative h-10", &div("absolute top-0 right-0 w-4 h-4", "")),
+    ));
+    fn count(f: &Fragment, node: usize) -> usize {
+        usize::from(f.node == Some(node)) + f.children.iter().map(|c| count(c, node)).sum::<usize>()
+    }
+    assert_eq!(count(&page.root, 2), 1);
+    close(rect(&page, 2), (384.0, 0.0, 16.0, 16.0));
+    // And through an inline-block, which is measured before it is placed.
+    let page = lay(&div(
+        "relative",
+        &div("inline-block", &div("absolute bottom-0 left-0 w-4 h-4", "")),
+    ));
+    assert_eq!(count(&page.root, 2), 1);
+}
+
+#[test]
+fn fixed_boxes_inside_absolute_ones_reach_the_page() {
+    let page = lay(&div(
+        "relative m-8 h-20",
+        &div(
+            "absolute top-2 left-2 w-10 h-10",
+            &div("fixed top-0 right-0 w-4 h-4", ""),
+        ),
+    ));
+    close(rect(&page, 2), (384.0, 0.0, 16.0, 16.0));
+}
+
+#[test]
+fn images_as_flex_items_keep_their_ratio() {
+    let img =
+        |class: &str| format!(r#"{{"type": "img", "src": "square", "className": "{class}"}}"#);
+    let page = lay(&div("flex", &[img("w-[8px]"), img("h-[2px]")].join(",")));
+    close(rect(&page, 1), (0.0, 0.0, 8.0, 8.0));
+    close(rect(&page, 2), (8.0, 0.0, 2.0, 2.0));
+}

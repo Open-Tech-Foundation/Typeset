@@ -15,7 +15,7 @@ target="$(rustc +nightly -vV | sed -n 's/^host: //p')"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root/fuzz"
 
-for fuzz_target in json; do
+for fuzz_target in json render; do
     mkdir -p "corpus/$fuzz_target" "seeds/$fuzz_target"
     cargo +nightly fuzz run --target "$target" "$fuzz_target" \
         "corpus/$fuzz_target" "seeds/$fuzz_target" \

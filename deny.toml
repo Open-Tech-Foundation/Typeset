@@ -14,6 +14,10 @@ version = 2
 confidence-threshold = 0.9
 allow = [
     "Apache-2.0",
+    # Fonts' shaping and layout (harfrust, read-fonts, ICU segmentation).
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
 ]
 # Our own crates are not published yet; they carry the workspace licence.
 private = { ignore = false }
@@ -35,3 +39,8 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# The golden-image harness, otf-2d-engine-testing, is not on crates.io on
+# purpose (docs/PLAN.md §8). It and the engine crates it builds come from
+# 2D-Engine at a pinned commit, for tests only: dev-dependencies are dropped
+# on publish.
+allow-git = ["https://github.com/Open-Tech-Foundation/2D-Engine"]

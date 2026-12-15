@@ -19,6 +19,10 @@ run = "cargo fmt --all --check"
 [tasks.clippy]
 run = "cargo clippy --workspace --all-targets"
 
+# `otf-typeset` without its default `raster` feature: layout and scenes only.
+[tasks."clippy:minimal"]
+run = "cargo clippy -p otf-typeset --no-default-features --lib"
+
 [tasks.test]
 run = "cargo test --workspace --lib --bins --tests --examples"
 
@@ -64,7 +68,7 @@ run = "./scripts/fuzz.sh"
 # What a pull request must pass, needing nothing beyond a Rust toolchain.
 # `msrv`, `deny` and `fuzz` need extra tools and run as their own CI jobs.
 [tasks.ci]
-deps = ["fmt", "clippy", "readmes", "test", "test:doc", "doc"]
+deps = ["fmt", "clippy", "clippy:minimal", "readmes", "test", "test:doc", "doc"]
 
 # Run before every `cargo publish`: Cargo cannot see this SHA-256 repository,
 # so it neither refuses a dirty tree nor records the commit.

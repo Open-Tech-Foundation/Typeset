@@ -1,0 +1,232 @@
+//! `render_image` and `render_scenes` from JSON to encoded images: formats,
+//! scale, background, images, limits and errors.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+use otf_pixels::{EncodeOptions, Format, Image, ImageDescriptor, PixelFormat};
+use otf_typeset::{
+    Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, Resources, Tree, render_image,
+    render_scenes,
+};
+
+const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
+
+fn resources() -> Resources {
+    let mut r = Resources::new();
+    r.add_font(FONT).unwrap();
+    r
+}
+
+fn tree(json: &str) -> Tree {
+    Tree::from_json(json.as_bytes()).unwrap()
+}
+
+fn rgba(tree: &Tree, r: &Resources, options: ImageOptions) -> Vec<u8> {
+    render_image(tree, r, &options.format(ImageFormat::Rgba)).unwrap()
+}
+
+fn pixel(data: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * width + x) * 4) as usize;
+    [data[i], data[i + 1], data[i + 2], data[i + 3]]
+}
+
+fn png(w: u32, h: u32, color: [u8; 4]) -> Vec<u8> {
+    let px: Vec<u8> = (0..w * h).flat_map(|_| color).collect();
+    Image::from_raw(ImageDescriptor::new(w, h, PixelFormat::Rgba8).unwrap(), px)
+        .unwrap()
+        .output(Format::Png, EncodeOptions::default())
+        .bytes()
+        .unwrap()
+}
+
+const BOXES: &str = r#"{"type": "div", "className": "h-full bg-white p-2", "children": [
+    {"type": "div", "className": "h-4 w-4 bg-[#ff0000]"}]}"#;
+
+#[test]
+fn boxes_paint_where_layout_put_them() {
+    let data = rgba(&tree(BOXES), &resources(), ImageOptions::new(20.0, 20.0));
+    assert_eq!(data.len(), 20 * 20 * 4);
+    // `p-2` is 8 px; the 16 px box runs off the page's edge.
+    assert_eq!(pixel(&data, 20, 5, 5), [255, 255, 255, 255]);
+    assert_eq!(pixel(&data, 20, 10, 10), [255, 0, 0, 255]);
+    assert_eq!(pixel(&data, 20, 19, 19), [255, 0, 0, 255]);
+    assert_eq!(pixel(&data, 20, 10, 5), [255, 255, 255, 255]);
+}
+
+#[test]
+fn scale_multiplies_the_pixels() {
+    let data = rgba(
+        &tree(BOXES),
+        &resources(),
+        ImageOptions::new(20.0, 20.0).scale(2.0),
+    );
+    assert_eq!(data.len(), 40 * 40 * 4);
+    // The red box starts at 16 device pixels now.
+    assert_eq!(pixel(&data, 40, 20, 20), [255, 0, 0, 255]);
+    assert_eq!(pixel(&data, 40, 12, 12), [255, 255, 255, 255]);
+    // A fractional size rounds up.
+    let data = rgba(&tree(BOXES), &resources(), ImageOptions::new(10.5, 10.0));
+    assert_eq!(data.len(), 11 * 10 * 4);
+}
+
+#[test]
+fn the_background_shows_where_nothing_is_drawn() {
+    let empty = tree(r#"{"type": "div"}"#);
+    let data = rgba(&empty, &resources(), ImageOptions::new(4.0, 4.0));
+    assert_eq!(pixel(&data, 4, 0, 0), [255, 255, 255, 255]);
+    let data = rgba(
+        &empty,
+        &resources(),
+        ImageOptions::new(4.0, 4.0).background(None),
+    );
+    assert_eq!(pixel(&data, 4, 0, 0)[3], 0);
+    let data = rgba(
+        &empty,
+        &resources(),
+        ImageOptions::new(4.0, 4.0).background(Some(Color::from_srgb8(0, 0, 255, 255))),
+    );
+    assert_eq!(pixel(&data, 4, 2, 2), [0, 0, 255, 255]);
+}
+
+#[test]
+fn every_format_encodes() {
+    let t = tree(BOXES);
+    let r = resources();
+    let cases: [(ImageFormat, &[u8]); 4] = [
+        (ImageFormat::Png, b"\x89PNG"),
+        (ImageFormat::Jpeg { quality: 85 }, b"\xFF\xD8\xFF"),
+        (ImageFormat::WebP { quality: 80 }, b"RIFF"),
+        (ImageFormat::Avif { quality: 60 }, b""),
+    ];
+    for (format, magic) in cases {
+        let bytes = render_image(&t, &r, &ImageOptions::new(20.0, 20.0).format(format)).unwrap();
+        assert!(bytes.starts_with(magic), "{format:?}");
+        // Each decodes back to the page's size.
+        let image = Image::from_stream(std::io::Cursor::new(bytes)).unwrap();
+        let d = image.descriptor().unwrap();
+        assert_eq!((d.width, d.height), (20, 20), "{format:?}");
+    }
+    let options = ImageOptions::new(20.0, 20.0).format(ImageFormat::Avif { quality: 60 });
+    let bytes = render_image(&t, &r, &options).unwrap();
+    assert_eq!(&bytes[4..8], b"ftyp");
+}
+
+#[test]
+fn a_bad_quality_is_an_error() {
+    let options = ImageOptions::new(20.0, 20.0).format(ImageFormat::Jpeg { quality: 0 });
+    let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("quality"), "{e}");
+}
+
+#[test]
+fn images_by_key_and_by_bytes() {
+    let mut r = resources();
+    r.add_image("red", png(4, 2, [255, 0, 0, 255]));
+    let t = tree(
+        r#"{"type": "div", "className": "flex", "children": [
+        {"type": "img", "src": "red", "className": "w-[8px]"},
+        {"type": "img", "src": "red", "className": "h-[2px]"}]}"#,
+    );
+    let data = rgba(&t, &r, ImageOptions::new(20.0, 20.0));
+    // 4 × 2 scaled to 8 × 4, then the same image at its own ratio.
+    assert_eq!(pixel(&data, 20, 2, 2), [255, 0, 0, 255]);
+    assert_eq!(pixel(&data, 20, 2, 6), [255, 255, 255, 255]);
+    assert_eq!(pixel(&data, 20, 10, 1), [255, 0, 0, 255]);
+    let scenes = render_scenes(&t, &r, &PageOptions::new(20.0, 20.0)).unwrap();
+    assert_eq!(scenes[0].images.len(), 2);
+    assert_eq!(scenes[0].images[0].width, 4);
+    // Bytes in the tree, from Rust.
+    use otf_typeset_tree::{Image as ImageNode, ImageSource, Node};
+    let node = Node::Image(ImageNode::new(ImageSource::Bytes(png(
+        2,
+        2,
+        [0, 0, 255, 255],
+    ))));
+    let t = Tree::new(node).unwrap();
+    let data = rgba(&t, &resources(), ImageOptions::new(2.0, 2.0));
+    assert_eq!(pixel(&data, 2, 1, 1), [0, 0, 255, 255]);
+}
+
+#[test]
+fn image_errors_name_the_image() {
+    let t = tree(r#"{"type": "div", "children": [{"type": "img", "src": "nope"}]}"#);
+    let e = render_image(&t, &resources(), &ImageOptions::new(20.0, 20.0)).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("\"nope\""), "{e}");
+    let mut r = resources();
+    r.add_image("junk", b"not an image".to_vec());
+    let t = tree(r#"{"type": "img", "src": "junk"}"#);
+    let e = render_image(&t, &r, &ImageOptions::new(20.0, 20.0)).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("\"junk\""), "{e}");
+}
+
+#[test]
+fn limits_stop_large_images_and_outputs() {
+    let mut r = resources();
+    r.add_image("big", png(100, 100, [0, 0, 0, 255]));
+    let t = tree(r#"{"type": "img", "src": "big"}"#);
+    let mut options = ImageOptions::new(20.0, 20.0);
+    options.page.max_image_pixels = 9_999;
+    let e = render_image(&t, &r, &options).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Limit);
+    assert_eq!(e.limit(), Some(Limit::ImagePixels));
+    assert!(e.to_string().contains("max_image_pixels"), "{e}");
+    let mut options = ImageOptions::new(100.0, 100.0).scale(2.0);
+    options.max_output_pixels = 39_999;
+    let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
+    assert_eq!(e.limit(), Some(Limit::OutputPixels));
+    for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let options = ImageOptions::new(20.0, 20.0).scale(bad);
+        let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Invalid, "scale {bad}");
+        let e =
+            render_image(&tree(BOXES), &resources(), &ImageOptions::new(bad, 20.0)).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Invalid, "width {bad}");
+    }
+}
+
+#[test]
+fn text_without_fonts_is_an_error() {
+    let t = tree(r##"{"type": "p", "children": [{"type": "#text", "text": "Hi"}]}"##);
+    let e = render_image(&t, &Resources::new(), &ImageOptions::new(20.0, 20.0)).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("no fonts"), "{e}");
+}
+
+#[test]
+fn what_cannot_be_drawn_is_an_error_not_dropped() {
+    let t = tree(
+        r#"{"type": "div", "children": [{"type": "div", "className": "mix-blend-multiply h-4"}]}"#,
+    );
+    let e = render_image(&t, &resources(), &ImageOptions::new(20.0, 20.0)).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported);
+    assert!(e.to_string().contains("mix-blend-mode"), "{e}");
+}
+
+#[test]
+fn text_draws_in_its_colour() {
+    let t = tree(
+        r##"{"type": "div", "className": "h-full bg-black p-1 text-[48px] leading-none text-[#00ff00]",
+        "children": [{"type": "#text", "text": "HHH"}]}"##,
+    );
+    let data = rgba(&t, &resources(), ImageOptions::new(120.0, 60.0));
+    let green = (0..120)
+        .flat_map(|x| (0..60).map(move |y| (x, y)))
+        .filter(|&(x, y)| {
+            let [r, g, b, _] = pixel(&data, 120, x, y);
+            g > 200 && r < 60 && b < 60
+        })
+        .count();
+    assert!(green > 100, "{green} green pixels");
+    // Scenes carry the faces their runs use.
+    let scenes = render_scenes(&t, &resources(), &PageOptions::new(120.0, 60.0)).unwrap();
+    assert_eq!(scenes[0].fonts.len(), 1);
+}
+
+#[test]
+fn the_same_input_renders_the_same_bytes() {
+    let a = render_image(&tree(BOXES), &resources(), &ImageOptions::new(20.0, 20.0)).unwrap();
+    let b = render_image(&tree(BOXES), &resources(), &ImageOptions::new(20.0, 20.0)).unwrap();
+    assert_eq!(a, b);
+}

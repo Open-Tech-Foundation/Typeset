@@ -38,6 +38,7 @@ jobs:
       - uses: ./.github/actions/setup-tsr
       - run: tsr fmt
       - run: tsr clippy
+      - run: tsr clippy:minimal
       - run: tsr readmes
 
   docs:

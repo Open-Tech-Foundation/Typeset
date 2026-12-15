@@ -10,6 +10,30 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+# The test font (OFL) and golden images stay in the repository.
+exclude = ["tests/fonts", "tests/golden"]
+
+[features]
+default = ["raster"]
+## Images: decoding `img` sources and `render_image`.
+raster = ["dep:otf-2d-engine-cpu", "dep:otf-pixels"]
+
+[dependencies]
+otf-typeset-tree.workspace = true
+otf-typeset-style.workspace = true
+otf-typeset-layout.workspace = true
+otf-fonts.workspace = true
+otf-2d-engine-draw.workspace = true
+otf-2d-engine-geom.workspace = true
+otf-2d-engine-color.workspace = true
+otf-2d-engine-scene.workspace = true
+otf-2d-engine-cpu = { workspace = true, optional = true }
+otf-pixels = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Golden images. Not on crates.io on purpose (docs/PLAN.md §8): a git
+# dependency pinned to a commit, dropped when this crate is published.
+otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "a0c865dd0112db92bead0165db815643a6f3caee" }
 
 [lints]
 workspace = true

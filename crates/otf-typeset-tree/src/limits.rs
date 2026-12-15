@@ -14,6 +14,11 @@ pub enum Limit {
     Nodes,
     /// [`Limits::max_text_bytes`].
     TextBytes,
+    /// The render options' `max_image_pixels`: pixels of all images,
+    /// decoded.
+    ImagePixels,
+    /// The render options' `max_output_pixels`: pixels of a rendered image.
+    OutputPixels,
 }
 
 impl Limit {
@@ -25,6 +30,8 @@ impl Limit {
             Self::Depth => "max_depth",
             Self::Nodes => "max_nodes",
             Self::TextBytes => "max_text_bytes",
+            Self::ImagePixels => "max_image_pixels",
+            Self::OutputPixels => "max_output_pixels",
         }
     }
 
@@ -36,6 +43,8 @@ impl Limit {
             Self::Depth => format!("nested deeper than {max} levels"),
             Self::Nodes => format!("more than {max} nodes"),
             Self::TextBytes => format!("more than {max} bytes of text"),
+            Self::ImagePixels => format!("images decode to more than {max} pixels"),
+            Self::OutputPixels => format!("the output is over {max} pixels"),
         }
     }
 }

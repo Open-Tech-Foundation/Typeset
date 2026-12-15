@@ -1,0 +1,37 @@
+//! Lay out and paint hostile JSON: every outcome is an error or a scene,
+//! without panicking, overflowing the stack or running away, whatever the
+//! classes, styles and nesting.
+#![no_main]
+
+use libfuzzer_sys::fuzz_target;
+use otf_typeset::{Limits, PageOptions, Resources, Tree, render_scenes};
+
+const FONT: &[u8] = include_bytes!("../../crates/otf-typeset/tests/fonts/Cantarell-VF.otf");
+
+thread_local! {
+    static RESOURCES: Resources = {
+        let mut r = Resources::new();
+        let _ = r.add_font(FONT);
+        r
+    };
+}
+
+fuzz_target!(|data: &[u8]| {
+    // Small enough that each input runs in milliseconds; depth still well
+    // past what real documents nest.
+    let limits = Limits::new()
+        .max_depth(48)
+        .max_nodes(512)
+        .max_json_values(4096)
+        .max_text_bytes(4096);
+    let Ok(tree) = Tree::from_json_with_limits(data, &limits) else {
+        return;
+    };
+    RESOURCES.with(|r| {
+        for (w, h) in [(400.0, 300.0), (1.0, 1.0)] {
+            if let Err(e) = render_scenes(&tree, r, &PageOptions::new(w, h)) {
+                let _ = e.to_string();
+            }
+        }
+    });
+});

@@ -120,6 +120,11 @@ impl Color {
         )))
     }
 
+    /// Whether it paints nothing: an RGB colour with no alpha.
+    pub fn is_transparent(&self) -> bool {
+        matches!(self, Self::Ink(Ink::Rgb(color)) if color.a <= 0.0)
+    }
+
     /// The colour with its alpha multiplied by `factor` (`0..=1`), as
     /// `color-mix(in oklab, C P%, transparent)` gives.
     pub fn with_alpha(self, factor: f32) -> Result<Self, String> {

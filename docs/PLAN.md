@@ -157,7 +157,7 @@ that ES-Runtime and Rust callers build: it changes rarely and carries its own
 semver. The Tailwind table changes with every Tailwind release; keeping the
 two apart means a Tailwind update never touches the contract crate.
 
-**Allowed dependencies:** `otf-fonts` 0.5+, `otf-2d-engine-{geom,color,scene,draw}`,
+**Allowed dependencies:** `otf-fonts` 0.6+, `otf-2d-engine-{geom,color,scene,draw}`,
 `otf-2d-engine-cpu` and `otf-pixels` (feature `raster`), `otf-2d-engine-svg`
 (feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
 
@@ -174,7 +174,10 @@ two apart means a Tailwind update never touches the contract crate.
 
 | Repo | Need | Needed by |
 |---|---|---|
-| Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph | T3 |
+| Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph. *Done:* `layout_spans` in otf-fonts 0.6, which T3 uses | T3 |
+| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. 0.2.0 reads fonts through `otf-fonts-core` 0.5, so `render_image` parses every face a second time for the renderer, and both generations are built | T5 |
+| 2D-Engine | The CPU renderer fills an even-odd path solid across whole 256 px tiles inside it (a 976 × 736 border ring fills from x = 256 to 768). Typeset draws rings non-zero with the inner edge reversed, which renders right; a fix keeps even-odd usable for inline SVG's `fill-rule` (T4) | T4 |
+| 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write` | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
@@ -196,6 +199,12 @@ two apart means a Tailwind update never touches the contract crate.
   `tsr tailwind` regenerates the fixture, and CI checks it is current.
 - **T3 — Single page and images.** Block, inline, flex and positioned layout;
   painting; `render_image`. *Check:* social card, badge and certificate goldens.
+  *Done:* the three goldens render byte for byte; layout tests check boxes
+  against what browsers lay out; a `render` fuzz target runs hostile JSON
+  through styles, layout and painting. Layout recurses once per nesting
+  level, about 2.5–4.5 KB of stack each in a release build (some 1.2 MB at
+  the default depth of 256); results are memoised, so nested flex containers
+  cost polynomial, not exponential, time.
 - **T3b — SVG.** `render_svg` on `otf-2d-engine-svg`. *Check:* the T3 goldens,
   rasterized back, match their PNG output within tolerance; the output
   validates against SVG 1.1.

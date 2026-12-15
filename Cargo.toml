@@ -31,7 +31,19 @@ authors = ["Open Tech Foundation <https://opentechf.org> and its contributors"]
 # Run-time dependencies are limited to the allowlist in docs/PLAN.md §8.
 [workspace.dependencies]
 otf-typeset-tree = { version = "0.1.0", path = "crates/otf-typeset-tree" }
+otf-typeset-style = { version = "0.1.0", path = "crates/otf-typeset-style" }
+otf-typeset-layout = { version = "0.1.0", path = "crates/otf-typeset-layout" }
 otf-2d-engine-draw = { version = "0.2.0", default-features = false }
+otf-2d-engine-geom = "0.2.0"
+otf-2d-engine-color = "0.2.0"
+otf-2d-engine-scene = "0.2.0"
+otf-2d-engine-cpu = "0.2.0"
+# Decoding images and encoding rendered ones. `raw` carries pixels between
+# Pixels and the renderer.
+otf-pixels = { version = "0.7.0", default-features = false, features = ["raw", "png", "jpeg", "webp", "avif"] }
+# Text: matching, shaping and rich-text layout. No system fonts, no bundled
+# ones: fonts come from the caller.
+otf-fonts = { version = "0.6.0", default-features = false, features = ["layout", "complex-scripts"] }
 
 [workspace.lints.rust]
 missing_docs = "deny"
