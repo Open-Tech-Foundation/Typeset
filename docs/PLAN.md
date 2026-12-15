@@ -145,14 +145,31 @@ writer allows it.
 ## 8. Crates and dependencies
 
 ```
+otf-typeset-tree    node types, node paths, limits, JSON reader, the shared
+                    error and path types
 otf-typeset-style   class parser, Tailwind table, theme, computed styles
 otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
 otf-typeset         painting into Scene; features: pdf, svg, raster
 ```
 
+Style and layout depend on `otf-typeset-tree`. The tree is the input contract
+that ES-Runtime and Rust callers build: it changes rarely and carries its own
+semver. The Tailwind table changes with every Tailwind release; keeping the
+two apart means a Tailwind update never touches the contract crate.
+
 **Allowed dependencies:** `otf-fonts` 0.5+, `otf-2d-engine-{geom,color,scene,draw}`,
 `otf-2d-engine-cpu` and `otf-pixels` (feature `raster`), `otf-2d-engine-svg`
 (feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
+
+**Where the 2D-Engine crates come from:**
+- `geom`, `color` and `scene` are on crates.io at 0.1.0; use those.
+- `draw` and `cpu` are not published yet. A release is being arranged before
+  T3. Until then Typeset does not depend on them, and never through local
+  path dependencies.
+- `otf-2d-engine-testing` stays `publish = false` on purpose. The golden
+  images take it as a git dev-dependency pinned to a commit, allowed for that
+  one crate in `deny.toml`. Dev-dependencies are dropped on publish, so CI
+  works and the published crates are unaffected.
 
 **Needed from the other repos:**
 
@@ -169,8 +186,10 @@ otf-typeset         painting into Scene; features: pdf, svg, raster
 
 - **T0 — Repository.** Workspace, CI (fmt, clippy, test, deny, fuzz build),
   `AGENTS.md`, changelog, release tooling as in the other repos, and a golden
-  image harness (reuse `otf-2d-engine-testing`).
-- **T1 — Tree.** Node types, validation with node paths, limits, JSON reader.
+  image harness (reuse `otf-2d-engine-testing`, §8; it arrives with the first
+  goldens in T3).
+- **T1 — Tree.** `otf-typeset-tree`: node types, validation with node paths,
+  limits, JSON reader.
   *Check:* fuzz target runs clean; every limit has a test.
 - **T2 — Style.** Class parser, Tailwind table, theme, `style` object, variants,
   D4 errors. *Check:* every supported class matches the Tailwind v4 fixture.

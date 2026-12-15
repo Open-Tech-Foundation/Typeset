@@ -1,0 +1,11 @@
+{ "type": "div", "className": "flex flex-col gap-4 p-8", "id": "invoice", "children": [
+  { "type": "h1", "className": "text-2xl font-bold", "children": [{ "type": "#text", "text": "Invoice" }] },
+  { "type": "table", "className": "w-full", "children": [
+    { "type": "thead", "children": [{ "type": "tr", "children": [
+      { "type": "th", "colSpan": 2, "children": [{ "type": "#text", "text": "Item" }] } ] }] },
+    { "type": "tbody", "children": [{ "type": "tr", "children": [
+      { "type": "td", "children": [{ "type": "#text", "text": "Coffee é 😀" }] },
+      { "type": "td", "style": { "textAlign": "right", "width": 80 }, "children": [{ "type": "#text", "text": "4.50" }] } ] }] } ] },
+  { "type": "a", "href": "#invoice", "children": [{ "type": "PageNumber" }, { "type": "#text", "text": " / " }, { "type": "PageCount" }] },
+  { "type": "img", "src": "logo", "className": "h-8" },
+  { "type": "br" } ] }

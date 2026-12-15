@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Run every fuzz target briefly: a regression gate, not a discovery campaign.
+# `-max_total_time` bounds each run; any crash fails it. fuzz/seeds/<target>
+# seeds each target. Needs cargo-fuzz and a nightly toolchain.
+#
+#   scripts/fuzz.sh [seconds-per-target]   (default 30)
+#
+# `--target` is the nightly toolchain's host, passed explicitly: cargo-fuzz
+# otherwise defaults to the triple it was itself built for, and a prebuilt
+# cargo-fuzz (as CI installs) is static musl, for which no std is installed.
+set -euo pipefail
+
+seconds="${1:-30}"
+target="$(rustc +nightly -vV | sed -n 's/^host: //p')"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root/fuzz"
+
+for fuzz_target in json; do
+    mkdir -p "corpus/$fuzz_target" "seeds/$fuzz_target"
+    cargo +nightly fuzz run --target "$target" "$fuzz_target" \
+        "corpus/$fuzz_target" "seeds/$fuzz_target" \
+        -- -max_total_time="$seconds" -rss_limit_mb=2048 -dict="$fuzz_target.dict"
+done

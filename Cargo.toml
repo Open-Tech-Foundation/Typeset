@@ -2,18 +2,22 @@
 #
 # Crates and dependency direction follow docs/PLAN.md §8:
 #
-#   style ← layout ← typeset
+#   tree ← style ← layout ← typeset   (layout also uses tree directly)
 #
+#   otf-typeset-tree    node types, node paths, limits, errors, JSON reader
 #   otf-typeset-style   class parser, Tailwind table, theme, computed styles
 #   otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
 #   otf-typeset         painting into a Scene; features: pdf, svg, raster
 [workspace]
 resolver = "3"
 members = [
+    "crates/otf-typeset-tree",
     "crates/otf-typeset-style",
     "crates/otf-typeset-layout",
     "crates/otf-typeset",
 ]
+# cargo-fuzz needs its own workspace: it builds with sanitizer flags on nightly.
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,24 @@
+[package]
+name = "otf-typeset-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: cargo-fuzz builds on nightly with sanitizer flags, which
+# must not leak into the main workspace's build.
+[workspace]
+
+[dependencies]
+# Dev-only fuzzing runtime, never shipped.
+libfuzzer-sys = "0.4.13"
+otf-typeset-tree = { path = "../crates/otf-typeset-tree" }
+
+[[bin]]
+name = "json"
+path = "fuzz_targets/json.rs"
+test = false
+doc = false
+bench = false

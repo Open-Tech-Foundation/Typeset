@@ -44,8 +44,13 @@ run = "cargo deny check"
 [tasks.readmes]
 run = "./scripts/check-package-readmes.sh"
 
+# A short run per target: a regression gate, not a discovery campaign. Needs
+# cargo-fuzz and nightly.
+[tasks.fuzz]
+run = "./scripts/fuzz.sh"
+
 # What a pull request must pass, needing nothing beyond a Rust toolchain.
-# `msrv` and `deny` need extra tools and run as their own CI jobs.
+# `msrv`, `deny` and `fuzz` need extra tools and run as their own CI jobs.
 [tasks.ci]
 deps = ["fmt", "clippy", "readmes", "test", "test:doc", "doc"]
 

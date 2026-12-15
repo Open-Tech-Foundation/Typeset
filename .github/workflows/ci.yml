@@ -72,3 +72,18 @@ jobs:
           tool: cargo-deny
       - uses: ./.github/actions/setup-tsr
       - run: tsr deny
+
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - uses: ./.github/actions/setup-tsr
+      - run: tsr fuzz
