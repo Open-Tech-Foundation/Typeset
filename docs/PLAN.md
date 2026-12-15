@@ -1,0 +1,216 @@
+# Typeset — Plan
+
+*An [Open Tech Foundation](https://opentechf.org/) project · draft 2026-12-15*
+
+> Lay out a tree of boxes and text, styled with Tailwind classes, into pages
+> and images: PDF, SVG, PNG, JPEG, WebP, AVIF. Pure Rust, no `unsafe`, no
+> JavaScript, no I/O. Bad input is an error that names the node, never a panic.
+
+No time estimates. Work is ordered tasks; a task is done when its checks pass.
+
+---
+
+## 1. Goal and non-goals
+
+**Goal:** the documents and images servers actually generate — invoices,
+receipts, statements, reports, certificates, tickets, labels, social cards —
+written as JSX with Tailwind classes, the way people and AI agents already
+write UI.
+
+**Non-goals:**
+- **A browser.** No HTML parsing, no CSS text, no selectors or cascade, no
+  floats, no scripting. Full-fidelity layout belongs to the browser project.
+- **Running JS.** The caller evaluates its templates; Typeset receives plain
+  data (§3).
+- **Fetching.** Images and fonts arrive as bytes.
+
+## 2. Decisions
+
+| # | Decision |
+|---|---|
+| D1 | Input is a data tree of four node kinds; tag names only pick default styles. |
+| D2 | Styling is Tailwind v4 utilities in `className`, plus a `style` object for one-off values. No CSS file. |
+| D3 | A `theme` option extends or overrides the default theme (colours, fonts, spacing, breakpoints), like Tailwind's `@theme`. |
+| D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. |
+| D5 | Layout: block, inline, flex, simple grid, tables, absolute/fixed. Fragmentation is designed in from the start, not added later. |
+| D6 | `fixed` boxes repeat on every page and are placed on the whole sheet, margins included, so headers and footers sit in the margins. This departs from CSS, where they are placed inside the page area; it is documented. |
+| D7 | Page numbers are placeholders (`<PageNumber/>`, `<PageCount/>`) filled in after pagination. No callbacks into the caller. |
+| D8 | Typeset paints straight into a 2D-Engine `Scene`; `otf-2d-engine-draw` stays the absolute-position API for images. Shared helpers (colour and SVG path parsing) come from `draw`. |
+| D9 | One scene per page, three kinds of output: PDF via `otf-pdf-write`, SVG via `otf-2d-engine-svg`, raster via `otf-2d-engine-cpu` plus the otf-pixels encoders. SVG text is written as glyph outlines, so it renders the same everywhere without embedded fonts. |
+| D10 | The JSX runtime, TypeScript types and the `runtime:` module live in ES-Runtime, not here. |
+
+## 3. Input model
+
+```jsonc
+{ "type": "div", "className": "flex gap-4 p-6", "style": { "width": 320 },
+  "id": "totals", "children": [
+    { "type": "#text", "text": "Total" },
+    { "type": "img", "src": "logo", "className": "h-8" },
+    { "type": "PageNumber" } ] }
+```
+
+- **Node kinds:** container (any tag), text, image (`img`), vector
+  (`svg` with `path`, `rect`, `circle`, `line`, `polyline`, `polygon` and `g`,
+  styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
+  icon sets such as Lucide, which agents use constantly.
+- **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
+  tfoot tr th td a img strong em b i u s small br hr code pre`. Any other tag
+  is an error.
+- **`src`:** a key into `resources.images`, or the bytes themselves.
+- **`a href`:** `https://…` becomes a link; `#id` jumps to the node with that
+  `id`.
+- **Rust API:** build the tree directly, or deserialize it from JSON (our own
+  small reader, with limits).
+
+## 4. Styling
+
+**Tailwind v4 subset:**
+- **Layout:** `block flex grid inline inline-block hidden`, `relative absolute
+  fixed`, `inset-*`, `overflow-hidden`.
+- **Box:** `w-* h-* min-* max-* size-*`, `p-* m-*` (negatives too), `gap-*`,
+  `space-x/y-*`, `border*`, `rounded*`, `divide-*`.
+- **Flex and grid:** `flex-row/col/wrap`, `grow`, `shrink`, `basis-*`,
+  `justify-* items-* self-* content-*`, `grid-cols-*`, `col-span-*`,
+  `grid-rows-*`.
+- **Text:** `font-*` (family, weight), `italic`, `text-*` (size, colour, align),
+  `leading-* tracking-*`, `underline line-through`,
+  `uppercase lowercase capitalize`, `truncate line-clamp-*`, `whitespace-*`,
+  `break-words`.
+- **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `from/via/to-*`),
+  `opacity-*`, `shadow-*`, `rotate-* scale-* translate-*`,
+  `mix-blend-*`, `object-contain/cover`.
+- **Print:** `break-before-* break-after-* break-inside-*`.
+
+**Value syntax and variants:**
+- Arbitrary values (`w-[120px]`, `text-[#0f766e]`) and the `/` opacity
+  modifier (`text-green-600/20`) are supported.
+- Breakpoint variants (`md:`, `lg:`) are checked against the page or image
+  width, and `print:` always applies.
+- `hover:`, `focus:`, `dark:` and the other state variants are errors (D4).
+- Units: CSS px (1/96 in) and `rem` = 16 px; the default spacing step is
+  0.25 rem.
+
+**Checked against Tailwind:** a committed fixture maps each supported class to
+the CSS that Tailwind v4 generates for it. The fixture is produced by a dev-only
+script; neither Tailwind nor Node is needed at build or run time.
+
+## 5. Layout and pagination
+
+**Layout:**
+- **Block and inline:** margins, padding and borders. Text lines come from
+  Fonts' rich-text layout (§8). Inline images and inline-blocks sit on the
+  line as atoms.
+- **Flex:** the full single-line and wrapping algorithm, including `grow`,
+  `shrink`, `basis` and `gap`.
+- **Grid (simple):** fixed, `fr` and `auto` tracks; `gap`; column and row
+  spans; items placed in order. No named areas and no subgrid.
+- **Table:** fixed and automatic column widths, and `colspan`. `rowspan` comes
+  later.
+
+**Pagination:**
+- **Lines:** a block breaks between lines. Orphans and widows default to 2.
+  Headings keep with the next block (`break-after: avoid`).
+- **Tables:** rows break between rows, `thead` and `tfoot` repeat on each
+  page, and a row stays whole unless it is taller than a page.
+- **Flex:** columns break between items; a flex row moves to the next page
+  whole.
+- **Explicit breaks** come from the `break-*` classes.
+- **Pages:** page size and margins are render options. `fixed` boxes repeat on
+  every page (D6), and page placeholders are filled in after all pages are
+  known (D7).
+
+## 6. Output
+
+| Function | Output |
+|---|---|
+| `render_pdf(tree, options)` | Pages via `PdfWriter::add_scene`. Also: links, `#id` jumps, bookmarks from `h1`–`h6`, metadata (title, author, `lang`) |
+| `render_svg(tree, options)` | One page as an SVG string: paths, gradients, clips, opacity and blend groups; images as data URIs; text as glyph outlines |
+| `render_image(tree, options)` | One page at `width × height`; PNG, JPEG, WebP or AVIF through otf-pixels; a device-pixel ratio option |
+| `render_scenes(tree, options)` | The page scenes, for callers that draw or write them themselves |
+
+JPEG images pass into the PDF without being decoded and re-encoded where the
+writer allows it.
+
+## 7. Security and limits
+
+- No I/O, no `unsafe`, no panics on any input. The JSON reader, the class
+  parser and layout are fuzzed.
+- **Limits, each with a default and an error naming the limit:** nodes, tree
+  depth, text bytes, pages, page and image size, decoded image pixels.
+- A cancel/budget hook is checked during layout and painting, not only
+  between pages.
+- **Text stays text.** Nothing is parsed as markup, so data cannot inject
+  anything.
+
+## 8. Crates and dependencies
+
+```
+otf-typeset-style   class parser, Tailwind table, theme, computed styles
+otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
+otf-typeset         painting into Scene; features: pdf, svg, raster
+```
+
+**Allowed dependencies:** `otf-fonts` 0.5+, `otf-2d-engine-{geom,color,scene,draw}`,
+`otf-2d-engine-cpu` and `otf-pixels` (feature `raster`), `otf-2d-engine-svg`
+(feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
+
+**Needed from the other repos:**
+
+| Repo | Need | Needed by |
+|---|---|---|
+| Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph | T3 |
+| 2D-Engine | `oklch()` in `parse_color` (Tailwind v4's palette) | T2 |
+| 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write` | T3b |
+| 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
+| PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
+| PDF | Releases on otf-fonts 0.5 so the dependency tree has a single otf-fonts version | T5 |
+
+## 9. Tasks
+
+- **T0 — Repository.** Workspace, CI (fmt, clippy, test, deny, fuzz build),
+  `AGENTS.md`, changelog, release tooling as in the other repos, and a golden
+  image harness (reuse `otf-2d-engine-testing`).
+- **T1 — Tree.** Node types, validation with node paths, limits, JSON reader.
+  *Check:* fuzz target runs clean; every limit has a test.
+- **T2 — Style.** Class parser, Tailwind table, theme, `style` object, variants,
+  D4 errors. *Check:* every supported class matches the Tailwind v4 fixture.
+- **T3 — Single page and images.** Block, inline, flex and positioned layout;
+  painting; `render_image`. *Check:* social card, badge and certificate goldens.
+- **T3b — SVG.** `render_svg` on `otf-2d-engine-svg`. *Check:* the T3 goldens,
+  rasterized back, match their PNG output within tolerance; the output
+  validates against SVG 1.1.
+  **First release** after T3b (covers what Satori and Takumi are used for).
+- **T4 — Tables, grid, inline SVG.** *Check:* invoice and report goldens on one
+  page; a Lucide icon set renders.
+- **T5 — Pages and PDF.** Fragmentation, repeating `fixed` boxes and `thead`,
+  page placeholders, links, bookmarks, metadata, `render_pdf`. *Check:* 40-page
+  statement golden. Every page's text extracts back through otf-pdf in order.
+- **T6 — Hardening.** Fuzzing the whole pipeline, limits under hostile trees,
+  committed benches against react-pdf, Satori and Takumi on the same templates.
+- **T7 — Agent corpus.** A committed set of templates written by AI agents
+  (invoice, receipt, report, card). *Check:* no unsupported-class errors beyond
+  those listed in the docs; every gap found is fixed or documented.
+
+**Later:**
+- PDF/A-3 with an attached invoice XML (Factur-X/ZUGFeRD), the second release
+  after T5.
+- Tagged PDF from tag meaning.
+- `rowspan`.
+- Vertical writing.
+
+## 10. ES-Runtime integration (its own D-number there)
+
+- A JSX runtime (`jsxImportSource`) that builds the plain tree. No React.
+- TypeScript types, including the Tailwind class strings where practical.
+- A `runtime:` module exposing `renderPdf` and `renderImage`. Work runs off the
+  isolate thread, uses the runtime's cancellation, and needs no capability:
+  bytes in, bytes out.
+- `deny.toml` gets an OFL-1.1 exception for the bundled Noto fallback
+  (accepted 2026-12-15).
+- Docs: one API reference page, one guide, one internals page.
+
+## 11. Open questions
+
+1. The module name in ES-Runtime: a new `runtime:typeset`, or functions
+   added to `runtime:pdf` and `runtime:images`?
+2. `<PageNumber/>` and `<PageCount/>`, or a page-counter class of our own?

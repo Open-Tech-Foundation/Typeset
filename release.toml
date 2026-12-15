@@ -1,0 +1,55 @@
+adapters = ["crates.io"]
+tag_format = "{name}@{version}"
+provider = "github"
+default_branch = "main"
+changelog_strategy = "curated"
+changelog_scope = "root"
+github_release_notes = "curated-changelog"
+
+[hooks]
+
+# Changes here never reach a published crate's code (docs, tests, examples),
+# so on their own they need no release.
+[publish.ignore_paths]
+otf-typeset = [
+    "**/*.md",
+    "**/tests/**",
+    "**/examples/**",
+]
+otf-typeset-layout = [
+    "**/*.md",
+    "**/tests/**",
+    "**/examples/**",
+]
+otf-typeset-style = [
+    "**/*.md",
+    "**/tests/**",
+    "**/examples/**",
+]
+
+[[package]]
+name = "otf-typeset"
+adapter = "crates.io"
+mode = "publish"
+matrix = false
+command = ""
+artifacts = ""
+manifest = "crates/otf-typeset/Cargo.toml"
+
+[[package]]
+name = "otf-typeset-layout"
+adapter = "crates.io"
+mode = "publish"
+matrix = false
+command = ""
+artifacts = ""
+manifest = "crates/otf-typeset-layout/Cargo.toml"
+
+[[package]]
+name = "otf-typeset-style"
+adapter = "crates.io"
+mode = "publish"
+matrix = false
+command = ""
+artifacts = ""
+manifest = "crates/otf-typeset-style/Cargo.toml"

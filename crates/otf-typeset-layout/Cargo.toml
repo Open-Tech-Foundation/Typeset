@@ -1,0 +1,15 @@
+[package]
+name = "otf-typeset-layout"
+description = "Typeset layout: the box tree, block, inline, flex, grid and table layout, and pagination."
+readme = "README.md"
+keywords = ["typesetting", "layout", "tailwind", "pdf", "svg"]
+categories = ["text-processing", "rendering"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true

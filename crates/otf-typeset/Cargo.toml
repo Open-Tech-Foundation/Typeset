@@ -1,0 +1,15 @@
+[package]
+name = "otf-typeset"
+description = "Lay out a tree of boxes and text, styled with Tailwind classes, into PDF, SVG and raster pages. Pure Rust, no unsafe."
+readme = "README.md"
+keywords = ["typesetting", "layout", "tailwind", "pdf", "svg"]
+categories = ["text-processing", "rendering"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true

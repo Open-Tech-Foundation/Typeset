@@ -1,0 +1,41 @@
+# Virtual workspace root for otf-typeset.
+#
+# Crates and dependency direction follow docs/PLAN.md §8:
+#
+#   style ← layout ← typeset
+#
+#   otf-typeset-style   class parser, Tailwind table, theme, computed styles
+#   otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
+#   otf-typeset         painting into a Scene; features: pdf, svg, raster
+[workspace]
+resolver = "3"
+members = [
+    "crates/otf-typeset-style",
+    "crates/otf-typeset-layout",
+    "crates/otf-typeset",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# The organisation's one Rust version, as in Fonts and 2D-Engine.
+rust-version = "1.98.1"
+license = "Apache-2.0"
+repository = "https://github.com/Open-Tech-Foundation/Typeset"
+authors = ["Open Tech Foundation <https://opentechf.org> and its contributors"]
+
+# Run-time dependencies are limited to the allowlist in docs/PLAN.md §8. A
+# `[workspace.dependencies]` table joins when a crate first depends on another;
+# Cargo warns about entries nothing uses.
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Bad input is an error that names the node, never a panic (docs/PLAN.md).
+# Tests opt back in through clippy.toml, where an unwrap is the assertion.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "warn"
