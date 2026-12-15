@@ -44,6 +44,18 @@ run = "cargo deny check"
 [tasks.readmes]
 run = "./scripts/check-package-readmes.sh"
 
+# Regenerates the Tailwind fixture and the generated theme and property order
+# from the pinned Tailwind release (scripts/tailwind/package.json). Needs Node;
+# building and testing do not. Run after changing the pin or the generator.
+[tasks.tailwind]
+run = "./scripts/tailwind.sh"
+
+# Fails if the committed fixture and generated code are not what the pinned
+# Tailwind gives.
+[tasks."tailwind:check"]
+deps = ["tailwind"]
+run = "git diff --exit-code -- crates/otf-typeset-style/tests/fixtures crates/otf-typeset-style/src/generated.rs"
+
 # A short run per target: a regression gate, not a discovery campaign. Needs
 # cargo-fuzz and nightly.
 [tasks.fuzz]

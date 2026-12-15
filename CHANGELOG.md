@@ -9,6 +9,23 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset-style:** styling (docs/PLAN.md T2). `compute` gives every
+  non-text node of a `Tree` its `ComputedStyle`: inherited values, tag
+  defaults (Tailwind's preflight on the browser's), the `space-*` and
+  `divide-*` rules a parent sets on its children, the node's classes in the
+  order Tailwind's CSS would have them, then its `style` object. `em`, `%`
+  font sizes, `vw` and `vh` resolve to px; `currentcolor`, `inherit`,
+  `bolder` and `lighter` resolve too. The Tailwind v4 subset of §4, with
+  arbitrary values (`w-[120px]`), `/` opacity modifiers, negatives and
+  fractions. `sm:` to `2xl:` apply against the page width given in `Media`;
+  `print:` always applies. `Theme` holds Tailwind 4.3.5's defaults and takes
+  overrides (`--color-brand`, `--spacing`, `--breakpoint-md`, fonts), as
+  `@theme` does. Any other class, variant or `style` property is an
+  `ERR_TYPESET_UNSUPPORTED` error with the node's path. Colours parse
+  through `otf-2d-engine-draw` 0.2.
+- A Tailwind fixture (`crates/otf-typeset-style/tests/fixtures/tailwind.json`),
+  generated from the pinned Tailwind release by `tsr tailwind`; the unit
+  tests check every class against it, and a CI job checks it is current.
 - **otf-typeset-tree:** the input tree (docs/PLAN.md T1), the contract
   ES-Runtime and Rust callers build. Four node kinds (`Element` for the 31
   tags, `Text` with `PageNumber` and `PageCount` placeholders, `Image`,

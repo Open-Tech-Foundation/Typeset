@@ -2,6 +2,8 @@
 name = "otf-typeset-style"
 description = "Typeset styling: the Tailwind v4 class parser and table, the theme, and computed styles."
 readme = "README.md"
+# The Tailwind fixture (1.6 MB) is for this repository's tests only.
+exclude = ["tests/fixtures"]
 keywords = ["typesetting", "layout", "tailwind", "pdf", "svg"]
 categories = ["text-processing", "rendering"]
 version.workspace = true
@@ -10,6 +12,15 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+
+[dependencies]
+otf-typeset-tree.workspace = true
+# Colour parsing, shared with painting (docs/PLAN.md D8).
+otf-2d-engine-draw.workspace = true
+
+[dev-dependencies]
+# Reads the Tailwind fixture in tests only.
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

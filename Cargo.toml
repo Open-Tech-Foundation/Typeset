@@ -28,9 +28,10 @@ license = "Apache-2.0"
 repository = "https://github.com/Open-Tech-Foundation/Typeset"
 authors = ["Open Tech Foundation <https://opentechf.org> and its contributors"]
 
-# Run-time dependencies are limited to the allowlist in docs/PLAN.md §8. A
-# `[workspace.dependencies]` table joins when a crate first depends on another;
-# Cargo warns about entries nothing uses.
+# Run-time dependencies are limited to the allowlist in docs/PLAN.md §8.
+[workspace.dependencies]
+otf-typeset-tree = { version = "0.1.0", path = "crates/otf-typeset-tree" }
+otf-2d-engine-draw = { version = "0.2.0", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "deny"

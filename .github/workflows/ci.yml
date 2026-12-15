@@ -87,3 +87,16 @@ jobs:
           tool: cargo-fuzz
       - uses: ./.github/actions/setup-tsr
       - run: tsr fuzz
+
+  # The committed Tailwind fixture and generated.rs must be what the pinned
+  # Tailwind release gives. Only this job needs Node.
+  tailwind:
+    name: tailwind fixture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-tsr
+      - run: tsr tailwind:check

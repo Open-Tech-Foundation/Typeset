@@ -162,10 +162,9 @@ two apart means a Tailwind update never touches the contract crate.
 (feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
 
 **Where the 2D-Engine crates come from:**
-- `geom`, `color` and `scene` are on crates.io at 0.1.0; use those.
-- `draw` and `cpu` are not published yet. A release is being arranged before
-  T3. Until then Typeset does not depend on them, and never through local
-  path dependencies.
+- `geom`, `color`, `scene`, `draw` and `cpu` are on crates.io at 0.2.0; use
+  those, never local path dependencies. `otf-typeset-style` parses colours
+  with `draw`'s `parse_color` (D8).
 - `otf-2d-engine-testing` stays `publish = false` on purpose. The golden
   images take it as a git dev-dependency pinned to a commit, allowed for that
   one crate in `deny.toml`. Dev-dependencies are dropped on publish, so CI
@@ -176,11 +175,10 @@ two apart means a Tailwind update never touches the contract crate.
 | Repo | Need | Needed by |
 |---|---|---|
 | Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph | T3 |
-| 2D-Engine | `oklch()` in `parse_color` (Tailwind v4's palette) | T2 |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write` | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
-| PDF | Releases on otf-fonts 0.5 so the dependency tree has a single otf-fonts version | T5 |
+| PDF | A release on 2D-Engine 0.2 and otf-fonts 0.5. `otf-pdf-write` 0.3.0 still depends on 2D-Engine 0.1 and otf-fonts 0.3, so its `Scene` is a different type from the 0.2 scenes Typeset paints, and both generations would be built | T5 |
 
 ## 9. Tasks
 
@@ -193,6 +191,9 @@ two apart means a Tailwind update never touches the contract crate.
   *Check:* fuzz target runs clean; every limit has a test.
 - **T2 — Style.** Class parser, Tailwind table, theme, `style` object, variants,
   D4 errors. *Check:* every supported class matches the Tailwind v4 fixture.
+  *Done:* 7,925 classes and 34 class sets match Tailwind 4.3.5's CSS and sort
+  order; 51 real Tailwind classes Typeset lacks fail as unsupported.
+  `tsr tailwind` regenerates the fixture, and CI checks it is current.
 - **T3 — Single page and images.** Block, inline, flex and positioned layout;
   painting; `render_image`. *Check:* social card, badge and certificate goldens.
 - **T3b — SVG.** `render_svg` on `otf-2d-engine-svg`. *Check:* the T3 goldens,

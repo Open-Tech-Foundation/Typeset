@@ -1,0 +1,1318 @@
+//! CSS values: the types computed styles hold, and the parsers for the CSS
+//! text that theme variables, arbitrary values (`w-[120px]`) and `style`
+//! objects are written in.
+//!
+//! Parsers return a plain message on failure; callers add which class or
+//! property it was.
+
+use otf_2d_engine_draw::{Ink, parse_color};
+
+/// px per CSS unit. `rem` is fixed at 16 px (docs/PLAN.md §4).
+const PX_PER_REM: f32 = 16.0;
+const PX_PER_IN: f32 = 96.0;
+
+/// A length. Computed styles hold only `Px` and `Percent`; the rest are
+/// resolved when styles are computed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    /// CSS px (1/96 in).
+    Px(f32),
+    /// A multiple of the font size (of the parent, for `font-size`).
+    Em(f32),
+    /// A percentage of what the property refers to, resolved by layout.
+    Percent(f32),
+    /// A percentage of the page or image width.
+    Vw(f32),
+    /// A percentage of the page or image height.
+    Vh(f32),
+}
+
+impl Length {
+    /// Zero px.
+    pub const ZERO: Length = Length::Px(0.0);
+
+    fn negate(self) -> Self {
+        match self {
+            Self::Px(v) => Self::Px(-v),
+            Self::Em(v) => Self::Em(-v),
+            Self::Percent(v) => Self::Percent(-v),
+            Self::Vw(v) => Self::Vw(-v),
+            Self::Vh(v) => Self::Vh(-v),
+        }
+    }
+
+    fn is_negative(self) -> bool {
+        match self {
+            Self::Px(v) | Self::Em(v) | Self::Percent(v) | Self::Vw(v) | Self::Vh(v) => v < 0.0,
+        }
+    }
+}
+
+/// `width`, `height`, their minimums and maximums, and `flex-basis`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    /// `auto`.
+    Auto,
+    /// `none`, for maximums.
+    None,
+    /// `min-content`.
+    MinContent,
+    /// `max-content`.
+    MaxContent,
+    /// `fit-content`.
+    FitContent,
+    /// A length.
+    Length(Length),
+}
+
+/// A length or `auto`: margins and insets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LengthAuto {
+    /// `auto`.
+    Auto,
+    /// A length.
+    Length(Length),
+}
+
+/// A corner radius.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Radius {
+    /// A length.
+    Length(Length),
+    /// As round as the box allows (`rounded-full`).
+    Full,
+}
+
+/// `line-height`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineHeight {
+    /// `normal`.
+    Normal,
+    /// A multiple of the font size; inherited as the number.
+    Number(f32),
+    /// A length.
+    Length(Length),
+}
+
+/// A colour.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Color {
+    /// A colour from `otf-2d-engine-draw`'s parser, alpha included.
+    Ink(Ink),
+    /// `currentcolor`, times an alpha (from `text-current/50`).
+    CurrentColor(f32),
+    /// `inherit`: the parent's value of the same property.
+    Inherit,
+}
+
+impl Color {
+    /// Fully transparent.
+    pub fn transparent() -> Self {
+        Self::Ink(Ink::Rgb(otf_2d_engine_draw::Color::from_rgba_f32(
+            0.0, 0.0, 0.0, 0.0,
+        )))
+    }
+
+    /// Opaque black.
+    pub fn black() -> Self {
+        Self::Ink(Ink::Rgb(otf_2d_engine_draw::Color::from_rgba_f32(
+            0.0, 0.0, 0.0, 1.0,
+        )))
+    }
+
+    /// The colour with its alpha multiplied by `factor` (`0..=1`), as
+    /// `color-mix(in oklab, C P%, transparent)` gives.
+    pub fn with_alpha(self, factor: f32) -> Result<Self, String> {
+        match self {
+            Self::Ink(Ink::Rgb(color)) => {
+                Ok(Self::Ink(Ink::Rgb(color.with_alpha_multiplied(factor))))
+            }
+            Self::CurrentColor(alpha) => Ok(Self::CurrentColor(alpha * factor)),
+            Self::Ink(_) => Err("an opacity on a print colour".into()),
+            Self::Inherit => Err("an opacity on \"inherit\"".into()),
+        }
+    }
+}
+
+/// `display`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Display {
+    /// `block`.
+    Block,
+    /// `inline`.
+    Inline,
+    /// `inline-block`.
+    InlineBlock,
+    /// `flex`.
+    Flex,
+    /// `grid`.
+    Grid,
+    /// `none`.
+    None,
+    /// A `table`'s default.
+    Table,
+    /// A `thead`'s default.
+    TableHeaderGroup,
+    /// A `tbody`'s default.
+    TableRowGroup,
+    /// A `tfoot`'s default.
+    TableFooterGroup,
+    /// A `tr`'s default.
+    TableRow,
+    /// A `th`'s or `td`'s default.
+    TableCell,
+}
+
+/// `position`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Position {
+    /// `static`.
+    Static,
+    /// `relative`.
+    Relative,
+    /// `absolute`.
+    Absolute,
+    /// `fixed`: repeated on every page, placed on the whole sheet (D6).
+    Fixed,
+}
+
+/// `overflow`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overflow {
+    /// `visible`.
+    Visible,
+    /// `hidden`.
+    Hidden,
+}
+
+/// `border-*-style`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderStyle {
+    /// `none`.
+    None,
+    /// `solid`.
+    Solid,
+    /// `dashed`.
+    Dashed,
+    /// `dotted`.
+    Dotted,
+}
+
+/// `flex-direction`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlexDirection {
+    /// `row`.
+    Row,
+    /// `row-reverse`.
+    RowReverse,
+    /// `column`.
+    Column,
+    /// `column-reverse`.
+    ColumnReverse,
+}
+
+/// `flex-wrap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlexWrap {
+    /// `nowrap`.
+    Nowrap,
+    /// `wrap`.
+    Wrap,
+    /// `wrap-reverse`.
+    WrapReverse,
+}
+
+/// `justify-content` and `align-content`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentAlign {
+    /// `normal`.
+    Normal,
+    /// `flex-start`.
+    Start,
+    /// `flex-end`.
+    End,
+    /// `center`.
+    Center,
+    /// `space-between`.
+    SpaceBetween,
+    /// `space-around`.
+    SpaceAround,
+    /// `space-evenly`.
+    SpaceEvenly,
+    /// `stretch`.
+    Stretch,
+}
+
+/// `align-items`, and `align-self` other than `auto`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemAlign {
+    /// `normal`, which behaves as `stretch`.
+    Normal,
+    /// `flex-start`.
+    Start,
+    /// `flex-end`.
+    End,
+    /// `center`.
+    Center,
+    /// `baseline`.
+    Baseline,
+    /// `stretch`.
+    Stretch,
+}
+
+/// `align-self`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelfAlign {
+    /// `auto`: the parent's `align-items`.
+    Auto,
+    /// Any other value.
+    Item(ItemAlign),
+}
+
+/// One edge of a grid track's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Breadth {
+    /// A length.
+    Length(Length),
+    /// A share of the free space (`fr`).
+    Fr(f32),
+    /// `auto`.
+    Auto,
+    /// `min-content`.
+    MinContent,
+    /// `max-content`.
+    MaxContent,
+}
+
+/// A grid track: its minimum and maximum size. `200px` is both, `1fr` is
+/// `auto` to `1fr`, `minmax(0, 1fr)` is `0` to `1fr`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Track {
+    /// The minimum.
+    pub min: Breadth,
+    /// The maximum.
+    pub max: Breadth,
+}
+
+/// `grid-template-columns` and `grid-template-rows`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tracks {
+    /// `none`: implicit tracks only.
+    None,
+    /// Explicit tracks, `repeat()` expanded.
+    List(Vec<Track>),
+}
+
+/// `grid-column`, as far as Typeset places items: in order, spanning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridSpan {
+    /// `auto`: one track.
+    Auto,
+    /// `span N / span N`.
+    Span(u32),
+    /// `1 / -1`: every explicit track.
+    Full,
+}
+
+/// `font-weight`. Computed styles hold only `Weight`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontWeight {
+    /// 1 to 1000.
+    Weight(u16),
+    /// `bolder` than the parent.
+    Bolder,
+    /// `lighter` than the parent.
+    Lighter,
+}
+
+/// `font-style`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontStyle {
+    /// `normal`.
+    Normal,
+    /// `italic`.
+    Italic,
+}
+
+/// `text-align`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    /// `left` (`start`, for left-to-right text).
+    Left,
+    /// `center`.
+    Center,
+    /// `right` (`end`).
+    Right,
+    /// `justify`.
+    Justify,
+}
+
+/// `text-decoration-line`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Decoration {
+    /// `underline`.
+    pub underline: bool,
+    /// `line-through`.
+    pub line_through: bool,
+}
+
+/// `text-transform`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextTransform {
+    /// `none`.
+    None,
+    /// `uppercase`.
+    Uppercase,
+    /// `lowercase`.
+    Lowercase,
+    /// `capitalize`.
+    Capitalize,
+}
+
+/// `text-overflow`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextOverflow {
+    /// `clip`.
+    Clip,
+    /// `ellipsis`.
+    Ellipsis,
+}
+
+/// `white-space`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhiteSpace {
+    /// `normal`.
+    Normal,
+    /// `nowrap`.
+    Nowrap,
+    /// `pre`.
+    Pre,
+    /// `pre-line`.
+    PreLine,
+    /// `pre-wrap`.
+    PreWrap,
+    /// `break-spaces`.
+    BreakSpaces,
+}
+
+/// `overflow-wrap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverflowWrap {
+    /// `normal`.
+    Normal,
+    /// `break-word`.
+    BreakWord,
+}
+
+/// Line clamping (`line-clamp-*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineClamp {
+    /// No clamp.
+    None,
+    /// At most this many lines, the last ending in an ellipsis.
+    Lines(u32),
+}
+
+/// Where a linear gradient points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GradientDirection {
+    /// An angle in degrees, clockwise from "to top".
+    Angle(f32),
+    /// `to` a side or corner: `x` is -1 (left), 0 or 1 (right), `y` is -1
+    /// (top), 0 or 1 (bottom).
+    To {
+        /// Horizontal.
+        x: i8,
+        /// Vertical.
+        y: i8,
+    },
+}
+
+/// The colour space a gradient blends in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interpolation {
+    /// sRGB.
+    Srgb,
+    /// Oklab, as Tailwind asks for.
+    Oklab,
+}
+
+/// A gradient stop.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GradientStop {
+    /// The colour.
+    pub color: Color,
+    /// Where it sits along the gradient, if given.
+    pub position: Option<Length>,
+}
+
+/// A `linear-gradient()`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinearGradient {
+    /// Its direction.
+    pub direction: GradientDirection,
+    /// The space it blends in.
+    pub interpolation: Interpolation,
+    /// Its stops, at least two.
+    pub stops: Vec<GradientStop>,
+}
+
+/// `background-image`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BackgroundImage {
+    /// `none`.
+    None,
+    /// A linear gradient.
+    Linear(LinearGradient),
+}
+
+/// `scale`, as factors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scale {
+    /// Horizontal.
+    pub x: f32,
+    /// Vertical.
+    pub y: f32,
+}
+
+/// `translate`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Translate {
+    /// Horizontal; a percentage is of the box's own width.
+    pub x: Length,
+    /// Vertical; a percentage is of the box's own height.
+    pub y: Length,
+}
+
+/// `mix-blend-mode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum BlendMode {
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    ColorDodge,
+    ColorBurn,
+    HardLight,
+    SoftLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+/// `object-fit`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectFit {
+    /// `fill`.
+    Fill,
+    /// `contain`.
+    Contain,
+    /// `cover`.
+    Cover,
+}
+
+/// `break-before` and `break-after`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum BreakBetween {
+    Auto,
+    Avoid,
+    AvoidPage,
+    Page,
+    Left,
+    Right,
+    Column,
+    All,
+}
+
+/// `break-inside`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum BreakInside {
+    Auto,
+    Avoid,
+    AvoidPage,
+    AvoidColumn,
+}
+
+// ---- Parsing ----------------------------------------------------------------
+
+/// Splits on whitespace outside parentheses and quotes.
+pub(crate) fn words(text: &str) -> Vec<&str> {
+    split_top(text, |c| c.is_ascii_whitespace())
+}
+
+/// Splits on commas outside parentheses and quotes, trimming each part.
+pub(crate) fn commas(text: &str) -> Vec<&str> {
+    split_top(text, |c| c == ',')
+        .into_iter()
+        .map(str::trim)
+        .collect()
+}
+
+fn split_top(text: &str, at: impl Fn(char) -> bool) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '(' => depth += 1,
+            None if c == ')' => depth -= 1,
+            None if depth == 0 && at(c) => {
+                if let Some(part) = text.get(start..i)
+                    && !part.trim().is_empty()
+                {
+                    parts.push(part);
+                }
+                start = i + c.len_utf8();
+            }
+            None => {}
+        }
+    }
+    if let Some(part) = text.get(start..)
+        && !part.trim().is_empty()
+    {
+        parts.push(part);
+    }
+    parts
+}
+
+/// `name(args)` as `(name, args)`, the name lowercased.
+pub(crate) fn function(text: &str) -> Option<(String, &str)> {
+    let text = text.trim();
+    let open = text.find('(')?;
+    let name = text.get(..open)?;
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return None;
+    }
+    let args = text.get(open + 1..)?.strip_suffix(')')?;
+    Some((name.to_ascii_lowercase(), args))
+}
+
+/// A CSS number: sign, digits, point, exponent; finite.
+pub(crate) fn number(text: &str) -> Option<f32> {
+    let text = text.trim();
+    let valid = !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'))
+        && text.bytes().any(|b| b.is_ascii_digit());
+    if !valid {
+        return None;
+    }
+    text.parse::<f32>().ok().filter(|n| n.is_finite())
+}
+
+/// Splits `12.5px` into `(12.5, "px")`.
+fn dimension(text: &str) -> Option<(f32, &str)> {
+    let text = text.trim();
+    let split = text
+        .char_indices()
+        .find(|&(i, c)| {
+            c.is_ascii_alphabetic() && !(matches!(c, 'e' | 'E') && exponent_at(text, i)) || c == '%'
+        })
+        .map_or(text.len(), |(i, _)| i);
+    let digits = text.get(..split)?;
+    if digits.ends_with(char::is_whitespace) {
+        return None;
+    }
+    let value = number(digits)?;
+    Some((value, text.get(split..)?))
+}
+
+/// Whether the `e` at `i` is an exponent (`1e3`), not a unit (`1em`).
+fn exponent_at(text: &str, i: usize) -> bool {
+    let next = text.get(i + 1..).and_then(|rest| rest.chars().next());
+    let prev_digit = text
+        .get(..i)
+        .and_then(|before| before.chars().last())
+        .is_some_and(|c| c.is_ascii_digit() || c == '.');
+    prev_digit
+        && match next {
+            Some(c) if c.is_ascii_digit() => true,
+            Some('+' | '-') => text
+                .get(i + 2..)
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(|c| c.is_ascii_digit()),
+            _ => false,
+        }
+}
+
+/// A length or percentage. Unitless 0 is 0 px.
+pub(crate) fn length(text: &str) -> Result<Length, String> {
+    let fail = || format!("\"{}\" is not a length", text.trim());
+    let (value, unit) = dimension(text).ok_or_else(fail)?;
+    Ok(match unit.to_ascii_lowercase().as_str() {
+        "" if value == 0.0 => Length::Px(0.0),
+        "px" => Length::Px(value),
+        "rem" => Length::Px(value * PX_PER_REM),
+        "em" => Length::Em(value),
+        "%" => Length::Percent(value),
+        "vw" | "dvw" | "svw" | "lvw" => Length::Vw(value),
+        "vh" | "dvh" | "svh" | "lvh" => Length::Vh(value),
+        "in" => Length::Px(value * PX_PER_IN),
+        "cm" => Length::Px(value * PX_PER_IN / 2.54),
+        "mm" => Length::Px(value * PX_PER_IN / 25.4),
+        "q" => Length::Px(value * PX_PER_IN / 101.6),
+        "pt" => Length::Px(value * PX_PER_IN / 72.0),
+        "pc" => Length::Px(value * PX_PER_IN / 6.0),
+        _ => return Err(fail()),
+    })
+}
+
+/// A length that must not be negative.
+pub(crate) fn non_negative(text: &str) -> Result<Length, String> {
+    let value = length(text)?;
+    if value.is_negative() {
+        return Err(format!("\"{}\" must not be negative", text.trim()));
+    }
+    Ok(value)
+}
+
+/// `value`, if it is not negative.
+pub(crate) fn non_negative_length(value: Length) -> Result<Length, String> {
+    if value.is_negative() {
+        return Err("a length must not be negative".into());
+    }
+    Ok(value)
+}
+
+/// A length, negated if `negative`.
+pub(crate) fn signed(value: Length, negative: bool) -> Length {
+    if negative { value.negate() } else { value }
+}
+
+/// An angle, in degrees.
+pub(crate) fn angle(text: &str) -> Result<f32, String> {
+    let fail = || format!("\"{}\" is not an angle", text.trim());
+    let (value, unit) = dimension(text).ok_or_else(fail)?;
+    Ok(match unit.to_ascii_lowercase().as_str() {
+        "deg" => value,
+        "" if value == 0.0 => 0.0,
+        "turn" => value * 360.0,
+        "rad" => value.to_degrees(),
+        "grad" => value * 0.9,
+        _ => return Err(fail()),
+    })
+}
+
+/// A number or a percentage, as a fraction (`50%` is 0.5).
+pub(crate) fn number_or_percent(text: &str) -> Result<f32, String> {
+    let fail = || format!("\"{}\" is not a number or a percentage", text.trim());
+    let (value, unit) = dimension(text).ok_or_else(fail)?;
+    match unit {
+        "" => Ok(value),
+        "%" => Ok(value / 100.0),
+        _ => Err(fail()),
+    }
+}
+
+pub(crate) fn size(text: &str) -> Result<Size, String> {
+    Ok(match text.trim() {
+        "auto" => Size::Auto,
+        "none" => Size::None,
+        "min-content" => Size::MinContent,
+        "max-content" => Size::MaxContent,
+        "fit-content" => Size::FitContent,
+        other => Size::Length(non_negative(other)?),
+    })
+}
+
+pub(crate) fn length_auto(text: &str) -> Result<LengthAuto, String> {
+    Ok(match text.trim() {
+        "auto" => LengthAuto::Auto,
+        other => LengthAuto::Length(length(other)?),
+    })
+}
+
+pub(crate) fn radius(text: &str) -> Result<Radius, String> {
+    let text = text.trim();
+    if text == "calc(infinity * 1px)" {
+        return Ok(Radius::Full);
+    }
+    Ok(Radius::Length(non_negative(text)?))
+}
+
+pub(crate) fn line_height(text: &str) -> Result<LineHeight, String> {
+    let text = text.trim();
+    if text == "normal" {
+        return Ok(LineHeight::Normal);
+    }
+    if let Some(value) = number(text) {
+        if value < 0.0 {
+            return Err(format!("\"{text}\" must not be negative"));
+        }
+        return Ok(LineHeight::Number(value));
+    }
+    Ok(LineHeight::Length(non_negative(text)?))
+}
+
+/// A colour: anything `otf-2d-engine-draw` parses, `currentcolor`,
+/// `inherit`, or `color-mix(in oklab, <colour> <percentage>, transparent)`.
+pub(crate) fn color(text: &str) -> Result<Color, String> {
+    let text = text.trim();
+    match text.to_ascii_lowercase().as_str() {
+        "currentcolor" => return Ok(Color::CurrentColor(1.0)),
+        "inherit" => return Ok(Color::Inherit),
+        _ => {}
+    }
+    if let Some((name, args)) = function(text)
+        && name == "color-mix"
+    {
+        let parts = commas(args);
+        let [space, mixed, other] = parts.as_slice() else {
+            return Err(format!("\"{text}\" is not a colour Typeset mixes"));
+        };
+        if !space.eq_ignore_ascii_case("in oklab") || !other.eq_ignore_ascii_case("transparent") {
+            return Err(format!("\"{text}\" is not a colour Typeset mixes"));
+        }
+        let mixed_words = words(mixed);
+        let (base, share) = match mixed_words.split_last() {
+            Some((last, rest)) if last.ends_with('%') && !rest.is_empty() => {
+                (rest.join(" "), number_or_percent(last)?)
+            }
+            _ => return Err(format!("\"{text}\" is not a colour Typeset mixes")),
+        };
+        return color(&base)?.with_alpha(share.clamp(0.0, 1.0));
+    }
+    parse_color(text)
+        .map(Color::Ink)
+        .map_err(|e| format!("\"{text}\" is not a colour ({e})"))
+}
+
+/// A font family list, names unquoted.
+pub(crate) fn font_family(text: &str) -> Result<Vec<String>, String> {
+    let mut families = Vec::new();
+    for part in commas(text) {
+        let name = if let Some(quoted) = part
+            .strip_prefix('"')
+            .and_then(|p| p.strip_suffix('"'))
+            .or_else(|| part.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')))
+        {
+            quoted.to_owned()
+        } else {
+            words(part).join(" ")
+        };
+        if name.is_empty() {
+            return Err(format!("\"{text}\" has an empty font family"));
+        }
+        families.push(name);
+    }
+    if families.is_empty() {
+        return Err("no font family".into());
+    }
+    Ok(families)
+}
+
+pub(crate) fn font_weight(text: &str) -> Result<FontWeight, String> {
+    Ok(match text.trim() {
+        "normal" => FontWeight::Weight(400),
+        "bold" => FontWeight::Weight(700),
+        "bolder" => FontWeight::Bolder,
+        "lighter" => FontWeight::Lighter,
+        other => match number(other) {
+            Some(w) if (1.0..=1000.0).contains(&w) && w.fract() == 0.0 => {
+                FontWeight::Weight(w as u16)
+            }
+            _ => return Err(format!("\"{other}\" is not a font weight from 1 to 1000")),
+        },
+    })
+}
+
+fn breadth(text: &str) -> Result<Breadth, String> {
+    let text = text.trim();
+    Ok(match text {
+        "auto" => Breadth::Auto,
+        "min-content" => Breadth::MinContent,
+        "max-content" => Breadth::MaxContent,
+        _ => match dimension(text) {
+            Some((value, "fr")) if value >= 0.0 => Breadth::Fr(value),
+            _ => Breadth::Length(non_negative(text)?),
+        },
+    })
+}
+
+fn track(text: &str) -> Result<Track, String> {
+    if let Some((name, args)) = function(text) {
+        if name != "minmax" {
+            return Err(format!("\"{text}\" is not a grid track"));
+        }
+        let [min, max] = commas(args)[..] else {
+            return Err(format!("\"{text}\" is not a grid track"));
+        };
+        return Ok(Track {
+            min: breadth(min)?,
+            max: breadth(max)?,
+        });
+    }
+    let value = breadth(text)?;
+    Ok(match value {
+        Breadth::Fr(_) => Track {
+            min: Breadth::Auto,
+            max: value,
+        },
+        _ => Track {
+            min: value,
+            max: value,
+        },
+    })
+}
+
+/// The most tracks a template may expand to.
+const MAX_TRACKS: usize = 1000;
+
+pub(crate) fn tracks(text: &str) -> Result<Tracks, String> {
+    let text = text.trim();
+    if text == "none" {
+        return Ok(Tracks::None);
+    }
+    let mut list = Vec::new();
+    for word in words(text) {
+        match function(word) {
+            Some((name, args)) if name == "repeat" => {
+                let parts = commas(args);
+                let [count, inner] = parts.as_slice() else {
+                    return Err(format!("\"{word}\" is not a repeat()"));
+                };
+                let count = match number(count) {
+                    Some(n) if n >= 1.0 && n.fract() == 0.0 && (n as usize) <= MAX_TRACKS => {
+                        n as usize
+                    }
+                    _ => {
+                        return Err(format!(
+                            "\"{count}\" is not a repeat count from 1 to {MAX_TRACKS}"
+                        ));
+                    }
+                };
+                let inner: Vec<Track> = words(inner)
+                    .into_iter()
+                    .map(track)
+                    .collect::<Result<_, _>>()?;
+                for _ in 0..count {
+                    list.extend_from_slice(&inner);
+                }
+            }
+            _ => list.push(track(word)?),
+        }
+        if list.len() > MAX_TRACKS {
+            return Err(format!("more than {MAX_TRACKS} grid tracks"));
+        }
+    }
+    if list.is_empty() {
+        return Err("no grid tracks".into());
+    }
+    Ok(Tracks::List(list))
+}
+
+pub(crate) fn grid_span(text: &str) -> Result<GridSpan, String> {
+    let text = text.trim();
+    if text == "auto" {
+        return Ok(GridSpan::Auto);
+    }
+    let parts: Vec<&str> = text.split('/').map(str::trim).collect();
+    match parts.as_slice() {
+        ["1", "-1"] => Ok(GridSpan::Full),
+        [a, b] if a == b => span_of(a).map(GridSpan::Span),
+        [a] => span_of(a).map(GridSpan::Span),
+        _ => Err(format!(
+            "grid-column \"{text}\" (Typeset places items in order: \"span N\" or \"1 / -1\")"
+        )),
+    }
+}
+
+fn span_of(text: &str) -> Result<u32, String> {
+    let count = text
+        .strip_prefix("span")
+        .map(str::trim)
+        .and_then(number)
+        .filter(|n| *n >= 1.0 && n.fract() == 0.0 && *n <= MAX_TRACKS as f32);
+    count
+        .map(|n| n as u32)
+        .ok_or_else(|| format!("\"{text}\" is not \"span N\" with N from 1 to {MAX_TRACKS}"))
+}
+
+fn gradient_direction(text: &str) -> Result<GradientDirection, String> {
+    let text = text.trim();
+    if let Some(rest) = text.strip_prefix("to ") {
+        let (mut x, mut y) = (0i8, 0i8);
+        for word in words(rest) {
+            match word {
+                "left" if x == 0 => x = -1,
+                "right" if x == 0 => x = 1,
+                "top" if y == 0 => y = -1,
+                "bottom" if y == 0 => y = 1,
+                _ => return Err(format!("\"{text}\" is not a gradient direction")),
+            }
+        }
+        if x == 0 && y == 0 {
+            return Err(format!("\"{text}\" is not a gradient direction"));
+        }
+        return Ok(GradientDirection::To { x, y });
+    }
+    angle(text).map(GradientDirection::Angle)
+}
+
+pub(crate) fn background_image(text: &str) -> Result<BackgroundImage, String> {
+    let text = text.trim();
+    if text == "none" {
+        return Ok(BackgroundImage::None);
+    }
+    let Some((name, args)) = function(text) else {
+        return Err(format!("background-image \"{text}\""));
+    };
+    if name != "linear-gradient" {
+        return Err(format!(
+            "background-image \"{name}()\" (Typeset draws linear gradients)"
+        ));
+    }
+    let mut parts = commas(args).into_iter().peekable();
+    let mut direction = GradientDirection::To { x: 0, y: 1 };
+    let mut interpolation = Interpolation::Srgb;
+    if let Some(first) = parts.peek().copied() {
+        let (head, space) = match first
+            .find(" in ")
+            .map(|i| (first.get(..i), first.get(i + 4..)))
+        {
+            Some((Some(head), Some(space))) => (head, Some(space)),
+            _ => match first.strip_prefix("in ") {
+                Some(space) => ("", Some(space)),
+                None => (first, None),
+            },
+        };
+        let is_direction = head.starts_with("to ") || angle(head).is_ok();
+        if is_direction || space.is_some() {
+            if !head.trim().is_empty() {
+                direction = gradient_direction(head)?;
+            }
+            if let Some(space) = space {
+                interpolation = match space.trim() {
+                    "oklab" => Interpolation::Oklab,
+                    "srgb" => Interpolation::Srgb,
+                    other => return Err(format!("gradient colour space \"{other}\"")),
+                };
+            }
+            parts.next();
+        }
+    }
+    let mut stops = Vec::new();
+    for part in parts {
+        let mut stop_words = words(part);
+        let position = match stop_words.last() {
+            Some(last) if stop_words.len() > 1 && length(last).is_ok() => {
+                let position = length(last)?;
+                stop_words.pop();
+                Some(position)
+            }
+            _ => None,
+        };
+        stops.push(GradientStop {
+            color: color(&stop_words.join(" "))?,
+            position,
+        });
+    }
+    if stops.len() < 2 {
+        return Err("a gradient needs two colours or more".into());
+    }
+    Ok(BackgroundImage::Linear(LinearGradient {
+        direction,
+        interpolation,
+        stops,
+    }))
+}
+
+pub(crate) fn translate(text: &str) -> Result<Translate, String> {
+    match words(text).as_slice() {
+        [x] => Ok(Translate {
+            x: length(x)?,
+            y: Length::ZERO,
+        }),
+        [x, y] => Ok(Translate {
+            x: length(x)?,
+            y: length(y)?,
+        }),
+        _ => Err(format!("\"{}\" is not a translation", text.trim())),
+    }
+}
+
+pub(crate) fn scale(text: &str) -> Result<Scale, String> {
+    match words(text).as_slice() {
+        [both] => {
+            let v = number_or_percent(both)?;
+            Ok(Scale { x: v, y: v })
+        }
+        [x, y] => Ok(Scale {
+            x: number_or_percent(x)?,
+            y: number_or_percent(y)?,
+        }),
+        _ => Err(format!("\"{}\" is not a scale", text.trim())),
+    }
+}
+
+/// Reads a keyword from a table of (CSS name, value).
+pub(crate) fn keyword<T: Copy>(text: &str, table: &[(&str, T)], what: &str) -> Result<T, String> {
+    let text = text.trim();
+    table
+        .iter()
+        .find(|(name, _)| *name == text)
+        .map(|(_, value)| *value)
+        .ok_or_else(|| format!("{what} \"{text}\""))
+}
+
+pub(crate) const DISPLAY: &[(&str, Display)] = &[
+    ("block", Display::Block),
+    ("inline", Display::Inline),
+    ("inline-block", Display::InlineBlock),
+    ("flex", Display::Flex),
+    ("grid", Display::Grid),
+    ("none", Display::None),
+];
+pub(crate) const POSITION: &[(&str, Position)] = &[
+    ("static", Position::Static),
+    ("relative", Position::Relative),
+    ("absolute", Position::Absolute),
+    ("fixed", Position::Fixed),
+];
+pub(crate) const OVERFLOW: &[(&str, Overflow)] =
+    &[("visible", Overflow::Visible), ("hidden", Overflow::Hidden)];
+pub(crate) const BORDER_STYLE: &[(&str, BorderStyle)] = &[
+    ("none", BorderStyle::None),
+    ("solid", BorderStyle::Solid),
+    ("dashed", BorderStyle::Dashed),
+    ("dotted", BorderStyle::Dotted),
+];
+pub(crate) const FLEX_DIRECTION: &[(&str, FlexDirection)] = &[
+    ("row", FlexDirection::Row),
+    ("row-reverse", FlexDirection::RowReverse),
+    ("column", FlexDirection::Column),
+    ("column-reverse", FlexDirection::ColumnReverse),
+];
+pub(crate) const FLEX_WRAP: &[(&str, FlexWrap)] = &[
+    ("nowrap", FlexWrap::Nowrap),
+    ("wrap", FlexWrap::Wrap),
+    ("wrap-reverse", FlexWrap::WrapReverse),
+];
+pub(crate) const CONTENT_ALIGN: &[(&str, ContentAlign)] = &[
+    ("normal", ContentAlign::Normal),
+    ("flex-start", ContentAlign::Start),
+    ("start", ContentAlign::Start),
+    ("flex-end", ContentAlign::End),
+    ("end", ContentAlign::End),
+    ("center", ContentAlign::Center),
+    ("space-between", ContentAlign::SpaceBetween),
+    ("space-around", ContentAlign::SpaceAround),
+    ("space-evenly", ContentAlign::SpaceEvenly),
+    ("stretch", ContentAlign::Stretch),
+];
+pub(crate) const ITEM_ALIGN: &[(&str, ItemAlign)] = &[
+    ("normal", ItemAlign::Normal),
+    ("flex-start", ItemAlign::Start),
+    ("start", ItemAlign::Start),
+    ("flex-end", ItemAlign::End),
+    ("end", ItemAlign::End),
+    ("center", ItemAlign::Center),
+    ("baseline", ItemAlign::Baseline),
+    ("stretch", ItemAlign::Stretch),
+];
+pub(crate) const FONT_STYLE: &[(&str, FontStyle)] =
+    &[("normal", FontStyle::Normal), ("italic", FontStyle::Italic)];
+pub(crate) const TEXT_ALIGN: &[(&str, TextAlign)] = &[
+    ("left", TextAlign::Left),
+    ("start", TextAlign::Left),
+    ("center", TextAlign::Center),
+    ("right", TextAlign::Right),
+    ("end", TextAlign::Right),
+    ("justify", TextAlign::Justify),
+];
+pub(crate) const TEXT_TRANSFORM: &[(&str, TextTransform)] = &[
+    ("none", TextTransform::None),
+    ("uppercase", TextTransform::Uppercase),
+    ("lowercase", TextTransform::Lowercase),
+    ("capitalize", TextTransform::Capitalize),
+];
+pub(crate) const TEXT_OVERFLOW: &[(&str, TextOverflow)] = &[
+    ("clip", TextOverflow::Clip),
+    ("ellipsis", TextOverflow::Ellipsis),
+];
+pub(crate) const WHITE_SPACE: &[(&str, WhiteSpace)] = &[
+    ("normal", WhiteSpace::Normal),
+    ("nowrap", WhiteSpace::Nowrap),
+    ("pre", WhiteSpace::Pre),
+    ("pre-line", WhiteSpace::PreLine),
+    ("pre-wrap", WhiteSpace::PreWrap),
+    ("break-spaces", WhiteSpace::BreakSpaces),
+];
+pub(crate) const OVERFLOW_WRAP: &[(&str, OverflowWrap)] = &[
+    ("normal", OverflowWrap::Normal),
+    ("break-word", OverflowWrap::BreakWord),
+    ("anywhere", OverflowWrap::BreakWord),
+];
+pub(crate) const BLEND_MODE: &[(&str, BlendMode)] = &[
+    ("normal", BlendMode::Normal),
+    ("multiply", BlendMode::Multiply),
+    ("screen", BlendMode::Screen),
+    ("overlay", BlendMode::Overlay),
+    ("darken", BlendMode::Darken),
+    ("lighten", BlendMode::Lighten),
+    ("color-dodge", BlendMode::ColorDodge),
+    ("color-burn", BlendMode::ColorBurn),
+    ("hard-light", BlendMode::HardLight),
+    ("soft-light", BlendMode::SoftLight),
+    ("difference", BlendMode::Difference),
+    ("exclusion", BlendMode::Exclusion),
+    ("hue", BlendMode::Hue),
+    ("saturation", BlendMode::Saturation),
+    ("color", BlendMode::Color),
+    ("luminosity", BlendMode::Luminosity),
+];
+pub(crate) const OBJECT_FIT: &[(&str, ObjectFit)] = &[
+    ("fill", ObjectFit::Fill),
+    ("contain", ObjectFit::Contain),
+    ("cover", ObjectFit::Cover),
+];
+pub(crate) const BREAK_BETWEEN: &[(&str, BreakBetween)] = &[
+    ("auto", BreakBetween::Auto),
+    ("avoid", BreakBetween::Avoid),
+    ("avoid-page", BreakBetween::AvoidPage),
+    ("page", BreakBetween::Page),
+    ("left", BreakBetween::Left),
+    ("right", BreakBetween::Right),
+    ("column", BreakBetween::Column),
+    ("all", BreakBetween::All),
+];
+pub(crate) const BREAK_INSIDE: &[(&str, BreakInside)] = &[
+    ("auto", BreakInside::Auto),
+    ("avoid", BreakInside::Avoid),
+    ("avoid-page", BreakInside::AvoidPage),
+    ("avoid-column", BreakInside::AvoidColumn),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_and_units() {
+        assert_eq!(length("16px"), Ok(Length::Px(16.0)));
+        assert_eq!(length("1.5rem"), Ok(Length::Px(24.0)));
+        assert_eq!(length("-2em"), Ok(Length::Em(-2.0)));
+        assert_eq!(length("50%"), Ok(Length::Percent(50.0)));
+        assert_eq!(length("100dvh"), Ok(Length::Vh(100.0)));
+        assert_eq!(length("1in"), Ok(Length::Px(96.0)));
+        assert_eq!(length("72pt"), Ok(Length::Px(96.0)));
+        assert_eq!(length("0"), Ok(Length::ZERO));
+        assert_eq!(length("1e1px"), Ok(Length::Px(10.0)));
+        for bad in ["12", "px", "1ch", "1 px", "", "calc(1px)", "nanpx", "infpx"] {
+            assert!(length(bad).is_err(), "{bad}");
+        }
+        assert!(non_negative("-1px").is_err());
+    }
+
+    #[test]
+    fn splitting() {
+        assert_eq!(words(" a  b(c d) 'e f' "), ["a", "b(c d)", "'e f'"]);
+        assert_eq!(commas("a, f(b, c) ,d"), ["a", "f(b, c)", "d"]);
+        assert_eq!(
+            function("Repeat(2, 1fr)"),
+            Some(("repeat".into(), "2, 1fr"))
+        );
+        assert_eq!(function("2px"), None);
+    }
+
+    #[test]
+    fn colours() {
+        assert_eq!(color("currentColor"), Ok(Color::CurrentColor(1.0)));
+        assert_eq!(color("inherit"), Ok(Color::Inherit));
+        assert_eq!(color("#0000"), Ok(Color::transparent()));
+        assert_eq!(color("black"), Ok(Color::black()));
+        let red = color("oklch(63.7% 0.237 25.331)").unwrap();
+        let mixed = color("color-mix(in oklab, oklch(63.7% 0.237 25.331) 20%, transparent)");
+        assert_eq!(mixed, red.with_alpha(0.2));
+        assert_eq!(
+            color("color-mix(in oklab, currentcolor 50%, transparent)"),
+            Ok(Color::CurrentColor(0.5))
+        );
+        for bad in [
+            "nope",
+            "",
+            "color-mix(in srgb, red 5%, transparent)",
+            "color-mix(in oklab, red, blue)",
+        ] {
+            assert!(color(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn tracks_and_spans() {
+        let Tracks::List(list) = tracks("repeat(3, minmax(0, 1fr))").unwrap() else {
+            panic!("none")
+        };
+        assert_eq!(list.len(), 3);
+        assert_eq!(
+            list[0],
+            Track {
+                min: Breadth::Length(Length::ZERO),
+                max: Breadth::Fr(1.0)
+            }
+        );
+        let Tracks::List(list) = tracks("200px 1fr auto").unwrap() else {
+            panic!("none")
+        };
+        assert_eq!(list[1].min, Breadth::Auto);
+        assert_eq!(tracks("none"), Ok(Tracks::None));
+        assert!(tracks("repeat(0, 1fr)").is_err());
+        assert!(tracks("repeat(2000, 1fr)").is_err());
+        assert!(tracks("[a] 1fr").is_err());
+        assert_eq!(grid_span("span 2 / span 2"), Ok(GridSpan::Span(2)));
+        assert_eq!(grid_span("1 / -1"), Ok(GridSpan::Full));
+        assert!(grid_span("2 / 4").is_err());
+    }
+
+    #[test]
+    fn gradients() {
+        let BackgroundImage::Linear(g) =
+            background_image("linear-gradient(to right in oklab, #000 0%, #fff 100%)").unwrap()
+        else {
+            panic!("none")
+        };
+        assert_eq!(g.direction, GradientDirection::To { x: 1, y: 0 });
+        assert_eq!(g.interpolation, Interpolation::Oklab);
+        assert_eq!(g.stops.len(), 2);
+        assert_eq!(g.stops[1].position, Some(Length::Percent(100.0)));
+        let BackgroundImage::Linear(g) =
+            background_image("linear-gradient(45deg, red, blue)").unwrap()
+        else {
+            panic!("none")
+        };
+        assert_eq!(g.direction, GradientDirection::Angle(45.0));
+        assert!(background_image("linear-gradient(red)").is_err());
+        assert!(background_image("radial-gradient(red, blue)").is_err());
+        assert!(background_image("url(x.png)").is_err());
+    }
+
+    #[test]
+    fn small_values() {
+        assert_eq!(font_weight("650"), Ok(FontWeight::Weight(650)));
+        assert!(font_weight("1001").is_err());
+        assert_eq!(
+            font_family("ui-sans-serif, 'Segoe UI', Noto  Sans").unwrap(),
+            ["ui-sans-serif", "Segoe UI", "Noto Sans"]
+        );
+        assert_eq!(line_height("1.5"), Ok(LineHeight::Number(1.5)));
+        assert_eq!(radius("calc(infinity * 1px)"), Ok(Radius::Full));
+        assert_eq!(scale("150% 1"), Ok(Scale { x: 1.5, y: 1.0 }));
+        assert_eq!(angle("0.5turn"), Ok(180.0));
+        assert_eq!(keyword("flex", DISPLAY, "display"), Ok(Display::Flex));
+        assert!(keyword("table", DISPLAY, "display").is_err());
+    }
+}
