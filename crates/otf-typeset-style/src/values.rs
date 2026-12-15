@@ -375,6 +375,31 @@ pub enum TextTransform {
     Capitalize,
 }
 
+/// `vertical-align`: where an inline box sits on its line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VerticalAlign {
+    /// `baseline`: its baseline on the parent's.
+    Baseline,
+    /// `top`: its top on the line box's.
+    Top,
+    /// `middle`: its middle half the parent's x-height above the parent's
+    /// baseline.
+    Middle,
+    /// `bottom`: its bottom on the line box's.
+    Bottom,
+    /// `text-top`: its top on the top of the parent's font.
+    TextTop,
+    /// `text-bottom`: its bottom on the bottom of the parent's font.
+    TextBottom,
+    /// `sub`: lowered as for a subscript.
+    Sub,
+    /// `super`: raised as for a superscript.
+    Super,
+    /// A length (raised by it; px once computed) or a percentage of the
+    /// box's own line height.
+    Length(Length),
+}
+
 /// `text-overflow`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextOverflow {
@@ -1139,6 +1164,27 @@ pub(crate) const TEXT_ALIGN: &[(&str, TextAlign)] = &[
     ("end", TextAlign::Right),
     ("justify", TextAlign::Justify),
 ];
+pub(crate) const VERTICAL_ALIGN: &[(&str, VerticalAlign)] = &[
+    ("baseline", VerticalAlign::Baseline),
+    ("top", VerticalAlign::Top),
+    ("middle", VerticalAlign::Middle),
+    ("bottom", VerticalAlign::Bottom),
+    ("text-top", VerticalAlign::TextTop),
+    ("text-bottom", VerticalAlign::TextBottom),
+    ("sub", VerticalAlign::Sub),
+    ("super", VerticalAlign::Super),
+];
+
+/// `vertical-align`: a keyword, a length or a percentage.
+pub(crate) fn vertical_align(text: &str) -> Result<VerticalAlign, String> {
+    match keyword(text, VERTICAL_ALIGN, "vertical-align") {
+        Ok(keyword) => Ok(keyword),
+        Err(_) => length(text)
+            .map(VerticalAlign::Length)
+            .map_err(|_| format!("\"{}\" is not a vertical-align", text.trim())),
+    }
+}
+
 pub(crate) const TEXT_TRANSFORM: &[(&str, TextTransform)] = &[
     ("none", TextTransform::None),
     ("uppercase", TextTransform::Uppercase),

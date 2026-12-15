@@ -468,13 +468,20 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
     use Declaration as D;
     let element: &Element = match node {
         Node::Element(element) => element,
+        // Preflight: `img, svg { display: block; vertical-align: middle }`.
         Node::Image(_) => {
             return vec![
                 D::Display(Display::Block),
+                D::VerticalAlign(VerticalAlign::Middle),
                 D::MaxWidth(Size::Length(Length::Percent(100.0))),
             ];
         }
-        Node::Vector(_) => return vec![D::Display(Display::Block)],
+        Node::Vector(_) => {
+            return vec![
+                D::Display(Display::Block),
+                D::VerticalAlign(VerticalAlign::Middle),
+            ];
+        }
         Node::Text(_) => return Vec::new(),
     };
     let mono = || {
@@ -574,6 +581,10 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
         &mut style.border_left_width,
         &mut style.letter_spacing,
     ] {
+        *length = resolve(*length);
+    }
+    // A percentage is of the box's own line height, which layout knows.
+    if let VerticalAlign::Length(length) = &mut style.vertical_align {
         *length = resolve(*length);
     }
     for value in [

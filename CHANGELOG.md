@@ -9,6 +9,25 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset-style:** `vertical-align` (`align-baseline`, `align-top`,
+  `align-middle`, `align-bottom`, `align-text-top`, `align-text-bottom`,
+  `align-sub`, `align-super`, `align-[…]`), checked against the Tailwind
+  fixture. Images and inline SVG default to `middle`, as in preflight.
+- **otf-typeset-layout:** images and inline blocks on a line follow their
+  `vertical-align`: `middle` on the parent's x-height, `text-top`,
+  `text-bottom`, `sub` and `super` (Chromium's shifts) and lengths.
+  `top` and `bottom`, and any alignment on a non-atomic inline box, are
+  `ERR_TYPESET_UNSUPPORTED`: otf-fonts' `layout_spans` cannot express them.
+- The text-fit check (`crates/otf-typeset-layout/tests/text_fit.rs`): mixed
+  sizes with `leading-*`, bold and coloured runs, links, an inline icon,
+  `truncate` and `line-clamp-2`, `whitespace-pre-wrap`, `tracking-wide`,
+  `uppercase` and Hebrew inside English, through `layout_spans`, against
+  what CSS specifies.
+
+### Fixed
+- **otf-typeset-layout:** paragraphs are left to right, as CSS's
+  `direction` is by default; a paragraph that began with Hebrew or Arabic
+  was laid out right to left.
 - **otf-typeset:** single pages as images (docs/PLAN.md T3). `render_image`
   lays a `Tree` out on one page, paints it and encodes it as PNG, JPEG,
   WebP, AVIF or raw RGBA, at any device-pixel `scale`, on a background

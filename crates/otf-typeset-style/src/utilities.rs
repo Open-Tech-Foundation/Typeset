@@ -370,6 +370,7 @@ const ROOTS: &[&str] = &[
     "leading",
     "tracking",
     "line-clamp",
+    "align",
     "bg-linear-to",
     "bg",
     "from",
@@ -669,6 +670,12 @@ fn statics(utility: &str) -> Option<Effects> {
             "text-transform",
         ),
         "normal-case" => s(TextTransform(values::TextTransform::None), "text-transform"),
+        "align-baseline" | "align-top" | "align-middle" | "align-bottom" | "align-text-top"
+        | "align-text-bottom" | "align-sub" | "align-super" => {
+            let keyword = utility.strip_prefix("align-").unwrap_or(utility);
+            let value = values::keyword(keyword, values::VERTICAL_ALIGN, "vertical-align").ok()?;
+            s(VerticalAlign(value), "vertical-align")
+        }
         "break-words" => s(
             OverflowWrap(values::OverflowWrap::BreakWord),
             "overflow-wrap",
@@ -1468,6 +1475,20 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 LetterSpacing(values::signed(spacing, neg)),
                 &["letter-spacing"],
                 2,
+            )?
+        }
+        "align" => {
+            // Keywords are static classes; this is `align-[…]`.
+            let Value::Arbitrary(text) = value else {
+                return Ok(None);
+            };
+            if neg || modifier.is_some() {
+                return Ok(None);
+            }
+            one(
+                VerticalAlign(class.parse(values::vertical_align(text))?),
+                &["vertical-align"],
+                1,
             )?
         }
         "line-clamp" => {

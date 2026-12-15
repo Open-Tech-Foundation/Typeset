@@ -2,7 +2,7 @@
 //! as CSS's display types make them, with anonymous blocks where inline and
 //! block content mix.
 
-use otf_typeset_style::{ComputedStyle, Display, Position, Styles};
+use otf_typeset_style::{ComputedStyle, Display, Position, Styles, VerticalAlign};
 use otf_typeset_tree::{Error, ImageSource, Node, NodePath, Segment, Text, Tree};
 
 /// A box.
@@ -156,6 +156,7 @@ impl<'a> Builder<'a> {
         let style = self.style(index);
         let display = style.display;
         let out_of_flow = matches!(style.position, Position::Absolute | Position::Fixed);
+        let vertical_align = style.vertical_align;
         if display == Display::None {
             self.skip_children(node);
             return Ok(Built::None);
@@ -203,6 +204,14 @@ impl<'a> Builder<'a> {
                 Display::Flex => BoxKind::Flex(self.flex_items(&element.children, index)?),
                 Display::Inline if !out_of_flow => {
                     let (blocks, items) = self.children(&element.children, index)?;
+                    if !blocks && vertical_align != VerticalAlign::Baseline {
+                        // otf-fonts' layout_spans sets every text span on
+                        // the paragraph's baseline: a span cannot be raised.
+                        return Err(Error::unsupported(
+                            "vertical-align other than baseline on an inline box \
+                             (only images and inline blocks can be aligned)",
+                        ));
+                    }
                     if blocks {
                         // A block inside an inline element: the element
                         // becomes a block, a simplification of CSS's split.
@@ -226,6 +235,14 @@ impl<'a> Builder<'a> {
         let b = make(kind, out_of_flow);
         if out_of_flow {
             return Ok(Built::Block(b));
+        }
+        let atomic = matches!(display, Display::InlineBlock | Display::Inline);
+        if atomic && matches!(vertical_align, VerticalAlign::Top | VerticalAlign::Bottom) {
+            // The line box's top and bottom come out of layout_spans, after
+            // the atom's place on the baseline is fixed.
+            return Err(Error::unsupported(
+                "vertical-align: top or bottom (align-top, align-bottom)",
+            ));
         }
         Ok(match (display, &b.kind) {
             (Display::InlineBlock | Display::Inline, _) => {

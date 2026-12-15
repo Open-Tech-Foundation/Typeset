@@ -16,5 +16,10 @@ otf-typeset-tree.workspace = true
 otf-typeset-style.workspace = true
 otf-fonts.workspace = true
 
+[dev-dependencies]
+# The text-fit check reads Fonts' layout output directly (see the
+# workspace's [patch.crates-io], at Fonts' pinned commit).
+otf-fonts-layout = "0.6.0"
+
 [lints]
 workspace = true

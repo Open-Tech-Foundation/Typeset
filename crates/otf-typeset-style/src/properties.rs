@@ -276,6 +276,7 @@ properties! {
     Color { field: color, ty: Color, css: "color", initial: Color::black(), inherited: true, parse: values::color },
     TextDecorationLine { field: text_decoration_line, ty: Decoration, css: "text-decoration-line", initial: Decoration::default(), inherited: false, parse: decoration },
     TextTransform { field: text_transform, ty: TextTransform, css: "text-transform", initial: TextTransform::None, inherited: true, parse: keyword_of(TEXT_TRANSFORM, "text-transform") },
+    VerticalAlign { field: vertical_align, ty: VerticalAlign, css: "vertical-align", initial: VerticalAlign::Baseline, inherited: false, parse: values::vertical_align },
     TextOverflow { field: text_overflow, ty: TextOverflow, css: "text-overflow", initial: TextOverflow::Clip, inherited: false, parse: keyword_of(TEXT_OVERFLOW, "text-overflow") },
     WhiteSpace { field: white_space, ty: WhiteSpace, css: "white-space", initial: WhiteSpace::Normal, inherited: true, parse: keyword_of(WHITE_SPACE, "white-space") },
     OverflowWrap { field: overflow_wrap, ty: OverflowWrap, css: "overflow-wrap", initial: OverflowWrap::Normal, inherited: true, parse: keyword_of(OVERFLOW_WRAP, "overflow-wrap") },

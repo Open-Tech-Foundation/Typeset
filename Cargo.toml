@@ -17,7 +17,9 @@ members = [
     "crates/otf-typeset",
 ]
 # cargo-fuzz needs its own workspace: it builds with sanitizer flags on nightly.
-exclude = ["fuzz"]
+# target/fonts-pin: Fonts at the commit feat/text-fit-check pins
+# (scripts/fonts-pin.sh), a workspace of its own.
+exclude = ["fuzz", "target/fonts-pin"]
 
 [workspace.package]
 version = "0.1.0"
@@ -56,3 +58,14 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 indexing_slicing = "warn"
+
+# feat/text-fit-check: Fonts' feat/font-fingerprint branch at commit
+# 07cb8ee6ff02 (scripts/fonts-pin.sh exports it to target/fonts-pin; run it
+# first). Not a git dependency: Fonts is a SHA-256 repository, which Cargo's
+# git support cannot fetch. Every otf-fonts 0.6 crate comes from the same
+# commit, so there is one `Shaper` type, not two.
+[patch.crates-io]
+otf-fonts = { path = "target/fonts-pin/crates/otf-fonts" }
+otf-fonts-core = { path = "target/fonts-pin/crates/otf-fonts-core" }
+otf-fonts-shape = { path = "target/fonts-pin/crates/otf-fonts-shape" }
+otf-fonts-layout = { path = "target/fonts-pin/crates/otf-fonts-layout" }

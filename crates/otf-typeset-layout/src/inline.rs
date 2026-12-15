@@ -4,11 +4,12 @@
 use std::rc::Rc;
 
 use otf_fonts::{
-    Align, Atom, LayoutOptions, LineHeight as FontLineHeight, Span, SpanStyle, layout_spans,
+    Align, Atom, Direction, LayoutOptions, LineHeight as FontLineHeight, Span, SpanStyle,
+    layout_spans,
 };
 use otf_typeset_style::{
-    ComputedStyle, LineClamp, LineHeight, Overflow, OverflowWrap, TextAlign, TextOverflow,
-    TextTransform, WhiteSpace,
+    ComputedStyle, Length, LineClamp, LineHeight, Overflow, OverflowWrap, TextAlign, TextOverflow,
+    TextTransform, VerticalAlign, WhiteSpace,
 };
 use otf_typeset_tree::Error;
 
@@ -252,6 +253,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
                         };
                         let above = laid.margin.top + baseline.unwrap_or(h + laid.margin.bottom);
                         let total = laid.margin.top + h + laid.margin.bottom;
+                        let parent = open.last().map_or(container, |o| o.style);
+                        let above = self.aligned(parent, b.style, above, total)?;
                         let w = laid.margin.left + laid.frag.rect.width + laid.margin.right;
                         (
                             w,
@@ -439,6 +442,57 @@ impl<'a, 'b> Ctx<'a, 'b> {
     }
 }
 
+impl Ctx<'_, '_> {
+    /// An atomic inline's height above its parent's baseline under its
+    /// `vertical-align` (CSS 2 §10.8.1), from its height above its own
+    /// baseline and its margin box's height. `top` and `bottom` are refused
+    /// when the box tree is built.
+    fn aligned(&mut self, parent: usize, own: usize, above: f32, total: f32) -> Result<f32, Error> {
+        let align = self.style(own).vertical_align;
+        if align == VerticalAlign::Baseline {
+            return Ok(above);
+        }
+        let pstyle = self.style(parent);
+        let size = font_px(pstyle);
+        let stack = self.fonts.stack(pstyle, "").map_err(|e| self.err(e))?;
+        let metrics = stack.faces.first().and_then(|f| f.font.metrics(size).ok());
+        let (ascent, descent) = content_area(&stack, size);
+        Ok(match align {
+            // The box's middle half an x-height above the baseline; 0.5em
+            // when the font has no x-height, as CSS allows.
+            VerticalAlign::Middle => {
+                let x_height = metrics
+                    .and_then(|m| m.x_height)
+                    .filter(|x| *x > 0.0)
+                    .unwrap_or(size / 2.0);
+                total / 2.0 + x_height / 2.0
+            }
+            VerticalAlign::TextTop => ascent,
+            VerticalAlign::TextBottom => total - descent,
+            // Chromium's shifts: a fifth of the parent's font size, plus 1,
+            // down; a third, plus 1, up.
+            VerticalAlign::Sub => above - (size / 5.0 + 1.0),
+            VerticalAlign::Super => above + size / 3.0 + 1.0,
+            VerticalAlign::Length(Length::Percent(p)) => {
+                let own = self.style(own);
+                let own_size = font_px(own);
+                let line_height = match own.line_height {
+                    LineHeight::Number(n) => n * own_size,
+                    LineHeight::Length(l) => len(l, 0.0),
+                    LineHeight::Normal => {
+                        let own_stack = self.fonts.stack(own, "").map_err(|e| self.err(e))?;
+                        let (a, d) = content_area(&own_stack, own_size);
+                        a + d
+                    }
+                };
+                above + p / 100.0 * line_height
+            }
+            VerticalAlign::Length(l) => above + len(l, 0.0),
+            VerticalAlign::Baseline | VerticalAlign::Top | VerticalAlign::Bottom => above,
+        })
+    }
+}
+
 fn push_atom(
     text: &mut String,
     specs: &mut Vec<SpanSpec>,
@@ -497,6 +551,10 @@ fn content_area(stack: &Stack, size: f32) -> (f32, f32) {
 /// The paragraph's layout options from its block's style.
 fn options(style: &ComputedStyle, width: Option<f32>, size: f32) -> LayoutOptions {
     let mut options = LayoutOptions::new(size);
+    // CSS's `direction` is `ltr` unless set (Typeset has no `dir` yet), so
+    // a paragraph that starts in Hebrew is still left to right; first-strong
+    // detection is for plain text, not CSS.
+    options.shape.direction = Some(Direction::LeftToRight);
     options.width = width;
     options.align = match style.text_align {
         TextAlign::Center => Align::Center,
