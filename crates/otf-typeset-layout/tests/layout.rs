@@ -433,8 +433,256 @@ fn unsupported_layout_is_an_error_with_a_path() {
     let e = try_lay(&div("", &div("table", "")), 400.0, 300.0).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
     assert!(e.path().is_some(), "{e}");
-    let e = try_lay(r#"{"type": "table", "children": []}"#, 400.0, 300.0).unwrap_err();
+}
+
+/// An element with a tag, classes and children.
+fn el(tag: &str, class: &str, children: &str) -> String {
+    format!(r#"{{"type": "{tag}", "className": "{class}", "children": [{children}]}}"#)
+}
+
+/// A cell holding a block `w` × `h` px.
+fn td(class: &str, w: u32, h: u32) -> String {
+    el("td", class, &div(&format!("w-[{w}px] h-[{h}px]"), ""))
+}
+
+#[test]
+fn fixed_tables_take_the_first_rows_widths() {
+    // Nodes: table 0, tr 1, td 2 (div 3), td 4, td 6; second row from 8.
+    let page = lay(&el(
+        "table",
+        "table-fixed w-[300px]",
+        &[
+            el(
+                "tr",
+                "",
+                &[td("w-[60px]", 10, 16), td("", 10, 16), td("", 10, 16)].join(","),
+            ),
+            el(
+                "tr",
+                "",
+                &[td("w-[200px]", 250, 8), td("", 10, 8), td("", 10, 8)].join(","),
+            ),
+        ]
+        .join(","),
+    ));
+    // 60, then (300 - 60) / 2 each; the second row's widths don't count,
+    // and its wide content overflows its cell.
+    close(rect(&page, 2), (0.0, 0.0, 60.0, 16.0));
+    close(rect(&page, 4), (60.0, 0.0, 120.0, 16.0));
+    close(rect(&page, 6), (180.0, 0.0, 120.0, 16.0));
+    close(rect(&page, 9), (0.0, 16.0, 60.0, 8.0));
+    close(rect(&page, 0), (0.0, 0.0, 300.0, 24.0));
+}
+
+#[test]
+fn automatic_tables_size_columns_from_their_content() {
+    let row = el("tr", "", &[td("", 50, 10), td("", 150, 10)].join(","));
+    // No width: shrinks to its columns.
+    let page = lay(&el("table", "", &row));
+    close(rect(&page, 0), (0.0, 0.0, 200.0, 10.0));
+    close(rect(&page, 4), (50.0, 0.0, 150.0, 10.0));
+    // Wider: extra in proportion to each column's max-content width.
+    let page = lay(&el("table", "w-[400px]", &row));
+    close(rect(&page, 2), (0.0, 0.0, 100.0, 10.0));
+    close(rect(&page, 4), (100.0, 0.0, 300.0, 10.0));
+    // A cell's own width holds its column; the others take the extra.
+    let row = el(
+        "tr",
+        "",
+        &[td("w-[80px]", 50, 10), td("", 150, 10)].join(","),
+    );
+    let page = lay(&el("table", "w-[400px]", &row));
+    close(rect(&page, 2), (0.0, 0.0, 80.0, 10.0));
+    close(rect(&page, 4), (80.0, 0.0, 320.0, 10.0));
+    // Narrower than the content wants: min-content (words wrap), never
+    // narrower; the table overflows a narrow page.
+    let words = el("td", "", r##"{"type": "#text", "text": "aa bb cc"}"##);
+    let page = lay(&div("w-[1px]", &el("table", "", &el("tr", "", &words))));
+    let (_, w) = (rect(&page, 1).0, rect(&page, 1).2);
+    assert!(w > 1.0 && w < 40.0, "{w}");
+}
+
+#[test]
+fn spanning_cells_widen_their_columns() {
+    // Row 1: one cell over both columns, 300 wide; row 2: two 50s.
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("tr", "", r#"{"type": "td", "colSpan": 2, "children": [{"type": "div", "className": "w-[300px] h-4"}]}"#),
+            el("tr", "", &[td("", 50, 8), td("", 50, 8)].join(",")),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 2), (0.0, 0.0, 300.0, 16.0));
+    close(rect(&page, 5), (0.0, 16.0, 150.0, 8.0));
+    close(rect(&page, 7), (150.0, 16.0, 150.0, 8.0));
+}
+
+#[test]
+fn collapsing_borders_merge_and_take_room() {
+    // Table 2 px, cells 1 px: 2 + 50 + 1 + 50 + 2.
+    let page = lay(&el(
+        "table",
+        "border-2 border-black",
+        &el(
+            "tr",
+            "",
+            &[td("border", 50, 10), td("border", 50, 10)].join(","),
+        ),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 105.0, 14.0));
+    close(rect(&page, 2), (2.0, 2.0, 50.0, 10.0));
+    close(rect(&page, 4), (53.0, 2.0, 50.0, 10.0));
+    let (_, table) = find(&page, 0);
+    let Content::TableBorders(borders) = &table.content else {
+        panic!("no borders: {:?}", table.content);
+    };
+    // Three vertical lines in the row, two horizontal per column.
+    assert_eq!(borders.iter().filter(|b| b.vertical).count(), 3);
+    assert_eq!(borders.iter().filter(|b| !b.vertical).count(), 4);
+    let middle = borders
+        .iter()
+        .find(|b| b.vertical && b.rect.x > 10.0 && b.rect.x < 90.0);
+    let middle = middle.map(|b| (b.rect.x, b.rect.width));
+    assert_eq!(middle, Some((52.0, 1.0)));
+    // Cells keep their padding; their own borders become lines.
+    let page = lay(&el("table", "", &el("tr", "", &td("border-4 p-2", 50, 10))));
+    close(rect(&page, 0), (0.0, 0.0, 74.0, 34.0));
+    // The 4 px lines and the 8 px padding.
+    close(rect(&page, 3), (12.0, 12.0, 50.0, 10.0));
+    // A row's border: Tailwind's `border-b` on a `tr`.
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("tr", "border-b-2", &td("", 50, 10)),
+            el("tr", "", &td("", 50, 10)),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 4), (0.0, 12.0, 50.0, 10.0));
+}
+
+#[test]
+fn separate_borders_keep_their_spacing() {
+    let page = lay(&el(
+        "table",
+        "border-separate border-spacing-2",
+        &el(
+            "tr",
+            "",
+            &[td("border", 50, 10), td("border", 50, 10)].join(","),
+        ),
+    ));
+    // 8 + (1 + 50 + 1) + 8 + 52 + 8.
+    close(rect(&page, 0), (0.0, 0.0, 128.0, 28.0));
+    close(rect(&page, 2), (8.0, 8.0, 52.0, 12.0));
+    close(rect(&page, 4), (68.0, 8.0, 52.0, 12.0));
+    // The browser's own 2 px when no class sets it.
+    let page = lay(&el(
+        "table",
+        "border-separate",
+        &el("tr", "", &td("", 50, 10)),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 54.0, 14.0));
+}
+
+#[test]
+fn cells_align_vertically_in_their_row() {
+    let tall = td("", 20, 40);
+    let page = lay(&el(
+        "table",
+        "",
+        &el(
+            "tr",
+            "",
+            &[
+                tall,
+                td("", 20, 10),
+                td("align-top", 20, 10),
+                td("align-bottom", 20, 10),
+            ]
+            .join(","),
+        ),
+    ));
+    // Cells stretch to the row; their content sits middle by default.
+    close(rect(&page, 4), (20.0, 0.0, 20.0, 40.0));
+    close(rect(&page, 5), (20.0, 15.0, 20.0, 10.0));
+    close(rect(&page, 7), (40.0, 0.0, 20.0, 10.0));
+    close(rect(&page, 9), (60.0, 30.0, 20.0, 10.0));
+}
+
+#[test]
+fn row_groups_put_the_header_first_and_footer_last() {
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("tfoot", "", &el("tr", "", &td("", 10, 4))),
+            el("tbody", "", &el("tr", "", &td("", 10, 8))),
+            el("thead", "", &el("tr", "", &td("", 10, 16))),
+        ]
+        .join(","),
+    ));
+    // tfoot 1 (tr 2, td 3), tbody 5, thead 9.
+    close(rect(&page, 9), (0.0, 0.0, 10.0, 16.0));
+    close(rect(&page, 5), (0.0, 16.0, 10.0, 8.0));
+    close(rect(&page, 1), (0.0, 24.0, 10.0, 4.0));
+    close(rect(&page, 3), (0.0, 24.0, 10.0, 4.0));
+}
+
+#[test]
+fn table_columns_run_right_to_left_in_rtl() {
+    let json = format!(
+        r#"{{"type": "table", "dir": "rtl", "className": "w-[300px] table-fixed", "children": [{}]}}"#,
+        el(
+            "tr",
+            "",
+            &[td("w-[100px]", 10, 10), td("", 10, 10)].join(",")
+        )
+    );
+    let page = lay(&json);
+    close(rect(&page, 2), (200.0, 0.0, 100.0, 10.0));
+    close(rect(&page, 4), (0.0, 0.0, 200.0, 10.0));
+}
+
+#[test]
+fn misplaced_table_content_is_an_error_with_a_path() {
+    // Text or a block straight in a row: CSS would make anonymous cells.
+    for child in [
+        r##"{"type": "#text", "text": "loose"}"##.to_owned(),
+        div("", ""),
+    ] {
+        let e = try_lay(&el("table", "", &el("tr", "", &child)), 400.0, 300.0).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+        assert!(e.to_string().contains("table > tr"), "{e}");
+    }
+    // A cell straight in a table, and dashed collapsed borders.
+    let e = try_lay(&el("table", "", &td("", 1, 1)), 400.0, 300.0).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+    let e = try_lay(
+        &el(
+            "table",
+            "",
+            &el("tr", "", &td("border border-dashed", 1, 1)),
+        ),
+        400.0,
+        300.0,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("dashed"), "{e}");
+    // Whitespace between parts is fine; an empty table is too.
+    lay(&el(
+        "table",
+        "",
+        &[
+            r##"{"type": "#text", "text": " "}"##.to_owned(),
+            el("tr", "", &td("", 1, 1)),
+        ]
+        .join(","),
+    ));
+    close(rect(&lay(&el("table", "", "")), 0), (0.0, 0.0, 0.0, 0.0));
 }
 
 #[test]

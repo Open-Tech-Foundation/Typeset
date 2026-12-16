@@ -125,6 +125,489 @@ const CERTIFICATE: &str = r##"{"type": "div", "className": "relative h-full w-fu
     {"type": "div", "className": "absolute top-14 right-14 rounded-sm bg-amber-800 px-2 py-0.5 text-[10px] font-bold text-amber-50",
      "children": [{"type": "#text", "text": "No. 0042"}]}]}"##;
 
+const LUCIDE: &str = include_str!("fixtures/lucide.json");
+
+/// A Lucide icon's `svg` node, with classes added.
+fn icon(name: &str, class: &str) -> String {
+    let key = format!("    \"{name}\": ");
+    let line = LUCIDE
+        .lines()
+        .find_map(|l| l.strip_prefix(&key))
+        .unwrap_or_else(|| panic!("no icon {name}"));
+    let svg = line.trim_end_matches(',');
+    format!(r#"{{"className": "{class}", {}"#, &svg[1..])
+}
+
+/// An element: tag, classes, children.
+fn el(tag: &str, class: &str, children: &[String]) -> String {
+    format!(
+        r#"{{"type": "{tag}", "className": "{class}", "children": [{}]}}"#,
+        children.join(",")
+    )
+}
+
+/// An element holding text.
+fn txt(tag: &str, class: &str, text: &str) -> String {
+    el(
+        tag,
+        class,
+        &[format!(r##"{{"type": "#text", "text": "{text}"}}"##)],
+    )
+}
+
+/// A one-page invoice: header, addresses, a line-item table with a header
+/// and footer, totals and notes.
+fn invoice() -> String {
+    let items = [
+        (
+            "Typesetting engine licence",
+            "Annual, 5 seats",
+            "1",
+            "1,200.00",
+            "1,200.00",
+        ),
+        (
+            "Font subsetting",
+            "Per document family",
+            "12",
+            "15.00",
+            "180.00",
+        ),
+        (
+            "Template design",
+            "Invoice and report layouts",
+            "8",
+            "95.00",
+            "760.00",
+        ),
+        (
+            "Priority support",
+            "Response within one business day",
+            "1",
+            "450.00",
+            "450.00",
+        ),
+        (
+            "Training workshop",
+            "Half day, remote",
+            "2",
+            "320.00",
+            "640.00",
+        ),
+    ];
+    let rows: Vec<String> = items
+        .iter()
+        .map(|(name, note, qty, rate, amount)| {
+            el(
+                "tr",
+                "border-b border-slate-200",
+                &[
+                    el(
+                        "td",
+                        "py-3 pr-4",
+                        &[
+                            txt("p", "font-semibold text-slate-900", name),
+                            txt("p", "text-xs text-slate-500", note),
+                        ],
+                    ),
+                    txt("td", "py-3 px-4 text-center", qty),
+                    txt("td", "py-3 px-4 text-right", rate),
+                    txt(
+                        "td",
+                        "py-3 pl-4 text-right font-semibold text-slate-900",
+                        amount,
+                    ),
+                ],
+            )
+        })
+        .collect();
+    let head = el(
+        "thead",
+        "",
+        &[el(
+            "tr",
+            "border-b-2 border-slate-900 text-xs uppercase tracking-wider text-slate-500",
+            &[
+                txt("th", "pb-2 pr-4 text-left", "Description"),
+                txt("th", "w-16 pb-2 px-4", "Qty"),
+                txt("th", "w-28 pb-2 px-4 text-right", "Rate"),
+                txt("th", "w-28 pb-2 pl-4 text-right", "Amount"),
+            ],
+        )],
+    );
+    let total = |label: &str, value: &str, class: &str| {
+        el(
+            "tr",
+            class,
+            &[
+                format!(
+                    r##"{{"type": "td", "colSpan": 3, "className": "py-1 pr-4 text-right", "children": [{{"type": "#text", "text": "{label}"}}]}}"##
+                ),
+                txt("td", "py-1 pl-4 text-right", value),
+            ],
+        )
+    };
+    let foot = el(
+        "tfoot",
+        "",
+        &[
+            total("Subtotal", "3,230.00", "text-slate-600"),
+            total("Tax (8%)", "258.40", "text-slate-600"),
+            total(
+                "Total due",
+                "$3,488.40",
+                "border-t-2 border-slate-900 text-lg font-bold text-slate-900",
+            ),
+        ],
+    );
+    let address = |title: &str, lines: &[&str]| {
+        let mut children = vec![txt(
+            "p",
+            "mb-1 text-xs font-bold uppercase tracking-wider text-indigo-600",
+            title,
+        )];
+        children.extend(lines.iter().map(|l| txt("p", "", l)));
+        el("div", "", &children)
+    };
+    el(
+        "div",
+        "flex h-full w-full flex-col bg-white p-14 text-sm text-slate-700",
+        &[
+            el(
+                "div",
+                "flex items-start justify-between",
+                &[
+                    el(
+                        "div",
+                        "flex items-center gap-3",
+                        &[
+                            el(
+                                "div",
+                                "rounded-lg bg-indigo-600 p-2 text-white",
+                                &[icon("file-text", "h-7 w-7")],
+                            ),
+                            el(
+                                "div",
+                                "",
+                                &[
+                                    txt("p", "text-xl font-bold text-slate-900", "Northwind Press"),
+                                    txt("p", "text-xs text-slate-500", "Type and layout studio"),
+                                ],
+                            ),
+                        ],
+                    ),
+                    el(
+                        "div",
+                        "text-right",
+                        &[
+                            txt(
+                                "h1",
+                                "text-3xl font-bold tracking-tight text-slate-900",
+                                "INVOICE",
+                            ),
+                            txt("p", "text-slate-500", "No. 2026-0417"),
+                        ],
+                    ),
+                ],
+            ),
+            el(
+                "div",
+                "mt-10 grid grid-cols-3 gap-8",
+                &[
+                    address(
+                        "Billed to",
+                        &[
+                            "Acme Publishing Ltd",
+                            "42 Harbour Street",
+                            "Portsmouth PO1 2AB",
+                        ],
+                    ),
+                    address(
+                        "From",
+                        &["Northwind Press", "7 Mill Lane", "Bristol BS1 4XE"],
+                    ),
+                    address(
+                        "Details",
+                        &["Issued 16 Dec 2026", "Due 15 Jan 2027", "Terms: net 30"],
+                    ),
+                ],
+            ),
+            el(
+                "table",
+                "mt-10 w-full",
+                &[head, el("tbody", "", &rows), foot],
+            ),
+            el(
+                "div",
+                "mt-auto flex items-center gap-3 rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-indigo-900",
+                &[
+                    icon("info", "h-5 w-5 shrink-0 text-indigo-600"),
+                    txt(
+                        "p",
+                        "text-xs leading-5",
+                        "Pay by bank transfer to account 12-34-56 78901234, quoting the invoice number. Thank you for your business.",
+                    ),
+                ],
+            ),
+        ],
+    )
+}
+
+/// A one-page report: stat cards on a grid, a bar chart and a bordered,
+/// striped table.
+fn report() -> String {
+    let card = |icon_name: &str, label: &str, value: &str, change: &str, up: bool| {
+        let (arrow, tone) = if up {
+            ("trending-up", "text-emerald-600")
+        } else {
+            ("trending-down", "text-rose-600")
+        };
+        el(
+            "div",
+            "rounded-xl border border-slate-200 bg-white p-4",
+            &[
+                el(
+                    "div",
+                    "flex items-center justify-between text-slate-500",
+                    &[
+                        txt("p", "text-xs font-semibold uppercase tracking-wide", label),
+                        icon(icon_name, "h-4 w-4"),
+                    ],
+                ),
+                txt("p", "mt-2 text-2xl font-bold text-slate-900", value),
+                el(
+                    "div",
+                    &format!("mt-1 flex items-center gap-1 text-xs {tone}"),
+                    &[icon(arrow, "h-3 w-3"), txt("span", "", change)],
+                ),
+            ],
+        )
+    };
+    let bars: Vec<String> = [40, 55, 48, 70, 62, 85, 78, 92, 66, 74, 88, 96]
+        .iter()
+        .zip(["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"])
+        .map(|(h, m)| {
+            el(
+                "div",
+                "flex flex-1 flex-col items-center justify-end gap-1",
+                &[
+                    el(
+                        "div",
+                        &format!("w-full rounded-t bg-indigo-500 h-[{}px]", h * 13 / 10),
+                        &[],
+                    ),
+                    txt("span", "text-[10px] text-slate-500", m),
+                ],
+            )
+        })
+        .collect();
+    let regions = [
+        ("North", "1,284", "312", "24.3%", "+4.1%"),
+        ("South", "986", "251", "25.5%", "+2.7%"),
+        ("East", "1,452", "298", "20.5%", "−1.2%"),
+        ("West", "1,103", "287", "26.0%", "+6.8%"),
+        ("Online", "2,371", "604", "25.5%", "+11.3%"),
+    ];
+    let cell = "border border-slate-300 px-3 py-2";
+    let rows: Vec<String> = regions
+        .iter()
+        .enumerate()
+        .map(|(i, (region, orders, returns, share, growth))| {
+            let stripe = if i % 2 == 1 { "bg-slate-50" } else { "" };
+            el(
+                "tr",
+                stripe,
+                &[
+                    txt("td", &format!("{cell} font-medium text-slate-900"), region),
+                    txt("td", &format!("{cell} text-right"), orders),
+                    txt("td", &format!("{cell} text-right"), returns),
+                    txt("td", &format!("{cell} text-right"), share),
+                    txt("td", &format!("{cell} text-right"), growth),
+                ],
+            )
+        })
+        .collect();
+    let th = |text: &str, align: &str| {
+        txt(
+            "th",
+            &format!("{cell} bg-slate-100 {align} text-xs uppercase text-slate-600"),
+            text,
+        )
+    };
+    let table = el(
+        "table",
+        "w-full table-fixed text-sm",
+        &[
+            el(
+                "thead",
+                "",
+                &[el(
+                    "tr",
+                    "",
+                    &[
+                        th("Region", "text-left w-1/4"),
+                        th("Orders", "text-right"),
+                        th("Returns", "text-right"),
+                        th("Share", "text-right"),
+                        th("Growth", "text-right"),
+                    ],
+                )],
+            ),
+            el("tbody", "", &rows),
+        ],
+    );
+    el(
+        "div",
+        "flex h-full w-full flex-col gap-6 bg-slate-50 p-12 text-slate-700",
+        &[
+            el(
+                "div",
+                "flex items-end justify-between border-b border-slate-200 pb-4",
+                &[
+                    el(
+                        "div",
+                        "",
+                        &[
+                            txt(
+                                "p",
+                                "text-xs font-bold uppercase tracking-widest text-indigo-600",
+                                "Quarterly report",
+                            ),
+                            txt(
+                                "h1",
+                                "text-3xl font-bold text-slate-900",
+                                "Sales overview, 2026",
+                            ),
+                        ],
+                    ),
+                    el(
+                        "div",
+                        "flex items-center gap-2 text-sm text-slate-500",
+                        &[
+                            icon("calendar", "h-4 w-4"),
+                            txt("span", "", "Jan – Dec 2026"),
+                        ],
+                    ),
+                ],
+            ),
+            el(
+                "div",
+                "grid grid-cols-4 gap-4",
+                &[
+                    card("shopping-cart", "Orders", "7,196", "+5.4% on 2025", true),
+                    card("undo-2", "Returns", "1,752", "+1.9% on 2025", false),
+                    card("users", "Customers", "3,408", "+8.2% on 2025", true),
+                    card("wallet", "Revenue", "$1.28M", "+12.6% on 2025", true),
+                ],
+            ),
+            el(
+                "div",
+                "rounded-xl border border-slate-200 bg-white p-5",
+                &[
+                    el(
+                        "div",
+                        "mb-3 flex items-center gap-2",
+                        &[
+                            icon("chart-column", "h-4 w-4 text-indigo-600"),
+                            txt("h2", "font-semibold text-slate-900", "Orders by month"),
+                        ],
+                    ),
+                    el("div", "flex h-[150px] items-end gap-2", &bars),
+                ],
+            ),
+            el(
+                "div",
+                "rounded-xl border border-slate-200 bg-white p-5",
+                &[
+                    txt("h2", "mb-3 font-semibold text-slate-900", "By region"),
+                    table,
+                ],
+            ),
+            txt(
+                "p",
+                "mt-auto text-center text-xs text-slate-400",
+                "Figures are illustrative. Generated with Typeset.",
+            ),
+        ],
+    )
+}
+
+/// A sheet of Lucide icons on a grid, in three colours and two weights.
+fn icon_sheet() -> String {
+    let names = [
+        "house",
+        "search",
+        "settings",
+        "user",
+        "mail",
+        "phone",
+        "calendar",
+        "clock",
+        "heart",
+        "star",
+        "bookmark",
+        "bell",
+        "camera",
+        "image",
+        "file-text",
+        "folder",
+        "download",
+        "upload",
+        "share-2",
+        "link",
+        "lock",
+        "key-round",
+        "shield-check",
+        "trash",
+        "pencil",
+        "copy",
+        "check",
+        "x",
+        "plus",
+        "minus",
+        "arrow-right",
+        "refresh-cw",
+        "map-pin",
+        "globe",
+        "cloud",
+        "sun",
+        "moon",
+        "zap",
+        "flame",
+        "leaf",
+        "shopping-cart",
+        "credit-card",
+        "wallet",
+        "gift",
+        "truck",
+        "package",
+        "chart-pie",
+        "activity",
+    ];
+    let tones = ["text-slate-800", "text-indigo-600", "text-rose-600"];
+    let cells: Vec<String> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let tone = tones[i / 8 % 3];
+            let weight = if i / 8 >= 3 { "stroke-1" } else { "" };
+            el(
+                "div",
+                &format!("flex flex-col items-center gap-1 rounded-lg bg-white p-2 {tone}"),
+                &[
+                    icon(name, &format!("h-8 w-8 {weight}")),
+                    txt("span", "text-[9px] text-slate-500", name),
+                ],
+            )
+        })
+        .collect();
+    el(
+        "div",
+        "h-full w-full bg-slate-100 p-4",
+        &[el("div", "grid grid-cols-8 gap-2", &cells)],
+    )
+}
+
 #[test]
 fn goldens() {
     let mut suite = GoldenSuite::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"));
@@ -136,6 +619,15 @@ fn goldens() {
         .register(GoldenCase::new("badge", |_| render(BADGE, 400.0, 340.0)))
         .register(GoldenCase::new("certificate", |_| {
             render(CERTIFICATE, 1056.0, 816.0)
+        }))
+        .register(GoldenCase::new("invoice", |_| {
+            render(&invoice(), 816.0, 1056.0)
+        }))
+        .register(GoldenCase::new("report", |_| {
+            render(&report(), 816.0, 1056.0)
+        }))
+        .register(GoldenCase::new("icons", |_| {
+            render(&icon_sheet(), 640.0, 476.0)
         }));
     suite.run_or_panic();
 }

@@ -9,6 +9,30 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset-layout:** table layout (docs/PLAN.md T4): `table`,
+  `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, and `colSpan`. Automatic
+  column widths from the cells' min- and max-content widths (a cell's
+  `width` holds its column; spanning cells widen theirs); `table-fixed`
+  takes the first row's widths. An `auto`-width table shrinks to its
+  columns, and no table is narrower than their min-content. Collapsing
+  borders, merged per CSS 2 §17.6.2.1 (widest, then style, then cell over
+  row over group over table), so `border-b` on a `tr` draws its line, and
+  the separate model with `border-spacing`. The header group lays out
+  first and the footer group last; cells stretch to their row and place
+  their content by `vertical-align`. Columns run right to left in `rtl`.
+  Text, blocks or cells where a table part belongs, and dashed or dotted
+  collapsed borders, are `ERR_TYPESET_UNSUPPORTED`. `Content::TableBorders`
+  and `TableBorder` carry the collapsed lines.
+- **otf-typeset-style:** `border-collapse`, `border-separate`,
+  `border-spacing-*` (`-x`, `-y`, arbitrary), `table-auto` and
+  `table-fixed`, and the `border-collapse`, `border-spacing` and
+  `table-layout` properties. Tables take the browser's 2 px spacing and
+  preflight's `border-collapse: collapse` and inherited border colour;
+  row groups and rows `vertical-align: middle`, cells their row's.
+  Checked against the Tailwind fixture.
+- **otf-typeset:** collapsed table borders paint over the cells, solid or
+  double. New goldens: `invoice`, `report` and `icons` (a sheet of Lucide
+  icons), the T4 check.
 - **otf-typeset-layout:** grid layout (docs/PLAN.md T4): explicit tracks
   of lengths, percentages, `fr`, `auto`, `min-content`, `max-content`
   and `minmax()`, implicit `auto` tracks, gaps, column and row spans

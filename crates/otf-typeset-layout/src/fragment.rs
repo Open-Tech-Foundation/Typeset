@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use otf_fonts::Layout;
-use otf_typeset_style::ComputedStyle;
+use otf_typeset_style::{BorderStyle, Color, ComputedStyle};
 use otf_typeset_tree::Vector;
 
 use crate::fonts::Stack;
@@ -117,6 +117,40 @@ impl Fragment {
     }
 }
 
+/// One collapsed table border: a run of a grid line, relative to the
+/// table's border box once laid out.
+#[derive(Clone, Debug)]
+pub struct TableBorder {
+    /// Where it is drawn.
+    pub rect: Rect,
+    /// Its colour; `currentcolor` reads `owner`'s colour.
+    pub color: Color,
+    /// The style (in [`Page::styles`](crate::Page)) the border came from.
+    pub owner: usize,
+    /// Solid or double.
+    pub style: BorderStyle,
+    /// A vertical line (between columns), else horizontal.
+    pub vertical: bool,
+}
+
+impl TableBorder {
+    pub(crate) fn new(
+        rect: Rect,
+        color: Color,
+        owner: usize,
+        style: BorderStyle,
+        vertical: bool,
+    ) -> Self {
+        Self {
+            rect,
+            color,
+            owner,
+            style,
+            vertical,
+        }
+    }
+}
+
 /// What a fragment holds besides child boxes.
 #[derive(Clone, Debug)]
 pub enum Content {
@@ -135,6 +169,8 @@ pub enum Content {
         /// The content box, which clips `dest`.
         clip: Rect,
     },
+    /// A collapsing table's borders, painted over its cells' backgrounds.
+    TableBorders(Vec<TableBorder>),
     /// An inline `svg`: its shapes, mapped from the `viewBox` into `clip`
     /// (`preserveAspectRatio="xMidYMid meet"`) and clipped to it.
     Vector {

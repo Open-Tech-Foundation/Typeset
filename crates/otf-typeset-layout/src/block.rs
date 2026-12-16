@@ -305,8 +305,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
         sizing: Sizing,
     ) -> Result<Laid<'b>, Error> {
         let style = self.style(b.style);
-        let pad = padding(style, avail);
-        let bord = border(style);
+        let is_table = matches!(b.kind, BoxKind::Table(_));
+        let (pad, bord) = self.frame(b, avail);
         let floor_w = pad.horizontal() + bord.horizontal();
         let floor_h = pad.vertical() + bord.vertical();
         let mut margin_l = len_auto(style.margin_left, avail);
@@ -352,8 +352,14 @@ impl<'a, 'b> Ctx<'a, 'b> {
             let (w, h) = self.image_size(style, avail, cb_height, iw, ih, floor_w, floor_h);
             (w, Some(h))
         } else if let Some(w) = specified_w {
+            // A table is never narrower than its columns' min-content.
+            let w = if is_table {
+                w.max(self.content_sizes(b)?.0)
+            } else {
+                w
+            };
             (clamp(w, min_w, max_w, floor_w), None)
-        } else if sizing.shrink {
+        } else if sizing.shrink || is_table {
             let (min, max) = self.intrinsic(b)?;
             let fill = avail - margin_l.unwrap_or(0.0) - margin_r.unwrap_or(0.0);
             (clamp(min.max(fill).min(max), min_w, max_w, floor_w), None)
@@ -475,6 +481,26 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 }
                 h
             }
+            BoxKind::Table(parts) => {
+                let table = self.table(b, parts, content_w, content_h_known)?;
+                first_baseline = table.baseline.map(|y| y + origin.1);
+                last_baseline = first_baseline;
+                for mut child in table.children {
+                    child.shift(origin.0, origin.1);
+                    frag.children.push(child);
+                }
+                if !table.borders.is_empty() {
+                    let mut borders = table.borders;
+                    for border in &mut borders {
+                        border.rect.x += origin.0;
+                        border.rect.y += origin.1;
+                    }
+                    frag.content = Content::TableBorders(borders);
+                }
+                table.height
+            }
+            // Parts are laid out by their table.
+            BoxKind::TableGroup(_) | BoxKind::TableRow(_) => 0.0,
             BoxKind::Grid(items) => {
                 let grid = self.grid(b, items, content_w, content_h_known)?;
                 first_baseline = grid.baseline.map(|y| y + origin.1);
@@ -750,10 +776,25 @@ impl<'a, 'b> Ctx<'a, 'b> {
 
     /// Min- and max-content border-box widths: a definite `width`, or the
     /// content's, within `min-width` and `max-width`.
+    /// A box's padding and border: none for a collapsing table (its lines
+    /// stand in), no border for a collapsing table's cell.
+    pub(crate) fn frame(&self, b: &BoxNode, base: f32) -> (Sides, Sides) {
+        let style = self.style(b.style);
+        if !self.collapsed(b) {
+            return (padding(style, base), border(style));
+        }
+        if matches!(b.kind, BoxKind::Table(_)) {
+            (Sides::default(), Sides::default())
+        } else {
+            (padding(style, base), Sides::default())
+        }
+    }
+
     pub(crate) fn intrinsic(&mut self, b: &'b BoxNode) -> Result<(f32, f32), Error> {
         let style = self.style(b.style);
         if let Some(w) = definite(style.width, None) {
-            let floor = padding(style, 0.0).horizontal() + border(style).horizontal();
+            let (pad, bord) = self.frame(b, 0.0);
+            let floor = pad.horizontal() + bord.horizontal();
             let w = clamp(
                 w,
                 definite(style.min_width, None),
@@ -775,8 +816,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
             return Ok(sizes);
         }
         let style = self.style(b.style);
-        let pad = padding(style, 0.0);
-        let bord = border(style);
+        let (pad, bord) = self.frame(b, 0.0);
         let extra = pad.horizontal() + bord.horizontal();
         let (min, max) = match &b.kind {
             BoxKind::Image { width, height, .. } => {
@@ -805,6 +845,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
             }
             BoxKind::Flex(items) => self.flex_intrinsic(b, items)?,
             BoxKind::Grid(items) => self.grid_intrinsic(b, items)?,
+            BoxKind::Table(parts) => self.table_intrinsic(b, parts)?,
+            BoxKind::TableGroup(_) | BoxKind::TableRow(_) => (0.0, 0.0),
         };
         let sizes = (min + extra, max + extra);
         self.intrinsic.insert(b.id, sizes);

@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_style::{
-    BorderStyle, BreakBetween, Color, ComputedStyle, Direction, Display, FontWeight, Length,
-    LengthAuto, LineHeight, Media, Size, Styles, TextAlign, Theme, ZIndex, compute,
+    BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ComputedStyle, Direction,
+    Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size, Styles, TableLayout,
+    TextAlign, Theme, VerticalAlign, ZIndex, compute,
 };
 use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
@@ -488,4 +489,63 @@ fn rtl_variants_and_logical_classes_check_against_their_parse() {
     );
     assert_eq!(s[0].border_left_width, Length::Px(2.0));
     assert_eq!(s[0].border_top_left_radius, s[0].border_top_right_radius);
+}
+
+#[test]
+fn tables_collapse_and_cells_inherit_vertical_alignment() {
+    let s = dir_styles(
+        r#"{"type": "div", "className": "border-red-500", "children": [{"type": "table", "children": [
+            {"type": "tbody", "children": [{"type": "tr", "className": "align-top", "children": [
+                {"type": "td"}, {"type": "th", "className": "align-bottom"}]}]}]}]}"#,
+    );
+    let (table, tbody, td, th) = (&s[1], &s[2], &s[4], &s[5]);
+    // Preflight: collapsed, border colour from the parent; the browser's
+    // 2 px spacing underneath.
+    assert_eq!(table.border_collapse, BorderCollapse::Collapse);
+    assert_eq!(table.border_top_color, s[0].border_top_color);
+    assert_ne!(table.border_top_color, one("").border_top_color);
+    let two = BorderSpacing {
+        x: Length::Px(2.0),
+        y: Length::Px(2.0),
+    };
+    assert_eq!(table.border_spacing, two);
+    // Both inherit.
+    assert_eq!(td.border_collapse, BorderCollapse::Collapse);
+    assert_eq!(td.border_spacing, two);
+    // Groups and rows sit cells in the middle; cells inherit their row's.
+    assert_eq!(tbody.vertical_align, VerticalAlign::Middle);
+    assert_eq!(td.vertical_align, VerticalAlign::Top);
+    assert_eq!(th.vertical_align, VerticalAlign::Bottom);
+    assert_eq!(table.table_layout, TableLayout::Auto);
+}
+
+#[test]
+fn table_classes_set_layout_and_spacing() {
+    assert_eq!(one("table-fixed").table_layout, TableLayout::Fixed);
+    assert_eq!(
+        one("border-separate").border_collapse,
+        BorderCollapse::Separate
+    );
+    // The two axes are separate variables, in either order.
+    let s = one("border-spacing-x-3 border-spacing-2");
+    assert_eq!(
+        s.border_spacing,
+        BorderSpacing {
+            x: Length::Px(12.0),
+            y: Length::Px(8.0)
+        }
+    );
+    let s = one("border-spacing-y-[5px]");
+    assert_eq!(
+        s.border_spacing,
+        BorderSpacing {
+            x: Length::ZERO,
+            y: Length::Px(5.0)
+        }
+    );
+    // Negative spacing is no class.
+    assert!(
+        error(r#"{"type": "div", "className": "-border-spacing-2"}"#)
+            .contains("ERR_TYPESET_UNSUPPORTED")
+    );
 }

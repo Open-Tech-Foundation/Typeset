@@ -71,6 +71,8 @@ pub(crate) enum Deferred {
     Gradient,
     /// `translate: var(--tw-translate-x) var(--tw-translate-y)`.
     Translate,
+    /// `border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y)`.
+    BorderSpacing,
     /// `scale: var(--tw-scale-x) var(--tw-scale-y)`.
     Scale,
 }
@@ -96,6 +98,10 @@ pub(crate) enum Effect {
     GradientColor(Stop, Color),
     /// `--tw-gradient-from-position` and the like.
     GradientPosition(Stop, Length),
+    /// `--tw-border-spacing-x`.
+    BorderSpacingX(Length),
+    /// `--tw-border-spacing-y`.
+    BorderSpacingY(Length),
     /// `--tw-translate-x`.
     TranslateX(Length),
     /// `--tw-translate-y`.
@@ -395,6 +401,9 @@ const ROOTS: &[&str] = &[
     "scale-y",
     "scale",
     "translate-x",
+    "border-spacing",
+    "border-spacing-x",
+    "border-spacing-y",
     "translate-y",
     "mix-blend",
     "object",
@@ -705,6 +714,16 @@ fn statics(utility: &str) -> Option<Effects> {
         "flex-wrap-reverse" => s(FlexWrap(values::FlexWrap::WrapReverse), "flex-wrap"),
         "flex-nowrap" => s(FlexWrap(values::FlexWrap::Nowrap), "flex-wrap"),
         "italic" => s(FontStyle(values::FontStyle::Italic), "font-style"),
+        "border-collapse" => s(
+            BorderCollapse(values::BorderCollapse::Collapse),
+            "border-collapse",
+        ),
+        "border-separate" => s(
+            BorderCollapse(values::BorderCollapse::Separate),
+            "border-collapse",
+        ),
+        "table-auto" => s(TableLayout(values::TableLayout::Auto), "table-layout"),
+        "table-fixed" => s(TableLayout(values::TableLayout::Fixed), "table-layout"),
         "not-italic" => s(FontStyle(values::FontStyle::Normal), "font-style"),
         "text-left" => s(TextAlign(values::TextAlign::Left), "text-align"),
         "text-start" => s(TextAlign(values::TextAlign::Start), "text-align"),
@@ -1850,6 +1869,39 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 _ => (
                     vec![(Target::Element, Effect::ScaleY(factor)), deferred],
                     sort(&["scale", "--tw-scale-y"], 2),
+                ),
+            }
+        }
+        "border-spacing" | "border-spacing-x" | "border-spacing-y" => {
+            if neg || modifier.is_some() {
+                return Ok(None);
+            }
+            let Some(length) = spacing_like(class, parts, false)? else {
+                return Ok(None);
+            };
+            let length = class.parse(values::non_negative_length(length))?;
+            let deferred = (Target::Element, Effect::Deferred(Deferred::BorderSpacing));
+            let x = (Target::Element, Effect::BorderSpacingX(length));
+            let y = (Target::Element, Effect::BorderSpacingY(length));
+            match root {
+                "border-spacing" => (
+                    vec![x, y, deferred],
+                    sort(
+                        &[
+                            "border-spacing",
+                            "--tw-border-spacing-x",
+                            "--tw-border-spacing-y",
+                        ],
+                        3,
+                    ),
+                ),
+                "border-spacing-x" => (
+                    vec![x, deferred],
+                    sort(&["border-spacing", "--tw-border-spacing-x"], 2),
+                ),
+                _ => (
+                    vec![y, deferred],
+                    sort(&["border-spacing", "--tw-border-spacing-y"], 2),
                 ),
             }
         }

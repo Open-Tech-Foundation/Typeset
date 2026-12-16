@@ -33,6 +33,12 @@ pub(crate) enum BoxKind {
     Flex(Vec<BoxNode>),
     /// A grid container and its items.
     Grid(Vec<BoxNode>),
+    /// A table: its row groups and rows, in source order.
+    Table(Vec<BoxNode>),
+    /// A row group (`thead`, `tbody`, `tfoot`) and its rows.
+    TableGroup(Vec<BoxNode>),
+    /// A row: its cells, each a block container, with its column span.
+    TableRow(Vec<(BoxNode, u32)>),
     /// An image or inline `svg`, with its intrinsic size in CSS px.
     Image {
         node: usize,
@@ -79,6 +85,14 @@ fn vector_size(vector: &Vector) -> (f32, f32) {
         (w, h, None) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
     };
     (w as f32, h as f32)
+}
+
+/// Which table part's children are being read.
+#[derive(Clone, Copy)]
+enum Part {
+    Table,
+    Group,
+    Row,
 }
 
 /// The intrinsic size of an image, in CSS px.
@@ -270,15 +284,22 @@ impl<'a> Builder<'a> {
             Node::Text(_) => return Ok(Built::None),
             Node::Element(element) => match display {
                 Display::Grid => BoxKind::Grid(self.flex_items(&element.children, index)?),
-                Display::Table
-                | Display::TableHeaderGroup
-                | Display::TableRowGroup
-                | Display::TableFooterGroup
-                | Display::TableRow
-                | Display::TableCell => {
-                    return Err(Error::unsupported(
-                        "table layout (it arrives with docs/PLAN.md T4)",
-                    ));
+                Display::Table => BoxKind::Table(
+                    self.table_parts(&element.children, index, Part::Table)?
+                        .into_iter()
+                        .map(|(b, _)| b)
+                        .collect(),
+                ),
+                Display::TableHeaderGroup | Display::TableRowGroup | Display::TableFooterGroup => {
+                    BoxKind::TableGroup(
+                        self.table_parts(&element.children, index, Part::Group)?
+                            .into_iter()
+                            .map(|(b, _)| b)
+                            .collect(),
+                    )
+                }
+                Display::TableRow => {
+                    BoxKind::TableRow(self.table_parts(&element.children, index, Part::Row)?)
                 }
                 Display::Flex => BoxKind::Flex(self.flex_items(&element.children, index)?),
                 Display::Inline if !out_of_flow => {
@@ -333,6 +354,79 @@ impl<'a> Builder<'a> {
             }
             _ => Built::Block(b),
         })
+    }
+
+    /// A table part's children, which must be the parts it holds: row
+    /// groups or rows in a table, rows in a group, cells in a row (each with
+    /// its column span). Whitespace text between them is dropped; anything
+    /// else is unsupported (CSS would wrap it in anonymous table boxes).
+    fn table_parts(
+        &mut self,
+        children: &[Node],
+        parent: usize,
+        part: Part,
+    ) -> Result<Vec<(BoxNode, u32)>, Error> {
+        let mut out = Vec::new();
+        let mut counts: std::collections::HashMap<&'static str, usize> =
+            std::collections::HashMap::new();
+        let holder = match part {
+            Part::Table => "a table",
+            Part::Group => "a row group",
+            Part::Row => "a table row",
+        };
+        for child in children {
+            let count = counts.entry(child.name()).or_insert(0);
+            *count += 1;
+            let segment = Segment::child(child.name(), *count).with_id(child.id());
+            let misplaced = |what: &str, path: &NodePath| {
+                let mut path = path.clone();
+                path.push(segment.clone());
+                Error::unsupported(format!(
+                    "{what} directly in {holder} (Typeset makes no anonymous table boxes)"
+                ))
+                .at(&path)
+            };
+            if let Node::Text(text) = child {
+                let blank = match text {
+                    Text::Literal(s) => s.chars().all(char::is_whitespace),
+                    _ => false,
+                };
+                if blank {
+                    continue;
+                }
+                return Err(misplaced("text", &self.path));
+            }
+            let col_span = match child {
+                Node::Element(e) => e.col_span.unwrap_or(1).max(1),
+                _ => 1,
+            };
+            match self.node(child, segment.clone(), Some(parent))? {
+                Built::None => {}
+                Built::Block(b) => {
+                    let display = self.style(b.style).display;
+                    let fits = match part {
+                        Part::Table => matches!(
+                            display,
+                            Display::TableHeaderGroup
+                                | Display::TableRowGroup
+                                | Display::TableFooterGroup
+                                | Display::TableRow
+                        ),
+                        Part::Group => display == Display::TableRow,
+                        Part::Row => display == Display::TableCell,
+                    };
+                    if !fits || b.out_of_flow {
+                        let what = format!("<{}> with display {display:?}", child.name());
+                        return Err(misplaced(&what, &self.path));
+                    }
+                    out.push((b, col_span));
+                }
+                Built::Inline(_) => {
+                    return Err(misplaced(&format!("inline <{}>", child.name()), &self.path));
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Advances the style counter past a subtree that makes no boxes.

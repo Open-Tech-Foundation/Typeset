@@ -122,7 +122,15 @@ script; neither Tailwind nor Node is needed at build or run time.
 - **Grid (simple):** fixed, `fr` and `auto` tracks; `gap`; column and row
   spans; items placed in order. No named areas and no subgrid.
 - **Table:** fixed and automatic column widths, and `colspan`. `rowspan` comes
-  later.
+  later. Both border models: collapsing (preflight's default; borders on the
+  table, row groups, rows and cells merge per CSS 2 §17.6.2.1) and separate
+  with `border-spacing`. `thead` first and `tfoot` last; cells stretch to
+  their row and align their content by `vertical-align` (middle by default).
+  Not yet, each an `ERR_TYPESET_UNSUPPORTED`: anonymous table boxes (text,
+  a block or a cell where a row or group belongs), dashed and dotted
+  collapsed borders. Captions and `col` elements are not in the tree.
+  Collapsed outer borders sit wholly inside the table's box, where CSS puts
+  half outside it.
 
 **Pagination:**
 - **Lines:** a block breaks between lines. Orphans and widows default to 2.

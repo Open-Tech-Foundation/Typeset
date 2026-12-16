@@ -465,6 +465,8 @@ struct Vars {
     to_position: Length,
     translate_x: Length,
     translate_y: Length,
+    border_spacing_x: Length,
+    border_spacing_y: Length,
     scale_x: f32,
     scale_y: f32,
 }
@@ -483,6 +485,8 @@ impl Default for Vars {
             to_position: Length::Percent(100.0),
             translate_x: Length::ZERO,
             translate_y: Length::ZERO,
+            border_spacing_x: Length::ZERO,
+            border_spacing_y: Length::ZERO,
             scale_x: 1.0,
             scale_y: 1.0,
         }
@@ -506,6 +510,8 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
             Effect::GradientPosition(Stop::Via, p) => vars.via_position = *p,
             Effect::GradientPosition(Stop::To, p) => vars.to_position = *p,
             Effect::TranslateX(x) => vars.translate_x = *x,
+            Effect::BorderSpacingX(x) => vars.border_spacing_x = *x,
+            Effect::BorderSpacingY(y) => vars.border_spacing_y = *y,
             Effect::TranslateY(y) => vars.translate_y = *y,
             Effect::ScaleX(x) => vars.scale_x = *x,
             Effect::ScaleY(y) => vars.scale_y = *y,
@@ -532,6 +538,10 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
                 Deferred::Translate => Declaration::Translate(Translate {
                     x: vars.translate_x,
                     y: vars.translate_y,
+                }),
+                Deferred::BorderSpacing => Declaration::BorderSpacing(BorderSpacing {
+                    x: vars.border_spacing_x,
+                    y: vars.border_spacing_y,
                 }),
                 Deferred::Scale => Declaration::Scale(Scale {
                     x: vars.scale_x,
@@ -659,6 +669,7 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
             .map(D::FontFamily)
     };
     let display = |d| vec![D::Display(d)];
+    let table_part = |d| vec![D::Display(d), D::VerticalAlign(VerticalAlign::Middle)];
     match element.tag {
         Tag::Div | Tag::P | Tag::Ul | Tag::Ol | Tag::Li => display(Display::Block),
         Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => {
@@ -667,14 +678,33 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
                 D::BreakAfter(BreakBetween::Avoid),
             ]
         }
-        Tag::Table => display(Display::Table),
-        Tag::Thead => display(Display::TableHeaderGroup),
-        Tag::Tbody => display(Display::TableRowGroup),
-        Tag::Tfoot => display(Display::TableFooterGroup),
-        Tag::Tr => display(Display::TableRow),
-        Tag::Td => display(Display::TableCell),
+        // The browser's `table { border-spacing: 2px }`, then preflight's
+        // `table { border-collapse: collapse; border-color: inherit }`.
+        Tag::Table => vec![
+            D::Display(Display::Table),
+            D::BorderSpacing(BorderSpacing {
+                x: Length::Px(2.0),
+                y: Length::Px(2.0),
+            }),
+            D::BorderCollapse(BorderCollapse::Collapse),
+            D::BorderTopColor(parent.border_top_color.clone()),
+            D::BorderRightColor(parent.border_right_color.clone()),
+            D::BorderBottomColor(parent.border_bottom_color.clone()),
+            D::BorderLeftColor(parent.border_left_color.clone()),
+        ],
+        // The browser's `thead, tbody, tfoot, tr { vertical-align: middle }`
+        // and `td, th { vertical-align: inherit }`.
+        Tag::Thead => table_part(Display::TableHeaderGroup),
+        Tag::Tbody => table_part(Display::TableRowGroup),
+        Tag::Tfoot => table_part(Display::TableFooterGroup),
+        Tag::Tr => table_part(Display::TableRow),
+        Tag::Td => vec![
+            D::Display(Display::TableCell),
+            D::VerticalAlign(parent.vertical_align),
+        ],
         Tag::Th => vec![
             D::Display(Display::TableCell),
+            D::VerticalAlign(parent.vertical_align),
             D::FontWeight(FontWeight::Weight(700)),
             D::TextAlign(TextAlign::Center),
         ],

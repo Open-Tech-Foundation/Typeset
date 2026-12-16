@@ -21,7 +21,9 @@ use otf_2d_engine_scene::{
     Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
 };
 use otf_fonts::FaceId;
-use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Page, Rect, Sides, Text};
+use otf_typeset_layout::{
+    Content, Face, Fragment, InlineBox, Page, Rect, Sides, TableBorder, Text,
+};
 use otf_typeset_style::{
     BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, DecorationStyle,
     DecorationThickness, Display, GradientDirection, Interpolation, Length, LinearGradient,
@@ -541,8 +543,54 @@ impl Painter<'_, '_> {
                 self.plain(child, outer, x, y)?;
             }
         }
+        if let Content::TableBorders(borders) = &frag.content {
+            self.table_borders(borders, x, y, outer)?;
+        }
         if let Content::Text(text) = &frag.content {
             self.text(text, x, y, outer)?;
+        }
+        Ok(())
+    }
+
+    /// A collapsing table's lines, over its cells: solid, or two lines a
+    /// third as wide each for double (from 3 px, as in Chrome).
+    fn table_borders(
+        &mut self,
+        borders: &[TableBorder],
+        x: f32,
+        y: f32,
+        outer: Affine,
+    ) -> Result<(), Error> {
+        for border in borders {
+            let owner = self.style(border.owner);
+            let Some(color) = ink(&border.color, &owner.color) else {
+                continue;
+            };
+            if color.a <= 0.0 {
+                continue;
+            }
+            let r = border.rect;
+            let (bx, by) = (x + r.x, y + r.y);
+            let thick = if border.vertical { r.width } else { r.height };
+            let mut parts = Vec::with_capacity(2);
+            if border.style == BorderStyle::Double && thick >= 3.0 {
+                let third = thick / 3.0;
+                if border.vertical {
+                    parts.push((bx, by, third, r.height));
+                    parts.push((bx + thick - third, by, third, r.height));
+                } else {
+                    parts.push((bx, by, r.width, third));
+                    parts.push((bx, by + thick - third, r.width, third));
+                }
+            } else {
+                parts.push((bx, by, r.width, r.height));
+            }
+            for (px, py, pw, ph) in parts {
+                let area = rounded(px, py, pw, ph, [0.0; 4]);
+                self.sb
+                    .fill(FillRule::NonZero, outer, &solid(color), &area)
+                    .map_err(encode)?;
+            }
         }
         Ok(())
     }

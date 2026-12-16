@@ -600,6 +600,56 @@ pub struct Scale {
     pub y: f32,
 }
 
+/// `border-collapse`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderCollapse {
+    /// `separate`: each cell has its own borders, `border-spacing` apart.
+    Separate,
+    /// `collapse`: neighbouring borders merge into one, the widest winning.
+    Collapse,
+}
+
+/// `table-layout`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableLayout {
+    /// `auto`: columns as wide as their content asks.
+    Auto,
+    /// `fixed`: columns from the first row's widths alone.
+    Fixed,
+}
+
+/// `border-spacing`: between cells, and between them and the table's
+/// edges, in the separate model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderSpacing {
+    /// Horizontal.
+    pub x: Length,
+    /// Vertical.
+    pub y: Length,
+}
+
+pub(crate) const BORDER_COLLAPSE: &[(&str, BorderCollapse)] = &[
+    ("separate", BorderCollapse::Separate),
+    ("collapse", BorderCollapse::Collapse),
+];
+pub(crate) const TABLE_LAYOUT: &[(&str, TableLayout)] =
+    &[("auto", TableLayout::Auto), ("fixed", TableLayout::Fixed)];
+
+pub(crate) fn border_spacing(text: &str) -> Result<BorderSpacing, String> {
+    let one = |t: &str| non_negative(t);
+    match words(text).as_slice() {
+        [both] => {
+            let v = one(both)?;
+            Ok(BorderSpacing { x: v, y: v })
+        }
+        [x, y] => Ok(BorderSpacing {
+            x: one(x)?,
+            y: one(y)?,
+        }),
+        _ => Err(format!("\"{}\" is not a border spacing", text.trim())),
+    }
+}
+
 /// `translate`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Translate {

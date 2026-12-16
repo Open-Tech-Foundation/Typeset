@@ -41,6 +41,7 @@ mod fonts;
 mod fragment;
 mod grid;
 mod inline;
+mod table;
 
 use std::collections::HashMap;
 
@@ -51,7 +52,8 @@ use crate::block::{Ctx, Sizing, place};
 use crate::boxtree::Builder;
 pub use crate::fonts::{Face, Fonts, Stack};
 pub use crate::fragment::{
-    Content, Fragment, InlineBox, InlinePiece, Page, Rect, Sides, SpanDecoration, Text, TextSpan,
+    Content, Fragment, InlineBox, InlinePiece, Page, Rect, Sides, SpanDecoration, TableBorder,
+    Text, TextSpan,
 };
 
 /// The intrinsic size of an image, in CSS px (one image pixel each), or an
