@@ -11,7 +11,7 @@
 //! blank page when the next page would be on the other side; pages
 //! alternate from the first, a right page in a left-to-right document and
 //! a left one in a right-to-left one, unless the first box asks for a side
-//! (CSS Paged Media 3 §3.4.2). A blank page holds only the `fixed` boxes.
+//! (CSS Paged Media 3 §3.3). A blank page holds only the `fixed` boxes.
 //! A page ends at the first forced break that fits, or else at the last
 //! allowed one, or else at the last avoided one; a box that cannot break
 //! and is taller than a page is broken inside as a last resort, and with
@@ -524,8 +524,19 @@ impl<'p> Plan<'p> {
             }
             bottom = bottom.max(extent(c, c.rect.y, styles));
         }
-        // The first page is a right page left to right, a left one right to
-        // left, unless the first box asks for a side.
+        // The first page's side. CSS Paged Media 3 §3.3 "Page Progression"
+        // (https://drafts.csswg.org/css-page-3/#progression, Editor's Draft
+        // of 21 October 2026; the same in the Working Draft of 14 September
+        // 2023): "In documents with a left-to-right page progression the
+        // first page of the document is a right page, and vice versa." The
+        // progression follows the root's inline base direction. And: "To
+        // explicitly force a document to begin printing on a left or right
+        // page, authors can specify a break-before value that [...]
+        // propagates a page break to the root. The UA must suppress the
+        // first (empty) page(s) in this case." So a side asked for before
+        // the first box (propagated from its first descendants, as `edge`
+        // does; CSS Fragmentation 3 §3.1.1) makes the first page that side,
+        // with no blank page before it.
         let first_side = flow
             .iter()
             .find(|c| !out_of_flow(walk.style(c.style)))

@@ -257,6 +257,25 @@ fn a_side_break_before_the_first_box_sets_the_first_page_side() {
     let pages = paginate(&json);
     assert_eq!(starts(&pages, 2), vec![0, 2]);
     assert_eq!(blank(&pages), vec![false, true, false]);
+    // The side propagates from the first box's first child (CSS
+    // Fragmentation 3 §3.1.1), and recto is left right to left: a document
+    // starting on a recto page there begins on a left page, unchanged.
+    let nested = div(
+        "",
+        &format!(
+            "{},{}",
+            div("p-0", &boxes(&["h-[50px] break-before-left"])),
+            div("h-[50px] break-before-left", "")
+        ),
+    );
+    let pages = paginate(&nested);
+    assert_eq!(blank(&pages), vec![false, true, false]);
+    let rtl = paginate(&format!(
+        r#"{{"type": "div", "dir": "rtl", "children": [{}]}}"#,
+        styled(&[r#""breakBefore": "recto""#, r#""breakBefore": "left""#])
+    ));
+    assert_eq!(starts(&rtl, 2), vec![0, 2]);
+    assert_eq!(blank(&rtl), vec![false, true, false]);
     // A plain page break never adds a blank page.
     let plain = paginate(&div(
         "",

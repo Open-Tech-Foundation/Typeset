@@ -151,7 +151,8 @@ script; neither Tailwind nor Node is needed at build or run time.
   would be on the other side. Recto is the right page left to right and the
   left page under `dir="rtl"` (the root's direction). The first page is
   recto, unless the first box asks for a side, which then makes the first
-  page that side with no blank page before it (CSS Paged Media 3 §3.4.2);
+  page that side with no blank page before it (CSS Paged Media 3 §3.3,
+  "Page Progression": the UA must suppress the empty first pages);
   pages alternate from there. A blank page holds the `fixed` boxes and
   nothing else, and counts for `<PageNumber/>`, `<PageCount/>` and
   `max_pages`.

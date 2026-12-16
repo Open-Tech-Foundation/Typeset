@@ -41,7 +41,8 @@ versioning: [SemVer](https://semver.org/).
   `recto` or `verso` in `style` objects add a blank page when the next
   page would be on the other side; recto is right left to right and left
   under `dir="rtl"`. A side asked for before the first box makes the first
-  page that side. Blank pages carry the `fixed` boxes, and count for page
+  page that side, with no blank page before it, as CSS Paged Media 3 §3.3
+  ("Page Progression") requires. Blank pages carry the `fixed` boxes, and count for page
   numbers and `max_pages`. Checked by the `side-breaks` golden, a booklet
   in spreads, and by reading its PDF back.
 - **otf-typeset-style:** `orphans` and `widows` in `style` objects
