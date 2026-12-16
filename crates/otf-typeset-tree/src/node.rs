@@ -62,6 +62,8 @@ tags! {
     U => "u", "`<u>`";
     S => "s", "`<s>`";
     Small => "small", "`<small>`";
+    Sub => "sub", "`<sub>`";
+    Sup => "sup", "`<sup>`";
     Br => "br", "`<br>`; has no children.";
     Hr => "hr", "`<hr>`; has no children.";
     Code => "code", "`<code>`";
@@ -768,7 +770,7 @@ mod tests {
 
     #[test]
     fn tag_names_round_trip() {
-        assert_eq!(Tag::ALL.len(), 31);
+        assert_eq!(Tag::ALL.len(), 33);
         for &tag in Tag::ALL {
             assert_eq!(Tag::from_name(tag.name()), Some(tag));
         }

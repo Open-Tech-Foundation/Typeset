@@ -23,8 +23,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/setup-tsr
-      # feat/text-fit-check: Fonts at its pinned commit (Cargo.toml).
-      - run: ./scripts/fonts-pin.sh
       - run: tsr test
       - run: tsr test:doc
 
@@ -38,8 +36,6 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/setup-tsr
-      # feat/text-fit-check: Fonts at its pinned commit (Cargo.toml).
-      - run: ./scripts/fonts-pin.sh
       - run: tsr fmt
       - run: tsr clippy
       - run: tsr clippy:minimal
@@ -53,8 +49,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/setup-tsr
-      # feat/text-fit-check: Fonts at its pinned commit (Cargo.toml).
-      - run: ./scripts/fonts-pin.sh
       - run: tsr doc
 
   msrv:
@@ -65,8 +59,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/setup-tsr
-      # feat/text-fit-check: Fonts at its pinned commit (Cargo.toml).
-      - run: ./scripts/fonts-pin.sh
       # The task installs 1.98.1 itself, so it runs the same way locally.
       - run: tsr msrv
 
@@ -80,8 +72,6 @@ jobs:
         with:
           tool: cargo-deny
       - uses: ./.github/actions/setup-tsr
-      # feat/text-fit-check: Fonts at its pinned commit (Cargo.toml).
-      - run: ./scripts/fonts-pin.sh
       - run: tsr deny
 
   fuzz:

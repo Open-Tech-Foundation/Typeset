@@ -435,6 +435,17 @@ pub enum OverflowWrap {
     BreakWord,
 }
 
+/// `word-break`: where lines may break between letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordBreak {
+    /// `normal`: at the usual break opportunities.
+    Normal,
+    /// `break-all`: between any two letters, as well.
+    BreakAll,
+    /// `keep-all`: never inside words, even in CJK text.
+    KeepAll,
+}
+
 /// Line clamping (`line-clamp-*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineClamp {
@@ -1203,6 +1214,12 @@ pub(crate) const WHITE_SPACE: &[(&str, WhiteSpace)] = &[
     ("pre-wrap", WhiteSpace::PreWrap),
     ("break-spaces", WhiteSpace::BreakSpaces),
 ];
+pub(crate) const WORD_BREAK: &[(&str, WordBreak)] = &[
+    ("normal", WordBreak::Normal),
+    ("break-all", WordBreak::BreakAll),
+    ("keep-all", WordBreak::KeepAll),
+];
+
 pub(crate) const OVERFLOW_WRAP: &[(&str, OverflowWrap)] = &[
     ("normal", OverflowWrap::Normal),
     ("break-word", OverflowWrap::BreakWord),

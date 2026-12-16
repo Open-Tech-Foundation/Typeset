@@ -680,6 +680,15 @@ fn statics(utility: &str) -> Option<Effects> {
             OverflowWrap(values::OverflowWrap::BreakWord),
             "overflow-wrap",
         ),
+        "break-all" => s(WordBreak(values::WordBreak::BreakAll), "word-break"),
+        "break-keep" => s(WordBreak(values::WordBreak::KeepAll), "word-break"),
+        "break-normal" => Some((
+            vec![
+                set(OverflowWrap(values::OverflowWrap::Normal)),
+                set(WordBreak(values::WordBreak::Normal)),
+            ],
+            sort(&["overflow-wrap", "word-break"], 2),
+        )),
         "truncate" => Some((
             vec![
                 set(Overflow(values::Overflow::Hidden)),

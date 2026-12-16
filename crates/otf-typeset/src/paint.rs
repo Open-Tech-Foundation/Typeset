@@ -635,9 +635,8 @@ impl Painter<'_, '_> {
     fn text(&mut self, text: &Text, x: f32, y: f32, outer: Affine) -> Result<(), Error> {
         let (ox, oy) = (x + text.x, y + text.y);
         for b in &text.boxes {
-            self.inline_box(text, b, ox, oy, outer)?;
+            self.inline_box(b, ox, oy, outer)?;
         }
-        let place = Affine::translate(Vec2::new(f64::from(ox), f64::from(oy))).then(outer);
         for line in &text.layout.lines {
             for run in &line.runs {
                 let span = match run.span {
@@ -645,6 +644,12 @@ impl Painter<'_, '_> {
                     None => Some(&text.base),
                 };
                 let Some(span) = span else { continue };
+                // Relative offsets of the inline boxes around it.
+                let place = Affine::translate(Vec2::new(
+                    f64::from(ox + span.offset.0),
+                    f64::from(oy + span.offset.1),
+                ))
+                .then(outer);
                 let Some(stack) = &span.stack else { continue };
                 let Some(face) = stack.faces.get(run.font) else {
                     continue;
@@ -703,7 +708,7 @@ impl Painter<'_, '_> {
                 }
                 let start = run.glyphs.first().map_or(0.0, |g| g.x);
                 let end = run.glyphs.last().map_or(0.0, |g| g.x + g.advance);
-                let baseline = run.glyphs.first().map_or(line.baseline, |_| line.baseline);
+                let baseline = run.baseline;
                 for d in decorations {
                     let owner = self.style(d.style);
                     let Some(dcolor) = ink(&owner.color, &Color::black()) else {
@@ -730,44 +735,24 @@ impl Painter<'_, '_> {
         Ok(())
     }
 
-    /// An inline box's background and border on each line it touches.
-    fn inline_box(
-        &mut self,
-        text: &Text,
-        b: &InlineBox,
-        ox: f32,
-        oy: f32,
-        outer: Affine,
-    ) -> Result<(), Error> {
+    /// An inline box's background and border on each line it touches,
+    /// sliced as CSS's `box-decoration-break: slice`: the left border and
+    /// corners only where the line holds its start edge, the right where
+    /// it holds its end.
+    fn inline_box(&mut self, b: &InlineBox, ox: f32, oy: f32, outer: Affine) -> Result<(), Error> {
         let style = self.style(b.style).clone();
-        let n = text.layout.lines.len();
-        for (li, line) in text.layout.lines.iter().enumerate() {
-            let mut lo = f32::INFINITY;
-            let mut hi = f32::NEG_INFINITY;
-            for run in &line.runs {
-                if let Some(s) = run.span
-                    && b.spans.contains(&s)
-                {
-                    for g in &run.glyphs {
-                        lo = lo.min(g.x);
-                        hi = hi.max(g.x + g.advance);
-                    }
-                }
-            }
-            for atom in &line.atoms {
-                if b.spans.contains(&atom.span) {
-                    lo = lo.min(atom.x);
-                    hi = hi.max(atom.x + atom.width);
-                }
-            }
-            if lo > hi {
-                continue;
-            }
-            let _ = (li, n);
-            let top = line.baseline - b.ascent - b.padding.top - b.border.top;
-            let bottom = line.baseline + b.descent + b.padding.bottom + b.border.bottom;
-            let (x, y, w, h) = (ox + lo, oy + top, hi - lo, bottom - top);
-            let r = radii(&style, w, h);
+        for piece in &b.pieces {
+            let top = piece.baseline - b.ascent - b.padding.top - b.border.top;
+            let bottom = piece.baseline + b.descent + b.padding.bottom + b.border.bottom;
+            let (x, y) = (ox + b.offset.0 + piece.x, oy + b.offset.1 + top);
+            let (w, h) = (piece.width, bottom - top);
+            let [tl, tr, br, bl] = radii(&style, w, h);
+            let r = [
+                if piece.left { tl } else { 0.0 },
+                if piece.right { tr } else { 0.0 },
+                if piece.right { br } else { 0.0 },
+                if piece.left { bl } else { 0.0 },
+            ];
             let area = rounded(x, y, w, h, r);
             if let Some(color) = ink(&style.background_color, &style.color)
                 && color.a > 0.0
@@ -783,7 +768,12 @@ impl Painter<'_, '_> {
                     .fill(FillRule::NonZero, outer, &paint, &area)
                     .map_err(encode)?;
             }
-            self.borders(&style, x, y, w, h, r, &b.border, outer)?;
+            let sides = Sides {
+                left: if piece.left { b.border.left } else { 0.0 },
+                right: if piece.right { b.border.right } else { 0.0 },
+                ..b.border
+            };
+            self.borders(&style, x, y, w, h, r, &sides, outer)?;
         }
         Ok(())
     }

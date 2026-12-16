@@ -400,7 +400,9 @@ fn other_atom_alignments() {
 }
 
 #[test]
-fn alignments_layout_spans_cannot_express_fail_loudly() {
+fn align_top_and_bottom_fail_loudly() {
+    // They align to the line box, which layout_spans settles only after
+    // every span and atom is placed on the baseline.
     let top = try_lay(&p(
         "",
         &[
@@ -414,9 +416,282 @@ fn alignments_layout_spans_cannot_express_fail_loudly() {
     assert!(top.to_string().contains("align-top"), "{top}");
     assert!(top.to_string().contains("img"), "{top}");
 
-    let span = try_lay(&p("", &el("span", "align-middle", &t("x")))).unwrap_err();
+    let span = try_lay(&p("", &el("span", "align-bottom", &t("x")))).unwrap_err();
     assert_eq!(span.code(), ErrorCode::Unsupported);
     assert!(span.to_string().contains("span"), "{span}");
+
+    let text_top = try_lay(&p("", &el("span", "align-text-top", &t("x")))).unwrap_err();
+    assert_eq!(text_top.code(), ErrorCode::Unsupported);
+}
+
+// ---- Baseline shift on text spans ---------------------------------------
+
+/// The baseline of the run holding `needle`, and its line's.
+fn baselines(laid: &Laid, needle: &str) -> (f32, f32) {
+    let (_, _, text) = text(&laid.page);
+    let at = text.text.find(needle).unwrap();
+    for line in &text.layout.lines {
+        if let Some(run) = line.runs.iter().find(|r| r.range.contains(&at)) {
+            return (run.baseline, line.baseline);
+        }
+    }
+    panic!("no run holds {needle:?}");
+}
+
+#[test]
+fn text_spans_shift_their_baseline() {
+    let shifted = |class: &str| {
+        let laid = lay(&p("", &[t("H "), el("span", class, &t("x"))].join(",")));
+        let (run, line) = baselines(&laid, "x");
+        line - run
+    };
+    // Chromium's offsets, from the parent's 16 px font: sub lowers by
+    // 16/5 + 1, super raises by 16/3 + 1.
+    near(shifted("align-sub"), -(16.0 / 5.0 + 1.0), "sub");
+    near(shifted("align-super"), 16.0 / 3.0 + 1.0, "super");
+    near(shifted("align-[6px]"), 6.0, "length");
+    near(shifted("align-[-0.25em]"), -4.0, "em length");
+    // 50% of its own 24 px line height.
+    near(shifted("align-[50%]"), 12.0, "percentage");
+    // Middle: the text's box (ascent + descent) centred on half the
+    // x-height above the baseline.
+    let m = latin_metrics(16.0);
+    let middle = m.x_height.unwrap() / 2.0 - (m.ascent + m.descent) / 2.0;
+    near(shifted("align-middle"), middle, "middle");
+}
+
+#[test]
+fn nested_shifts_add_up_from_the_parents_baseline() {
+    // A super inside a super: each from its parent's baseline, the inner
+    // one by its parent's 16 px font.
+    let laid = lay(&p(
+        "",
+        &[
+            t("H "),
+            el(
+                "span",
+                "align-super",
+                &[t("a"), el("span", "align-super", &t("b"))].join(","),
+            ),
+        ]
+        .join(","),
+    ));
+    let (a, line) = baselines(&laid, "a");
+    let (b, _) = baselines(&laid, "b");
+    near(line - a, 16.0 / 3.0 + 1.0, "outer");
+    near(line - b, 2.0 * (16.0 / 3.0 + 1.0), "inner");
+}
+
+#[test]
+fn a_shifted_span_makes_its_line_taller() {
+    let plain = lay(&p(
+        "leading-6",
+        &[t("H "), el("span", "", &t("x"))].join(","),
+    ));
+    let raised = lay(&p(
+        "leading-6",
+        &[t("H "), el("span", "align-[10px]", &t("x"))].join(","),
+    ));
+    near(lines(&plain.page)[0].height, 24.0, "plain");
+    near(lines(&raised.page)[0].height, 34.0, "raised by 10 px");
+}
+
+#[test]
+fn sub_and_sup_move_without_growing_the_line() {
+    // Preflight: `sub, sup { font-size: 75%; line-height: 0; position:
+    // relative }`, `sub { bottom: -0.25em }`, `sup { top: -0.5em }`. They
+    // move as painted, at 12 px, and the line stays 24 px.
+    let laid = lay(&p(
+        "leading-6",
+        &[
+            t("H"),
+            el("sub", "", &t("2")),
+            t("O x"),
+            el("sup", "", &t("2")),
+        ]
+        .join(","),
+    ));
+    near(lines(&laid.page)[0].height, 24.0, "line height");
+    let (_, _, text) = text(&laid.page);
+    let span = |needle: &str, from: usize| {
+        let at = from + text.text[from..].find(needle).unwrap();
+        let run = runs(&text.layout).find(|r| r.range.contains(&at)).unwrap();
+        &text.spans[run.span.unwrap()]
+    };
+    let sub = span("2", 0);
+    let sup = span("2", text.text.find('x').unwrap());
+    assert_eq!(sub.size, 12.0);
+    assert_eq!(sub.offset, (0.0, 3.0), "sub: 0.25em of 12 px down");
+    assert_eq!(sup.offset, (0.0, -6.0), "sup: 0.5em of 12 px up");
+}
+
+#[test]
+fn relative_offsets_move_inline_text_when_painted() {
+    let laid = lay(&p(
+        "",
+        &[t("a "), el("span", "relative top-1 left-2", &t("b"))].join(","),
+    ));
+    let (_, _, text) = text(&laid.page);
+    assert_eq!(text.spans[span_of(text, "b")].offset, (8.0, 4.0));
+    assert_eq!(text.spans[span_of(text, "a")].offset, (0.0, 0.0));
+}
+
+// ---- Inline edges: padding, border and margin on a <span> ---------------
+
+fn boxes(laid: &Laid) -> &[otf_typeset_layout::InlineBox] {
+    &text(&laid.page).2.boxes
+}
+
+#[test]
+fn an_inline_boxs_start_edge_stays_with_its_text() {
+    // At w-24 the span's 16 px left padding fits on the first line but
+    // "bbbb" does not: CSS keeps the padding with the text.
+    let laid = lay(&p(
+        "w-24",
+        &[t("aaaa aaaa "), el("span", "px-4 bg-red-500", &t("bbbb"))].join(","),
+    ));
+    let (_, _, text) = text(&laid.page);
+    assert_eq!(text.layout.lines.len(), 2);
+    let b = &boxes(&laid)[0];
+    assert_eq!(b.pieces.len(), 1, "{:?}", b.pieces);
+    let piece = &b.pieces[0];
+    assert_eq!(piece.line, 1);
+    assert!(piece.left && piece.right);
+    let glyphs: Vec<_> = text.layout.lines[1]
+        .runs
+        .iter()
+        .flat_map(|r| &r.glyphs)
+        .collect();
+    let (first, last) = (glyphs[0], glyphs[glyphs.len() - 1]);
+    near(piece.x, first.x - 16.0, "padding before the text");
+    near(
+        piece.x + piece.width,
+        last.x + last.advance + 16.0,
+        "padding after it",
+    );
+}
+
+#[test]
+fn margins_space_an_inline_box_but_take_no_background() {
+    let laid = lay(&p(
+        "",
+        &[
+            t("a"),
+            el("span", "mx-3 px-1 border-2 bg-red-500", &t("b")),
+            t("c"),
+        ]
+        .join(","),
+    ));
+    let (_, _, text) = text(&laid.page);
+    let piece = &boxes(&laid)[0].pieces[0];
+    let line = &text.layout.lines[0];
+    let start = line
+        .edges
+        .iter()
+        .find(|e| e.side == otf_fonts::EdgeSide::Start)
+        .unwrap();
+    near(
+        piece.x,
+        start.x + 12.0,
+        "border box starts after the margin",
+    );
+    // Border box: 2 + 4 + text + 4 + 2.
+    let b_glyph = line.runs.iter().flat_map(|r| &r.glyphs).nth(1).unwrap();
+    near(
+        piece.width,
+        2.0 + 4.0 + b_glyph.advance + 4.0 + 2.0,
+        "border-box width",
+    );
+    let c_glyph = line.runs.iter().flat_map(|r| &r.glyphs).nth(2).unwrap();
+    near(
+        c_glyph.x,
+        piece.x + piece.width + 12.0,
+        "c after the right margin",
+    );
+}
+
+#[test]
+fn a_wrapped_inline_box_is_sliced_across_lines() {
+    let laid = lay(&p(
+        "w-24",
+        &el(
+            "span",
+            "px-2 border bg-red-500",
+            &t("one two three four five"),
+        ),
+    ));
+    let pieces = &boxes(&laid)[0].pieces;
+    assert!(pieces.len() >= 2);
+    assert!(pieces[0].left && !pieces[0].right, "{:?}", pieces[0]);
+    let last = &pieces[pieces.len() - 1];
+    assert!(!last.left && last.right, "{last:?}");
+    for middle in &pieces[1..pieces.len() - 1] {
+        assert!(!middle.left && !middle.right);
+    }
+}
+
+#[test]
+fn nested_inline_boxes_share_one_edge_in_order() {
+    // Outer px-2 then inner px-1: the outer's border box starts at the
+    // edge, the inner's 8 px later.
+    let laid = lay(&p(
+        "",
+        &[
+            t("a"),
+            el(
+                "span",
+                "px-2 bg-red-500",
+                &el("span", "px-1 bg-blue-500", &t("b")),
+            ),
+        ]
+        .join(","),
+    ));
+    let boxes = boxes(&laid);
+    let (outer, inner) = (&boxes[0].pieces[0], &boxes[1].pieces[0]);
+    near(
+        inner.x - outer.x,
+        8.0,
+        "inner starts after the outer's padding",
+    );
+    near(
+        outer.width - inner.width,
+        16.0,
+        "outer padding on both sides",
+    );
+}
+
+#[test]
+fn an_empty_inline_box_still_takes_its_edges() {
+    let laid = lay(&p(
+        "",
+        &[t("a"), el("span", "px-3 bg-red-500", ""), t("b")].join(","),
+    ));
+    let piece = &boxes(&laid)[0].pieces[0];
+    near(piece.width, 24.0, "both paddings");
+}
+
+// ---- word-break --------------------------------------------------------
+
+#[test]
+fn break_all_breaks_inside_words_and_break_keep_keeps_cjk_whole() {
+    let word = "Supercalifragilistic expialidocious";
+    let normal = lay(&p("w-24", &t(word)));
+    let all = lay(&p("w-24 break-all", &t(word)));
+    // Without it the long word overflows its 96 px line; with it every
+    // line fits.
+    assert!(
+        lines(&normal.page)[0].width > 96.0,
+        "{}",
+        lines(&normal.page)[0].width
+    );
+    for line in lines(&all.page) {
+        assert!(line.width <= 96.0 + 0.01, "fits: {}", line.width);
+    }
+    // break-keep (keep-all) never breaks between CJK letters, so the
+    // sentence has no break opportunity and stays one line.
+    let cjk = "日本語のテキスト";
+    let kept = lay(&p("w-8 break-keep", &t(cjk)));
+    assert_eq!(lines(&kept.page).len(), 1);
 }
 
 // ---- 5. truncate and line-clamp-2 ---------------------------------------
@@ -558,7 +833,6 @@ fn a_paragraph_that_starts_in_hebrew_is_still_left_to_right() {
 }
 
 #[test]
-#[ignore = "otf-fonts 0.6: a fallback font's ascent and descent widen a fixed-height span's box (24.08 px, not 24)"]
 fn a_fallback_font_does_not_make_a_fixed_height_line_taller() {
     // CSS 2 §10.8.1: with a fixed line height, the inline box's height is
     // its line height whatever fonts its glyphs come from; browsers align

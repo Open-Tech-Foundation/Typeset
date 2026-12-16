@@ -172,6 +172,10 @@ pub struct TextSpan {
     /// Lines through it: decorations of its own and of the inline boxes it
     /// is in, each with the colour of the box that set it.
     pub decorations: Vec<SpanDecoration>,
+    /// The relative offset of the inline boxes around it (CSS
+    /// `position: relative` on inline elements moves their text without
+    /// moving the line), applied when painting.
+    pub offset: (f32, f32),
 }
 
 /// A decoration a span draws.
@@ -201,4 +205,27 @@ pub struct InlineBox {
     pub padding: Sides,
     /// Border widths.
     pub border: Sides,
+    /// The relative offset of it and the inline boxes around it, applied
+    /// when painting.
+    pub offset: (f32, f32),
+    /// Its piece on each line it touches.
+    pub pieces: Vec<InlinePiece>,
+}
+
+/// An inline box's piece on one line: its border box's horizontal extent,
+/// from Fonts' inline edges where the line holds them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlinePiece {
+    /// The line, in the paragraph's layout.
+    pub line: usize,
+    /// The border box's left, from the paragraph's left.
+    pub x: f32,
+    /// The border box's width.
+    pub width: f32,
+    /// The baseline its text sits on, after its baseline shift.
+    pub baseline: f32,
+    /// The line holds its left edge: draw its left border and corners.
+    pub left: bool,
+    /// The line holds its right edge.
+    pub right: bool,
 }

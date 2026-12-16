@@ -139,7 +139,7 @@ const SUPPORTED = [
   /^line-clamp-(\d+|none)$/,
   /^whitespace-(normal|nowrap|pre|pre-line|pre-wrap|break-spaces)$/,
   /^align-(baseline|top|middle|bottom|text-top|text-bottom|sub|super)$/,
-  /^break-words$/,
+  /^break-(normal|words|all|keep)$/,
   // Paint
   new RegExp(`^bg-${COLOR}$`),
   /^bg-linear-to-(t|tr|r|br|b|bl|l|tl)$/,
@@ -200,7 +200,7 @@ const UNSUPPORTED = [
   'text-shadow-sm', 'decoration-wavy', 'underline-offset-2', 'indent-4',
   'list-disc', 'select-none', 'skew-x-6', 'rotate-x-45', 'backdrop-blur', 'filter',
   'p-4!', 'w-dvh', 'h-lh', 'font-stretch-condensed', 'text-wrap', 'wrap-break-word',
-  'break-all', 'justify-center-safe', 'max-w-[40ch]', 'w-[calc(100%-2rem)]',
+  'justify-center-safe', 'max-w-[40ch]', 'w-[calc(100%-2rem)]',
 ];
 
 // ---- Resolving a class set ---------------------------------------------------

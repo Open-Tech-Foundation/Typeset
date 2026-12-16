@@ -204,12 +204,13 @@ impl<'a> Builder<'a> {
                 Display::Flex => BoxKind::Flex(self.flex_items(&element.children, index)?),
                 Display::Inline if !out_of_flow => {
                     let (blocks, items) = self.children(&element.children, index)?;
-                    if !blocks && vertical_align != VerticalAlign::Baseline {
-                        // otf-fonts' layout_spans sets every text span on
-                        // the paragraph's baseline: a span cannot be raised.
+                    if !blocks
+                        && matches!(vertical_align, VerticalAlign::Top | VerticalAlign::Bottom)
+                    {
+                        // The line box's top and bottom come out of
+                        // layout_spans after every span is placed.
                         return Err(Error::unsupported(
-                            "vertical-align other than baseline on an inline box \
-                             (only images and inline blocks can be aligned)",
+                            "vertical-align: top or bottom (align-top, align-bottom)",
                         ));
                     }
                     if blocks {

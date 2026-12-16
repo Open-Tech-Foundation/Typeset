@@ -522,6 +522,23 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
             line_through: true,
         })],
         Tag::Small => vec![D::FontSize(Length::Percent(80.0))],
+        // Preflight: `sub, sup { font-size: 75%; line-height: 0; position:
+        // relative; vertical-align: baseline }`, `sub { bottom: -0.25em }`,
+        // `sup { top: -0.5em }`, so they move without growing the line.
+        Tag::Sub | Tag::Sup => {
+            let mut d = vec![
+                D::FontSize(Length::Percent(75.0)),
+                D::LineHeight(LineHeight::Number(0.0)),
+                D::Position(Position::Relative),
+                D::VerticalAlign(VerticalAlign::Baseline),
+            ];
+            d.push(if element.tag == Tag::Sub {
+                D::Bottom(LengthAuto::Length(Length::Em(-0.25)))
+            } else {
+                D::Top(LengthAuto::Length(Length::Em(-0.5)))
+            });
+            d
+        }
         Tag::Code => mono()
             .into_iter()
             .chain([D::FontSize(Length::Em(1.0))])

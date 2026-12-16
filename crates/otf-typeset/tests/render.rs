@@ -230,3 +230,20 @@ fn the_same_input_renders_the_same_bytes() {
     let b = render_image(&tree(BOXES), &resources(), &ImageOptions::new(20.0, 20.0)).unwrap();
     assert_eq!(a, b);
 }
+
+#[test]
+fn inline_box_backgrounds_cover_padding_not_margin() {
+    // An empty <span class="ml-4 px-4 bg-…">: 16 px of margin, then a
+    // 32 px red border box (the two paddings), then the page again.
+    let json = r#"{"type": "p", "className": "h-full bg-white leading-6", "children": [
+        {"type": "span", "className": "ml-4 px-4 bg-[#ff0000]"}]}"#;
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(60.0, 24.0));
+    assert_eq!(pixel(&data, 60, 8, 12), [255, 255, 255, 255], "margin");
+    assert_eq!(pixel(&data, 60, 20, 12), [255, 0, 0, 255], "left padding");
+    assert_eq!(pixel(&data, 60, 44, 12), [255, 0, 0, 255], "right padding");
+    assert_eq!(
+        pixel(&data, 60, 52, 12),
+        [255, 255, 255, 255],
+        "after the box"
+    );
+}

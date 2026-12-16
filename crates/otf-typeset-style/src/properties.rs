@@ -279,6 +279,7 @@ properties! {
     VerticalAlign { field: vertical_align, ty: VerticalAlign, css: "vertical-align", initial: VerticalAlign::Baseline, inherited: false, parse: values::vertical_align },
     TextOverflow { field: text_overflow, ty: TextOverflow, css: "text-overflow", initial: TextOverflow::Clip, inherited: false, parse: keyword_of(TEXT_OVERFLOW, "text-overflow") },
     WhiteSpace { field: white_space, ty: WhiteSpace, css: "white-space", initial: WhiteSpace::Normal, inherited: true, parse: keyword_of(WHITE_SPACE, "white-space") },
+    WordBreak { field: word_break, ty: WordBreak, css: "word-break", initial: WordBreak::Normal, inherited: true, parse: keyword_of(WORD_BREAK, "word-break") },
     OverflowWrap { field: overflow_wrap, ty: OverflowWrap, css: "overflow-wrap", initial: OverflowWrap::Normal, inherited: true, parse: keyword_of(OVERFLOW_WRAP, "overflow-wrap") },
     LineClamp { field: line_clamp, ty: LineClamp, css: "line-clamp", initial: LineClamp::None, inherited: false, parse: line_clamp },
     BackgroundColor { field: background_color, ty: Color, css: "background-color", initial: Color::transparent(), inherited: false, parse: values::color },

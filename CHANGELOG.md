@@ -13,18 +13,47 @@ versioning: [SemVer](https://semver.org/).
   `align-middle`, `align-bottom`, `align-text-top`, `align-text-bottom`,
   `align-sub`, `align-super`, `align-[…]`), checked against the Tailwind
   fixture. Images and inline SVG default to `middle`, as in preflight.
-- **otf-typeset-layout:** images and inline blocks on a line follow their
-  `vertical-align`: `middle` on the parent's x-height, `text-top`,
-  `text-bottom`, `sub` and `super` (Chromium's shifts) and lengths.
-  `top` and `bottom`, and any alignment on a non-atomic inline box, are
-  `ERR_TYPESET_UNSUPPORTED`: otf-fonts' `layout_spans` cannot express them.
+- **otf-typeset-layout:** `vertical-align` through otf-fonts 0.7's baseline
+  shift, on text spans and on images and inline blocks: `sub` and `super`
+  (Chromium's offsets, from the parent's font size), `middle`, lengths and
+  percentages of the box's own line height, added up through nested inline
+  boxes from each parent's baseline; lines grow to fit. `text-top` and
+  `text-bottom` on images and inline blocks. `top` and `bottom`, and
+  `text-top` and `text-bottom` on inline text, are
+  `ERR_TYPESET_UNSUPPORTED`.
+- **otf-typeset-layout:** margin, border and padding on inline elements
+  (`<span class="px-2 border">`) become otf-fonts' inline edges: no line
+  break parts an edge from its text, a wrapped box has its start edge on
+  its first line and its end edge on its last, and `InlineBox::pieces`
+  gives each line's border box from the edges the line reports. Nested
+  boxes share one edge, outermost first. An empty inline box keeps its
+  edges.
+- **otf-typeset-layout:** `position: relative` on inline elements moves
+  their text when painted (`TextSpan::offset`, `InlineBox::offset`)
+  without moving the line, as in CSS.
+- **otf-typeset-style:** `word-break` (`break-all`, `break-keep`,
+  `break-normal`), checked against the Tailwind fixture; layout passes it
+  to otf-fonts' `word_break`.
+- **otf-typeset-tree:** `<sub>` and `<sup>`, styled as Tailwind's preflight
+  styles them (75% font, `line-height: 0`, moved by `position: relative`),
+  so they shift without growing the line.
 - The text-fit check (`crates/otf-typeset-layout/tests/text_fit.rs`): mixed
   sizes with `leading-*`, bold and coloured runs, links, an inline icon,
   `truncate` and `line-clamp-2`, `whitespace-pre-wrap`, `tracking-wide`,
   `uppercase` and Hebrew inside English, through `layout_spans`, against
   what CSS specifies.
 
+### Changed
+- Depends on otf-fonts 0.7 from crates.io. A span's line box now comes
+  from its first font, as in browsers: a Hebrew fallback in a `leading-6`
+  paragraph keeps the line at exactly 24 px.
+- **otf-typeset:** inline boxes paint as CSS's `box-decoration-break:
+  slice`: left border and corners only on the line with the box's start,
+  right ones only on the line with its end.
+
 ### Fixed
+- **otf-typeset:** an inline box's background no longer covers its
+  margins.
 - **otf-typeset-layout:** paragraphs are left to right, as CSS's
   `direction` is by default; a paragraph that began with Hebrew or Arabic
   was laid out right to left.
