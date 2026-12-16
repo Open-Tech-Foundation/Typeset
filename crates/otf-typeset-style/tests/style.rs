@@ -543,6 +543,16 @@ fn table_classes_set_layout_and_spacing() {
             y: Length::Px(5.0)
         }
     );
+    // Captions and columns are not supported yet.
+    for class in [
+        "table-caption",
+        "table-column",
+        "table-column-group",
+        "caption-top",
+    ] {
+        let json = format!(r#"{{"type": "div", "className": "{class}"}}"#);
+        assert!(error(&json).contains("ERR_TYPESET_UNSUPPORTED"), "{class}");
+    }
     // Negative spacing is no class.
     assert!(
         error(r#"{"type": "div", "className": "-border-spacing-2"}"#)

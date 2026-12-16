@@ -363,6 +363,7 @@ dependencies = [
 name = "otf-typeset-layout"
 version = "0.1.0"
 dependencies = [
+ "otf-2d-engine-draw",
  "otf-fonts",
  "otf-typeset-style",
  "otf-typeset-tree",

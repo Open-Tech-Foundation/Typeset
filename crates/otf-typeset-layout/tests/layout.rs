@@ -521,7 +521,8 @@ fn spanning_cells_widen_their_columns() {
 
 #[test]
 fn collapsing_borders_merge_and_take_room() {
-    // Table 2 px, cells 1 px: 2 + 50 + 1 + 50 + 2.
+    // Table 2 px, cells 1 px: 2 + 50 + 1 + 50 + 2, the outer lines wholly
+    // inside the table's box, as Chrome and Firefox draw them.
     let page = lay(&el(
         "table",
         "border-2 border-black",
@@ -546,11 +547,32 @@ fn collapsing_borders_merge_and_take_room() {
         .find(|b| b.vertical && b.rect.x > 10.0 && b.rect.x < 90.0);
     let middle = middle.map(|b| (b.rect.x, b.rect.width));
     assert_eq!(middle, Some((52.0, 1.0)));
+    // The outer lines start at the table's edge.
+    let left = borders
+        .iter()
+        .filter(|b| b.vertical)
+        .map(|b| b.rect.x)
+        .fold(f32::MAX, f32::min);
+    let top = borders
+        .iter()
+        .filter(|b| !b.vertical)
+        .map(|b| b.rect.y)
+        .fold(f32::MAX, f32::min);
+    assert_eq!((left, top), (0.0, 0.0));
     // Cells keep their padding; their own borders become lines.
     let page = lay(&el("table", "", &el("tr", "", &td("border-4 p-2", 50, 10))));
     close(rect(&page, 0), (0.0, 0.0, 74.0, 34.0));
-    // The 4 px lines and the 8 px padding.
+    // The 4 px line, then the 8 px padding.
     close(rect(&page, 3), (12.0, 12.0, 50.0, 10.0));
+    // A set width is the border box, the lines inside it: 300 wide.
+    let page = lay(&el(
+        "table",
+        "w-[300px] border-4",
+        &el("tr", "", &[td("", 10, 10), td("", 10, 10)].join(",")),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 300.0, 18.0));
+    let (left, right) = (rect(&page, 2), rect(&page, 4));
+    assert_eq!((left.0, right.0 + right.2), (4.0, 296.0));
     // A row's border: Tailwind's `border-b` on a `tr`.
     let page = lay(&el(
         "table",
@@ -1070,4 +1092,36 @@ fn a_grid_measures_its_content() {
         ),
     ));
     close(rect(&page, 1), (0.0, 0.0, 128.0, 16.0));
+}
+
+#[test]
+fn rows_straight_in_a_table_get_an_implied_tbody() {
+    // table 0; thead 1 > tr 2 > td 3 > div 4; tr 5, tr 8; tfoot 11.
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("thead", "", &el("tr", "", &td("", 10, 4))),
+            el("tr", "", &td("", 10, 8)),
+            el("tr", "", &td("", 10, 8)),
+            el("tfoot", "", &el("tr", "", &td("", 10, 2))),
+        ]
+        .join(","),
+    ));
+    let (_, table) = find(&page, 0);
+    let parts: Vec<(Option<usize>, usize)> = table
+        .children
+        .iter()
+        .map(|c| (c.node, c.children.len()))
+        .collect();
+    // thead, one anonymous group with both rows, tfoot.
+    assert_eq!(parts, [(Some(1), 1), (None, 2), (Some(11), 1)]);
+    let group = &table.children[1];
+    assert_eq!(
+        page.styles[group.style].vertical_align,
+        otf_typeset_style::VerticalAlign::Middle
+    );
+    close(rect(&page, 5), (0.0, 4.0, 10.0, 8.0));
+    close(rect(&page, 8), (0.0, 12.0, 10.0, 8.0));
+    close(rect(&page, 11), (0.0, 20.0, 10.0, 2.0));
 }

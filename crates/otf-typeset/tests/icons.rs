@@ -111,14 +111,37 @@ fn shapes_fill_and_stroke_as_svg_says() {
     assert_eq!(rgb(30, 4), [255, 0, 0], "ellipse filled by its group");
     assert_eq!(rgb(30, 16), [255, 0, 0], "rect fill");
     assert_eq!(rgb(26, 16), [0, 255, 0], "rect stroke from the group");
-    // Bad paint or path data is an error, never dropped.
-    for json in [
-        r#"{"type": "svg", "children": [{"type": "circle", "r": 3, "fill": "nonsense"}]}"#,
-        r#"{"type": "svg", "children": [{"type": "path", "d": "M 0 0 Q"}]}"#,
+    // Bad paint or path data is an error, never dropped, with the path of
+    // the shape it is on.
+    for (json, at) in [
+        (
+            r#"{"type": "svg", "children": [{"type": "circle", "r": 3, "fill": "nonsense"}]}"#,
+            "svg fill \"nonsense\"",
+        ),
+        (
+            r#"{"type": "div", "children": [{"type": "svg", "stroke": "nope"}]}"#,
+            " at div > svg[1]",
+        ),
+        (
+            r##"{"type": "svg", "children": [{"type": "g", "children": [{"type": "circle", "r": 1}, {"type": "circle", "r": 1, "stroke": "#12"}]}]}"##,
+            " at svg > g[1] > circle[2]",
+        ),
+        (
+            r#"{"type": "svg", "children": [{"type": "path", "d": "M0 0h1"}, {"type": "path", "d": "M 0 0 Q"}]}"#,
+            "svg path \"M 0 0 Q\"",
+        ),
     ] {
         let tree = Tree::from_json(json.as_bytes()).unwrap();
         let e = render_image(&tree, &Resources::new(), &ImageOptions::new(10.0, 10.0)).unwrap_err();
         assert_eq!(e.code(), otf_typeset::ErrorCode::Invalid, "{json}: {e}");
-        assert!(e.to_string().contains("svg"), "{e}");
+        assert!(e.to_string().contains(at), "{e}");
+        assert!(e.path().is_some(), "{e}");
     }
+    let e = render_image(
+        &Tree::from_json(br#"{"type": "svg", "children": [{"type": "path", "d": "M0 0h1"}, {"type": "path", "d": "M 0 0 Q"}]}"#).unwrap(),
+        &Resources::new(),
+        &ImageOptions::new(10.0, 10.0),
+    )
+    .unwrap_err();
+    assert!(e.to_string().ends_with(" at svg > path[2]"), "{e}");
 }

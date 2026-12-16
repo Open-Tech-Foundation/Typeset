@@ -4,8 +4,13 @@
 
 use std::sync::Arc;
 
-use otf_typeset_style::{ComputedStyle, Direction, Display, Position, Styles, VerticalAlign};
-use otf_typeset_tree::{Error, ImageSource, Node, NodePath, Segment, Text, Tree, Vector};
+use otf_2d_engine_draw::parse_path;
+use otf_typeset_style::{
+    ComputedStyle, Direction, Display, Position, Styles, VerticalAlign, svg_paint,
+};
+use otf_typeset_tree::{
+    Error, ImageSource, Node, NodePath, Paint, Segment, Shape, ShapeKind, Text, Tree, Vector,
+};
 
 /// A box.
 #[derive(Debug)]
@@ -85,6 +90,31 @@ fn vector_size(vector: &Vector) -> (f32, f32) {
         (w, h, None) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
     };
     (w as f32, h as f32)
+}
+
+/// Pushes shapes with their paths so the first is popped first.
+fn push_shapes<'s>(stack: &mut Vec<(&'s Shape, NodePath)>, shapes: &'s [Shape], at: &NodePath) {
+    let start = stack.len();
+    let mut counts: std::collections::HashMap<&'static str, usize> =
+        std::collections::HashMap::new();
+    for shape in shapes {
+        let count = counts.entry(shape.name()).or_insert(0);
+        *count += 1;
+        let mut path = at.clone();
+        path.push(Segment::child(shape.name(), *count));
+        stack.push((shape, path));
+    }
+    if let Some(pushed) = stack.get_mut(start..) {
+        pushed.reverse();
+    }
+}
+
+/// The first 40 characters of a value, for an error message.
+fn short(text: &str) -> String {
+    match text.char_indices().nth(40) {
+        Some((i, _)) => format!("{}…", text.get(..i).unwrap_or(text)),
+        None => text.to_owned(),
+    }
 }
 
 /// Which table part's children are being read.
@@ -273,6 +303,7 @@ impl<'a> Builder<'a> {
                 }
             }
             Node::Vector(vector) => {
+                self.check_vector(vector)?;
                 let (width, height) = vector_size(vector);
                 BoxKind::Image {
                     node: index,
@@ -284,12 +315,10 @@ impl<'a> Builder<'a> {
             Node::Text(_) => return Ok(Built::None),
             Node::Element(element) => match display {
                 Display::Grid => BoxKind::Grid(self.flex_items(&element.children, index)?),
-                Display::Table => BoxKind::Table(
-                    self.table_parts(&element.children, index, Part::Table)?
-                        .into_iter()
-                        .map(|(b, _)| b)
-                        .collect(),
-                ),
+                Display::Table => {
+                    let parts = self.table_parts(&element.children, index, Part::Table)?;
+                    BoxKind::Table(self.imply_tbody(parts, index))
+                }
                 Display::TableHeaderGroup | Display::TableRowGroup | Display::TableFooterGroup => {
                     BoxKind::TableGroup(
                         self.table_parts(&element.children, index, Part::Group)?
@@ -427,6 +456,74 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(out)
+    }
+
+    /// Reads every paint value and path in an `svg` now, so a bad one fails
+    /// with the path of the shape it is on, not when painting.
+    fn check_vector(&self, vector: &Vector) -> Result<(), Error> {
+        let paint = |p: &Paint| -> Result<(), Error> {
+            for (name, value) in [("fill", &p.fill), ("stroke", &p.stroke)] {
+                if let Some(text) = value {
+                    svg_paint(text).map_err(|why| {
+                        Error::invalid(format!("svg {name} \"{}\": {why}", short(text)))
+                    })?;
+                }
+            }
+            Ok(())
+        };
+        paint(&vector.paint).map_err(|e| e.at(&self.path))?;
+        // Each shape with its path, children numbered among same-named
+        // siblings, as validation numbers them.
+        let mut stack: Vec<(&Shape, NodePath)> = Vec::new();
+        push_shapes(&mut stack, &vector.children, &self.path);
+        while let Some((shape, path)) = stack.pop() {
+            paint(&shape.paint).map_err(|e| e.at(&path))?;
+            match &shape.kind {
+                ShapeKind::Path { d } => {
+                    parse_path(d).map_err(|why| {
+                        Error::invalid(format!("svg path \"{}\": {why}", short(d))).at(&path)
+                    })?;
+                }
+                ShapeKind::Group { children } => push_shapes(&mut stack, children, &path),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Wraps each run of rows directly in a table in a `tbody`, as HTML's
+    /// parser does: an anonymous group with the browser's `tbody` style.
+    fn imply_tbody(&mut self, parts: Vec<(BoxNode, u32)>, table: usize) -> Vec<BoxNode> {
+        let mut out = Vec::new();
+        let mut run: Vec<BoxNode> = Vec::new();
+        let close = |this: &mut Self, run: &mut Vec<BoxNode>, out: &mut Vec<BoxNode>| {
+            if run.is_empty() {
+                return;
+            }
+            let style = this.anonymous(table, Display::TableRowGroup);
+            if let Some(s) = this.styles.get_mut(style) {
+                s.vertical_align = VerticalAlign::Middle;
+            }
+            let id = this.id();
+            out.push(BoxNode {
+                id,
+                style,
+                node: None,
+                segment: None,
+                kind: BoxKind::TableGroup(std::mem::take(run)),
+                out_of_flow: false,
+            });
+        };
+        for (part, _) in parts {
+            if matches!(part.kind, BoxKind::TableRow(_)) {
+                run.push(part);
+            } else {
+                close(self, &mut run, &mut out);
+                out.push(part);
+            }
+        }
+        close(self, &mut run, &mut out);
+        out
     }
 
     /// Advances the style counter past a subtree that makes no boxes.

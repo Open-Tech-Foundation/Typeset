@@ -20,9 +20,19 @@ versioning: [SemVer](https://semver.org/).
   the separate model with `border-spacing`. The header group lays out
   first and the footer group last; cells stretch to their row and place
   their content by `vertical-align`. Columns run right to left in `rtl`.
-  Text, blocks or cells where a table part belongs, and dashed or dotted
-  collapsed borders, are `ERR_TYPESET_UNSUPPORTED`. `Content::TableBorders`
+  A `tr` directly in a `table` gets an implied `tbody`, as HTML's parser
+  gives it. Text, blocks or cells where a table part belongs, and dashed or
+  dotted collapsed borders, are `ERR_TYPESET_UNSUPPORTED`. Collapsed outer
+  borders lie wholly inside the table's box, as Chrome and Firefox draw
+  them. `Content::TableBorders`
   and `TableBorder` carry the collapsed lines.
+- **otf-typeset-tree:** `rowSpan` (or `rowspan`), `caption`, `col` and
+  `colgroup` are `ERR_TYPESET_UNSUPPORTED` with a message saying table row
+  spans, captions or columns are not supported yet.
+- **otf-typeset-layout:** a bad `fill`, `stroke` or path `d` in an `svg`
+  is an `ERR_TYPESET_INVALID` with the path of the shape it is on, such as
+  `svg > g[1] > circle[2]`; it was found only when painting, without a
+  path.
 - **otf-typeset-style:** `border-collapse`, `border-separate`,
   `border-spacing-*` (`-x`, `-y`, arbitrary), `table-auto` and
   `table-fixed`, and the `border-collapse`, `border-spacing` and

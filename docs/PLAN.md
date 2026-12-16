@@ -126,11 +126,13 @@ script; neither Tailwind nor Node is needed at build or run time.
   table, row groups, rows and cells merge per CSS 2 §17.6.2.1) and separate
   with `border-spacing`. `thead` first and `tfoot` last; cells stretch to
   their row and align their content by `vertical-align` (middle by default).
-  Not yet, each an `ERR_TYPESET_UNSUPPORTED`: anonymous table boxes (text,
-  a block or a cell where a row or group belongs), dashed and dotted
-  collapsed borders. Captions and `col` elements are not in the tree.
-  Collapsed outer borders sit wholly inside the table's box, where CSS puts
-  half outside it.
+  A `tr` directly in a `table` gets an implied `tbody`, as HTML's parser
+  gives it. Not yet, each an `ERR_TYPESET_UNSUPPORTED`: `rowSpan`,
+  `caption`, `col` and `colgroup` (and Tailwind's `table-caption`,
+  `table-column*` and `caption-*`); other misplaced table content (text, a
+  block, or a cell where a row or group belongs); dashed and dotted
+  collapsed borders. Collapsed outer borders lie wholly inside the table's
+  box, as Chrome and Firefox draw them; CSS 2.1 §17.6.2 puts half outside.
 
 **Pagination:**
 - **Lines:** a block breaks between lines. Orphans and widows default to 2.

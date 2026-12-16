@@ -15,6 +15,7 @@ authors.workspace = true
 otf-typeset-tree.workspace = true
 otf-typeset-style.workspace = true
 otf-fonts.workspace = true
+otf-2d-engine-draw.workspace = true
 
 [dev-dependencies]
 # The text-fit check reads Fonts' layout output directly.

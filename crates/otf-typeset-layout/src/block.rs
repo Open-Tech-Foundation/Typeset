@@ -776,8 +776,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
 
     /// Min- and max-content border-box widths: a definite `width`, or the
     /// content's, within `min-width` and `max-width`.
-    /// A box's padding and border: none for a collapsing table (its lines
-    /// stand in), no border for a collapsing table's cell.
+    /// A box's padding and border. A collapsing table has neither: its
+    /// outer lines lie wholly inside its box, as Chrome and Firefox draw
+    /// them (CSS 2 §17.6.2 puts half outside). Its cells keep their padding
+    /// but have no border, their lines standing between them.
     pub(crate) fn frame(&self, b: &BoxNode, base: f32) -> (Sides, Sides) {
         let style = self.style(b.style);
         if !self.collapsed(b) {

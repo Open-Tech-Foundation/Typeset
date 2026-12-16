@@ -233,6 +233,7 @@ impl Fields {
             Some((key, _)) => {
                 let hint = match key.as_str() {
                     "class" => " (use \"className\")",
+                    "rowSpan" | "rowspan" => " (row spans are not supported yet)",
                     _ => "",
                 };
                 Err(Error::unsupported(format!(
@@ -326,7 +327,14 @@ fn open_node(value: Value) -> Result<Opened, Error> {
             None if ShapeKind::is_name(other) => {
                 return Err(Error::unsupported(format!("<{other}> outside <svg>")));
             }
-            None => return Err(Error::unsupported(format!("tag \"{other}\""))),
+            None => {
+                let hint = match other {
+                    "caption" => " (table captions are not supported yet)",
+                    "col" | "colgroup" => " (table columns are not supported yet)",
+                    _ => "",
+                };
+                return Err(Error::unsupported(format!("tag \"{other}\"{hint}")));
+            }
         },
     };
     fields.finish(&name)?;

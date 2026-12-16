@@ -832,3 +832,32 @@ fn lang_takes_the_shape_of_bcp_47() {
     }
     assert!(!is_language_tag(&"a".repeat(65)));
 }
+
+#[test]
+fn table_parts_not_yet_supported_are_errors() {
+    for (json, message) in [
+        (
+            r#"{"type": "table", "children": [{"type": "caption"}]}"#,
+            "ERR_TYPESET_UNSUPPORTED: tag \"caption\" (table captions are not supported yet) at table > caption[1]",
+        ),
+        (
+            r#"{"type": "table", "children": [{"type": "colgroup", "children": [{"type": "col"}]}]}"#,
+            "ERR_TYPESET_UNSUPPORTED: tag \"colgroup\" (table columns are not supported yet) at table > colgroup[1]",
+        ),
+        (
+            r#"{"type": "table", "children": [{"type": "col"}]}"#,
+            "ERR_TYPESET_UNSUPPORTED: tag \"col\" (table columns are not supported yet) at table > col[1]",
+        ),
+        (
+            r#"{"type": "tr", "children": [{"type": "td", "rowSpan": 2}]}"#,
+            "ERR_TYPESET_UNSUPPORTED: property \"rowSpan\" on <td> (row spans are not supported yet) at tr > td[1]",
+        ),
+        (
+            r#"{"type": "th", "rowspan": 2}"#,
+            "ERR_TYPESET_UNSUPPORTED: property \"rowspan\" on <th> (row spans are not supported yet) at th",
+        ),
+    ] {
+        let e = Tree::from_json(json.as_bytes()).unwrap_err();
+        assert_eq!(e.to_string(), message);
+    }
+}
