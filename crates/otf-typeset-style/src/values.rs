@@ -702,8 +702,23 @@ pub enum BreakBetween {
     Page,
     Left,
     Right,
+    /// The next page is a right page in a left-to-right document, a left
+    /// page in a right-to-left one (`style` objects only: Tailwind has no
+    /// class for it).
+    Recto,
+    /// The opposite of [`Recto`](Self::Recto).
+    Verso,
     Column,
     All,
+}
+
+/// `box-decoration-break`: how a box broken across pages or lines draws its
+/// pieces. Only `slice` is supported; `clone` is `ERR_TYPESET_UNSUPPORTED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxDecorationBreak {
+    /// Each piece is a slice of the whole box: no border, padding or
+    /// rounded corners where it is cut.
+    Slice,
 }
 
 /// `break-inside`.
@@ -1411,6 +1426,8 @@ pub(crate) const BREAK_BETWEEN: &[(&str, BreakBetween)] = &[
     ("page", BreakBetween::Page),
     ("left", BreakBetween::Left),
     ("right", BreakBetween::Right),
+    ("recto", BreakBetween::Recto),
+    ("verso", BreakBetween::Verso),
     ("column", BreakBetween::Column),
     ("all", BreakBetween::All),
 ];

@@ -445,6 +445,8 @@ fn style_declarations(key: &str, value: &StyleValue) -> Result<Vec<Declaration>,
     properties::parse_declaration(&name, &text).map_err(|why| {
         if why.starts_with("property ") {
             Error::unsupported(format!("style property \"{key}\""))
+        } else if let Some(why) = why.strip_prefix(properties::UNSUPPORTED) {
+            Error::unsupported(format!("style property \"{key}\": {why}"))
         } else {
             Error::invalid(format!("style property \"{key}\": {why}"))
         }

@@ -66,12 +66,15 @@ needs, with headers and footers, page numbers, links and bookmarks.
 
 | | **Typeset** | Satori | react-pdf |
 | --- | --- | --- | --- |
-| **Written in** | Rust | JavaScript | JavaScript |
-| **Output** | PDF, SVG, PNG, JPEG, WebP, AVIF | SVG | PDF |
-| **Styling** | Tailwind classes and `style` objects | CSS-in-JS `style` (Tailwind experimental) | `StyleSheet` objects |
-| **Layout** | Block, inline, flex, grid, tables | Flex | Flex |
-| **Pages** | Yes, with repeated table heads and page numbers | No | Yes |
-| **Maturity** | New (0.x) | Mature | Mature |
+| **Runs in** | Rust, as a library | [Browser, Node.js and Web Workers](https://github.com/vercel/satori#runtime-support) | [Browser and server](https://react-pdf.org/) |
+| **Output** | PDF, SVG, PNG, JPEG, WebP, AVIF | [SVG](https://github.com/vercel/satori#overview) (PNG through Sharp) | [PDF](https://react-pdf.org/) |
+| **Styling** | Tailwind classes and `style` objects | [`style` objects](https://github.com/vercel/satori#use-without-jsx) and [`<style>` stylesheets](https://github.com/vercel/satori#stylesheets) | [`StyleSheet` and `style` objects](https://react-pdf.org/styling#stylesheet-api) |
+| **Layout** | Block, inline, flex, grid, tables | [Flexbox, grid and block](https://github.com/vercel/satori#css) | [Flexbox](https://react-pdf.org/styling#valid-css-properties) |
+| **Tables** | `table`, both border models, `colspan` | [`display: table` throws](https://github.com/vercel/satori#css) | [`display` is `flex` or `none`](https://react-pdf.org/styling#valid-css-properties) |
+| **Pages** | Breaks, repeated table heads, page numbers | — | [Automatic page wrapping](https://react-pdf.org/docs/v4/advanced/page-wrapping) |
+
+Each Satori and react-pdf entry links to the part of its own documentation
+it comes from; — means that documentation does not cover it.
 
 ## What it does
 

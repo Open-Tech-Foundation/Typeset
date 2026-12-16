@@ -123,6 +123,22 @@ fn keyword_of<T: Copy + 'static>(
     move |text| values::keyword(text, table, what)
 }
 
+/// What `clone` would ask for, and why Typeset does not have it.
+pub(crate) const DECORATION_CLONE: &str = "box-decoration-break: clone, which repeats the \
+     border, padding and rounded corners on each piece of a box broken across pages or lines \
+     (Typeset slices them; lines would need otf-fonts to space every line end)";
+
+/// Errors starting with this are unsupported values, not invalid ones.
+pub(crate) const UNSUPPORTED: &str = "unsupported: ";
+
+fn box_decoration_break(text: &str) -> Result<BoxDecorationBreak, String> {
+    match text.trim() {
+        "slice" => Ok(BoxDecorationBreak::Slice),
+        "clone" => Err(format!("{UNSUPPORTED}{DECORATION_CLONE}")),
+        other => Err(format!("\"{other}\" is not slice or clone")),
+    }
+}
+
 fn non_negative_number(text: &str) -> Result<f32, String> {
     match values::number(text) {
         Some(n) if n >= 0.0 => Ok(n),
@@ -316,6 +332,7 @@ properties! {
     BreakBefore { field: break_before, ty: BreakBetween, css: "break-before", initial: BreakBetween::Auto, inherited: false, parse: keyword_of(BREAK_BETWEEN, "break-before") },
     BreakAfter { field: break_after, ty: BreakBetween, css: "break-after", initial: BreakBetween::Auto, inherited: false, parse: keyword_of(BREAK_BETWEEN, "break-after") },
     BreakInside { field: break_inside, ty: BreakInside, css: "break-inside", initial: BreakInside::Auto, inherited: false, parse: keyword_of(BREAK_INSIDE, "break-inside") },
+    BoxDecorationBreak { field: box_decoration_break, ty: BoxDecorationBreak, css: "box-decoration-break", initial: BoxDecorationBreak::Slice, inherited: false, parse: box_decoration_break },
     Orphans { field: orphans, ty: u32, css: "orphans", initial: 2, inherited: true, parse: line_count("orphans") },
     Widows { field: widows, ty: u32, css: "widows", initial: 2, inherited: true, parse: line_count("widows") },
 }

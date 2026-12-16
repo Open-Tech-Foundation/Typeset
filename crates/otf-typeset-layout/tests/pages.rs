@@ -171,6 +171,120 @@ fn forced_breaks_start_a_page() {
     assert_eq!(paginate(&first).pages.len(), 1);
 }
 
+/// Boxes 50 px tall with these `style` objects, one per entry.
+fn styled(styles: &[&str]) -> String {
+    styles
+        .iter()
+        .map(|st| format!(r#"{{"type": "div", "className": "h-[50px]", "style": {{{st}}}}}"#))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The pages each box (elements 1, 2, …) starts on.
+fn starts(pages: &Pages, n: usize) -> Vec<usize> {
+    (1..=n).map(|node| pieces(pages, node)[0].0).collect()
+}
+
+/// Which pages have content beyond the root's box.
+fn blank(pages: &Pages) -> Vec<bool> {
+    pages
+        .pages
+        .iter()
+        .map(|p| {
+            p.children
+                .iter()
+                .all(|c| c.node == Some(0) && c.children.is_empty())
+        })
+        .collect()
+}
+
+#[test]
+fn side_breaks_add_a_blank_page_when_needed() {
+    // Left to right, page 1 is a right page, page 2 a left one.
+    let json = div(
+        "",
+        &boxes(&[
+            "h-[50px]",
+            "h-[50px] break-before-right", // page 2 is left: blank, then 3
+            "h-[50px] break-before-left",  // page 4 is left: no blank
+            "h-[50px] break-after-left",   // also on page 4; page 5 is right: blank
+            "h-[50px]",
+        ]),
+    );
+    let pages = paginate(&json);
+    assert_eq!(starts(&pages, 5), vec![0, 2, 3, 3, 5]);
+    assert_eq!(pages.pages.len(), 6);
+    assert_eq!(blank(&pages), vec![false, true, false, false, true, false]);
+    // A blank page has the root's box only: nothing cut and nothing drawn.
+    assert!(
+        pieces(&pages, 0)
+            .iter()
+            .all(|(_, _, f)| f.children.is_empty() || f.node == Some(0))
+    );
+}
+
+#[test]
+fn recto_and_verso_follow_the_direction() {
+    let boxes = styled(&["", r#""breakBefore": "recto""#, r#""breakBefore": "verso""#]);
+    // Left to right, recto is right: page 2 (left) is skipped.
+    let ltr = paginate(&div("", &boxes));
+    assert_eq!(starts(&ltr, 3), vec![0, 2, 3]);
+    // Right to left, page 1 is a left page and recto is left.
+    let rtl = paginate(&format!(
+        r#"{{"type": "div", "dir": "rtl", "children": [{boxes}]}}"#
+    ));
+    assert_eq!(starts(&rtl, 3), vec![0, 2, 3]);
+    // Left to right, a recto break after page 1 skips one; right to left,
+    // left is verso, so a break to the left lands on page 3 there too.
+    let right = paginate(&format!(
+        r#"{{"type": "div", "dir": "rtl", "children": [{}]}}"#,
+        styled(&["", r#""breakBefore": "left""#])
+    ));
+    assert_eq!(starts(&right, 2), vec![0, 2]);
+    // Side breaks count against the page limit.
+    let err = try_paginate(&div("", &boxes), Sides::default(), 3).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Limit);
+}
+
+#[test]
+fn a_side_break_before_the_first_box_sets_the_first_page_side() {
+    // The document starts on a left page, with no blank page before it;
+    // pages then alternate from there.
+    let json = div(
+        "",
+        &boxes(&["h-[50px] break-before-left", "h-[50px] break-before-left"]),
+    );
+    let pages = paginate(&json);
+    assert_eq!(starts(&pages, 2), vec![0, 2]);
+    assert_eq!(blank(&pages), vec![false, true, false]);
+    // A plain page break never adds a blank page.
+    let plain = paginate(&div(
+        "",
+        &boxes(&["h-[50px]", "h-[50px] break-before-page"]),
+    ));
+    assert_eq!(blank(&plain), vec![false, false]);
+}
+
+#[test]
+fn page_numbers_count_blank_pages() {
+    let footer = r##"{"type": "div", "className": "fixed bottom-0 left-0", "children": [
+        {"type": "#text", "text": "Page "}, {"type": "PageNumber"},
+        {"type": "#text", "text": " of "}, {"type": "PageCount"}]}"##;
+    let json = div(
+        "",
+        &format!(
+            "{footer},{}",
+            boxes(&["h-[50px]", "h-[50px] break-before-right"])
+        ),
+    );
+    let pages = paginate(&json);
+    assert_eq!(pages.pages.len(), 3);
+    // The blank page keeps its footer.
+    for page in 0..3 {
+        assert_eq!(text_of(&pages, page, 1), format!("Page {} of 3", page + 1));
+    }
+}
+
 #[test]
 fn break_inside_avoid_moves_a_box_whole() {
     let inner = boxes(&["h-[50px]"; 3]);

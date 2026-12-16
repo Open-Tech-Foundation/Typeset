@@ -37,8 +37,19 @@ versioning: [SemVer](https://semver.org/).
   a `fixed` box show each page's own number. `LayoutOptions::margins`;
   `Page::area`; `Fragment::{fixed, cut_before, cut_after}`;
   `Text::{lines, placeholders}`.
+- **otf-typeset-layout:** breaks to a side. `break-*-left`, `-right`, and
+  `recto` or `verso` in `style` objects add a blank page when the next
+  page would be on the other side; recto is right left to right and left
+  under `dir="rtl"`. A side asked for before the first box makes the first
+  page that side. Blank pages carry the `fixed` boxes, and count for page
+  numbers and `max_pages`. Checked by the `side-breaks` golden, a booklet
+  in spreads, and by reading its PDF back.
 - **otf-typeset-style:** `orphans` and `widows` in `style` objects
-  (inherited, whole numbers from 1).
+  (inherited, whole numbers from 1). `recto` and `verso` for
+  `break-before` and `break-after` in `style` objects (Tailwind has no
+  class for them). `box-decoration-break`: `box-decoration-slice` and
+  `slice` are accepted; `box-decoration-clone` and `clone` are
+  `ERR_TYPESET_UNSUPPORTED`, with the reason.
 - **otf-typeset-tree:** `Limit::Pages` (`max_pages`).
 - **release:** the crates are ready for 0.1.0. Each package holds only its
   sources, README, LICENSE and NOTICE (no tests, goldens, fixtures or
@@ -191,8 +202,9 @@ versioning: [SemVer](https://semver.org/).
 
 ### Changed
 - **docs:** the top-level README follows the other Open Tech Foundation
-  projects' layout: why Typeset, a comparison with Satori and react-pdf,
-  what it does, install and features, crates, docs and tasks.
+  projects' layout: why Typeset, a comparison with Satori and react-pdf in
+  which every entry links to their own documentation, what it does,
+  install and features, crates, docs and tasks.
 - **otf-typeset:** `render_scenes` gives one scene per page; `Painted` and
   the one-page `paint` are gone (pages are painted through one font and
   image registry, shared by every page of a document).

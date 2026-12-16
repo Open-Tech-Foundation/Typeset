@@ -581,3 +581,50 @@ fn orphans_and_widows_are_whole_line_counts() {
         );
     }
 }
+
+#[test]
+fn box_decoration_slices_and_refuses_to_clone() {
+    use otf_typeset_style::{BoxDecorationBreak, BreakBetween};
+    assert_eq!(one("").box_decoration_break, BoxDecorationBreak::Slice);
+    assert_eq!(
+        one("box-decoration-slice").box_decoration_break,
+        BoxDecorationBreak::Slice
+    );
+    let s = styles(r##"{"type":"div","style":{"boxDecorationBreak":"slice"}}"##);
+    assert_eq!(
+        s.get(0).unwrap().box_decoration_break,
+        BoxDecorationBreak::Slice
+    );
+    // `clone`, as a class or in `style`, is unsupported, and says why.
+    for json in [
+        r##"{"type":"div","children":[{"type":"span","className":"box-decoration-clone"}]}"##,
+        r##"{"type":"div","children":[{"type":"span","style":{"boxDecorationBreak":"clone"}}]}"##,
+    ] {
+        let e = styles_with(json, &Theme::new(), A4).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+        let text = e.to_string();
+        assert!(text.contains("box-decoration-break: clone"), "{text}");
+        assert!(text.ends_with(" at div > span[1]"), "{text}");
+    }
+    let e = error(r##"{"type":"div","style":{"boxDecorationBreak":"both"}}"##);
+    assert!(
+        e.starts_with("ERR_TYPESET_INVALID: style property \"boxDecorationBreak\""),
+        "{e}"
+    );
+    // Recto and verso come from `style`; Tailwind has no class for them.
+    let s = styles(r##"{"type":"div","style":{"breakBefore":"recto","breakAfter":"verso"}}"##);
+    let d = s.get(0).unwrap();
+    assert_eq!(
+        (d.break_before, d.break_after),
+        (BreakBetween::Recto, BreakBetween::Verso)
+    );
+    for class in ["break-before-recto", "break-after-verso"] {
+        let e = styles_with(
+            &format!(r##"{{"type":"div","className":"{class}"}}"##),
+            &Theme::new(),
+            A4,
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported, "{class}: {e}");
+    }
+}

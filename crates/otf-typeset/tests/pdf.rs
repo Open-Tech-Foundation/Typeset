@@ -337,18 +337,28 @@ fn page_golden(i: usize) -> Result<Golden, String> {
 
 /// All pages at a quarter size, eight to a row, on grey.
 fn contact_sheet() -> Result<Golden, String> {
-    let pages = statement_scenes();
-    let small: Vec<(u32, u32, Vec<u8>)> = pages.iter().map(|p| raster(p, 0.25)).collect();
+    sheet_of(statement_scenes(), 0.25, 8, 6, 0)
+}
+
+/// `pages` at `scale`, `cols` to a row with `gap` between, on grey, the
+/// first after `skip` empty places.
+fn sheet_of(
+    pages: &[Rendered],
+    scale: f32,
+    cols: u32,
+    gap: u32,
+    skip: u32,
+) -> Result<Golden, String> {
+    let small: Vec<(u32, u32, Vec<u8>)> = pages.iter().map(|p| raster(p, scale)).collect();
     let (pw, ph) = (small[0].0, small[0].1);
-    let (cols, gap) = (8u32, 6u32);
-    let rows = (pages.len() as u32).div_ceil(cols);
+    let rows = (pages.len() as u32 + skip).div_ceil(cols);
     let (w, h) = (cols * (pw + gap) + gap, rows * (ph + gap) + gap);
     let mut out = vec![0u8; (w * h * 4) as usize];
     for px in out.chunks_mut(4) {
         px.copy_from_slice(&[148, 163, 184, 255]);
     }
     for (n, (_, _, rgba)) in small.iter().enumerate() {
-        let n = n as u32;
+        let n = n as u32 + skip;
         let (x0, y0) = (gap + (n % cols) * (pw + gap), gap + (n / cols) * (ph + gap));
         for y in 0..ph {
             let src = (y * pw * 4) as usize..((y + 1) * pw * 4) as usize;
@@ -380,6 +390,106 @@ fn statement_goldens() {
     suite.register(GoldenCase::new("statement-page-2", second));
     suite.register(GoldenCase::new("statement-page-40", last));
     suite.run_or_panic();
+}
+
+// --- Pages on a side ------------------------------------------------------
+
+/// A booklet whose chapters open on right pages and whose appendix opens on
+/// a verso (left) page: blank pages go in where the sides need them.
+fn booklet() -> String {
+    let para = |n: usize| {
+        let words = "Typeset breaks a document into pages the way a print stylesheet \
+                     does, and a chapter that opens on a right page leaves the page \
+                     before it blank when it would otherwise land on the left.";
+        (0..n)
+            .map(|_| el("p", "mb-3 text-sm leading-6 text-slate-700", &[text(words)]))
+            .collect::<Vec<_>>()
+    };
+    let chapter = |title: &str, class: &str, style: &str, paras: usize| {
+        let mut kids = vec![el(
+            "h2",
+            "mb-4 text-2xl font-bold text-slate-900",
+            &[text(title)],
+        )];
+        kids.extend(para(paras));
+        format!(
+            r#"{{"type": "div", "className": "{class}", "style": {{{style}}}, "children": [{}]}}"#,
+            kids.join(",")
+        )
+    };
+    let footer = r##"{"type": "div",
+        "className": "fixed bottom-0 left-0 flex h-12 w-full items-center justify-center text-xs text-slate-500",
+        "children": [{"type": "#text", "text": "Page "}, {"type": "PageNumber"},
+                     {"type": "#text", "text": " of "}, {"type": "PageCount"}]}"##;
+    let title = el(
+        "div",
+        "flex h-[420px] flex-col justify-center",
+        &[
+            el(
+                "h1",
+                "text-4xl font-bold text-indigo-700",
+                &[text("Field notes")],
+            ),
+            el("p", "mt-2 text-slate-500", &[text("A booklet in spreads")]),
+        ],
+    );
+    let parts = [
+        footer.to_owned(),
+        title,
+        chapter("One: Margins", "break-before-right", "", 2),
+        chapter("Two: Measure", "break-before-right", "", 7),
+        chapter("Appendix", "", r#""breakBefore": "verso""#, 1),
+    ];
+    format!(
+        r#"{{"type": "div", "lang": "en", "className": "font-sans", "children": [{}]}}"#,
+        parts.join(",")
+    )
+}
+
+fn booklet_options() -> PdfOptions {
+    PdfOptions::new(420.0, 595.0).margins(Sides::new(48.0, 40.0, 64.0, 40.0))
+}
+
+fn booklet_scenes() -> &'static [Rendered] {
+    static SCENES: OnceLock<Vec<Rendered>> = OnceLock::new();
+    SCENES.get_or_init(|| {
+        let tree = Tree::from_json(booklet().as_bytes()).unwrap();
+        render_scenes(&tree, &resources(), &booklet_options().page).unwrap()
+    })
+}
+
+#[test]
+fn side_break_goldens() {
+    let mut suite = GoldenSuite::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"));
+    suite.failure_dir(concat!(env!("CARGO_TARGET_TMPDIR"), "/golden-failures"));
+    // Spreads, two pages to a row; page 1 is a right page, alone.
+    fn spreads(_: bool) -> Result<Golden, String> {
+        sheet_of(booklet_scenes(), 0.5, 2, 8, 1)
+    }
+    suite.register(GoldenCase::new("side-breaks", spreads));
+    suite.run_or_panic();
+}
+
+#[test]
+fn chapters_open_on_right_pages() {
+    let tree = Tree::from_json(booklet().as_bytes()).unwrap();
+    let doc = open(render_pdf(&tree, &resources(), &booklet_options()).unwrap());
+    let texts = page_texts(&doc);
+    assert_eq!(texts.len(), booklet_scenes().len());
+    let n = texts.len();
+    let page_of = |needle: &str| texts.iter().position(|t| t.contains(needle)).unwrap() + 1;
+    // Right pages are the odd ones; the appendix, verso, is on an even one.
+    assert_eq!(page_of("Field notes"), 1);
+    assert_eq!(page_of("One: Margins"), 3);
+    assert_eq!(page_of("Two: Measure") % 2, 1);
+    assert_eq!(page_of("Appendix") % 2, 0);
+    // Blank pages hold the footer and nothing else.
+    let blank: Vec<usize> = (0..n)
+        .filter(|&i| texts[i].trim() == format!("Page {} of {n}", i + 1))
+        .map(|i| i + 1)
+        .collect();
+    assert_eq!(blank.len(), 3, "{texts:#?}");
+    assert!(blank.contains(&2) && blank.contains(&(page_of("Appendix") - 1)));
 }
 
 #[test]

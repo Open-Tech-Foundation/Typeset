@@ -145,9 +145,16 @@ script; neither Tailwind nor Node is needed at build or run time.
   page, and a row stays whole unless it is taller than a page.
 - **Flex:** columns break between items; a flex row moves to the next page
   whole.
-- **Explicit breaks** come from the `break-*` classes. `break-*-left`,
-  `-right`, `-recto` and `-verso` break to the next page, as `page` does:
-  pages have no sides yet.
+- **Explicit breaks** come from the `break-*` classes. A break to a side
+  (`break-*-left`, `-right`, and `recto` or `verso` in `style` objects,
+  which Tailwind has no class for) adds a blank page when the next page
+  would be on the other side. Recto is the right page left to right and the
+  left page under `dir="rtl"` (the root's direction). The first page is
+  recto, unless the first box asks for a side, which then makes the first
+  page that side with no blank page before it (CSS Paged Media 3 §3.4.2);
+  pages alternate from there. A blank page holds the `fixed` boxes and
+  nothing else, and counts for `<PageNumber/>`, `<PageCount/>` and
+  `max_pages`.
 - **Pages:** page size and margins are render options. `fixed` boxes repeat on
   every page (D6), and page placeholders are filled in after all pages are
   known (D7).
@@ -158,8 +165,12 @@ script; neither Tailwind nor Node is needed at build or run time.
   box moves whole; a box taller than a page breaks inside it as a last
   resort, and cuts through it if nothing else fits. A box cut by a break has
   no border, radius or padding at the cut, and runs to the foot of the page
-  area, as Chrome draws it (`box-decoration-break: slice`). A margin at a
-  break is dropped.
+  area, as Chrome draws it (`box-decoration-break: slice`, the default and
+  `box-decoration-slice`). `box-decoration-clone` is
+  `ERR_TYPESET_UNSUPPORTED`: its main use, an inline box repeating its
+  padding and border on each line, needs otf-fonts to space every line end
+  (§8), and for page breaks pagination would have to keep room for the
+  repeated edges. A margin at a break is dropped.
 - **Placeholders:** `<PageNumber/>` and `<PageCount/>` are laid out with a
   guess, the flow is paginated, and the pass repeats with the real numbers
   until they stop changing (at most three passes). In a `fixed` box they
@@ -229,7 +240,7 @@ licence for that one crate, as Fonts does.
 | 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core` 0.7, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
 | 2D-Engine | The CPU renderer filled an even-odd path solid across whole 256 px tiles inside it. *Done:* fixed in 0.3.0. Border rings stay one non-zero path, because the same path clips multi-coloured borders and clips are non-zero (D-73) | T4 |
 | 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
-| Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
+| Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); spacing at each line's start and end for an inline box broken across lines, for `box-decoration-clone`; and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |

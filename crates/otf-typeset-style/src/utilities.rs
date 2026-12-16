@@ -410,6 +410,7 @@ const ROOTS: &[&str] = &[
     "break-before",
     "break-after",
     "break-inside",
+    "box-decoration",
     "whitespace",
     "justify",
     "items",
@@ -855,11 +856,13 @@ fn keyword_effects(root: &str, name: &str) -> Option<Effects> {
             ),
             _ => return None,
         },
-        "break-before" => (
+        // Tailwind has no `recto` or `verso` class; `style` objects do.
+        "break-before" if !matches!(name, "recto" | "verso") => (
             BreakBefore(values::keyword(name, BREAK_BETWEEN, "").ok()?),
             "break-before",
         ),
-        "break-after" => (
+        // Tailwind has no `recto` or `verso` class; `style` objects do.
+        "break-after" if !matches!(name, "recto" | "verso") => (
             BreakAfter(values::keyword(name, BREAK_BETWEEN, "").ok()?),
             "break-after",
         ),
@@ -867,15 +870,25 @@ fn keyword_effects(root: &str, name: &str) -> Option<Effects> {
             BreakInside(values::keyword(name, BREAK_INSIDE, "").ok()?),
             "break-inside",
         ),
+        "box-decoration" if name == "slice" => (
+            BoxDecorationBreak(values::BoxDecorationBreak::Slice),
+            "box-decoration-break",
+        ),
         "overflow" => return None,
         _ => return None,
     };
-    Some((vec![set(declaration)], sort(&[prop], 1)))
+    // Tailwind writes box-decoration-break twice, once prefixed, and sorts
+    // by the count.
+    let count = if prop == "box-decoration-break" { 2 } else { 1 };
+    Some((vec![set(declaration)], sort(&[prop], count)))
 }
 
 fn utility_effects(utility: &str, class: &Class<'_>) -> Result<Effects, Error> {
     if let Some(effects) = statics(utility) {
         return Ok(effects);
+    }
+    if utility == "box-decoration-clone" {
+        return Err(class.invalid(crate::properties::DECORATION_CLONE.to_owned()));
     }
     let parts = parts(utility).ok_or_else(|| class.unsupported())?;
     if let (Value::Named(name), None, false) = (&parts.value, &parts.modifier, parts.negative)

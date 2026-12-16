@@ -7,6 +7,11 @@
 //! table rows). Each opportunity is allowed, avoided (`break-*-avoid`,
 //! `break-inside-avoid` around it, a heading's `break-after: avoid`,
 //! orphans and widows) or forced (`break-before-page`, `break-after-page`).
+//! A forced break to a side (`left`, `right`, `recto`, `verso`) adds a
+//! blank page when the next page would be on the other side; pages
+//! alternate from the first, a right page in a left-to-right document and
+//! a left one in a right-to-left one, unless the first box asks for a side
+//! (CSS Paged Media 3 §3.4.2). A blank page holds only the `fixed` boxes.
 //! A page ends at the first forced break that fits, or else at the last
 //! allowed one, or else at the last avoided one; a box that cannot break
 //! and is taller than a page is broken inside as a last resort, and with
@@ -30,8 +35,8 @@
 use std::collections::HashMap;
 
 use otf_typeset_style::{
-    BreakBetween, BreakInside, ComputedStyle, Display, FlexDirection, LengthAuto, Overflow,
-    Position, Styles,
+    BreakBetween, BreakInside, ComputedStyle, Direction, Display, FlexDirection, LengthAuto,
+    Overflow, Position, Styles,
 };
 use otf_typeset_tree::{Error, Limit, Tree};
 
@@ -125,6 +130,8 @@ struct Candidate {
     start: f32,
     class: Class,
     forced: bool,
+    /// The side of the page a forced break goes on to, if it asks for one.
+    side: Option<PageSide>,
     /// The tables (by element) whose body it cuts, outermost first: their
     /// `thead` and `tfoot` repeat around it.
     open: Vec<usize>,
@@ -138,11 +145,43 @@ enum Edge {
     Forced,
 }
 
+/// A page's side in a spread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PageSide {
+    Left,
+    Right,
+}
+
+impl PageSide {
+    fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+}
+
+/// The side a break asks for, with recto and verso in a document of this
+/// direction.
+fn side_of(value: BreakBetween, rtl: bool) -> Option<PageSide> {
+    let recto = if rtl { PageSide::Left } else { PageSide::Right };
+    match value {
+        BreakBetween::Left => Some(PageSide::Left),
+        BreakBetween::Right => Some(PageSide::Right),
+        BreakBetween::Recto => Some(recto),
+        BreakBetween::Verso => Some(recto.other()),
+        _ => None,
+    }
+}
+
 fn edge_of(value: BreakBetween) -> Edge {
     match value {
-        BreakBetween::Page | BreakBetween::Left | BreakBetween::Right | BreakBetween::All => {
-            Edge::Forced
-        }
+        BreakBetween::Page
+        | BreakBetween::Left
+        | BreakBetween::Right
+        | BreakBetween::Recto
+        | BreakBetween::Verso
+        | BreakBetween::All => Edge::Forced,
         BreakBetween::Avoid | BreakBetween::AvoidPage => Edge::Avoid,
         // `column` breaks only columns, and pages have none.
         _ => Edge::Auto,
@@ -186,6 +225,9 @@ struct Range {
     start_open: Vec<usize>,
     /// Tables going on to the next page, outermost first.
     end_open: Vec<usize>,
+    /// A page added so the next one is on the side a break asks for: it
+    /// holds no content.
+    blank: bool,
 }
 
 /// Where the pages break.
@@ -233,6 +275,8 @@ fn monolithic(f: &Fragment, style: &ComputedStyle) -> bool {
 /// Collects break opportunities.
 struct Walk<'p> {
     styles: &'p [ComputedStyle],
+    /// Whether the document runs right to left (recto is a left page).
+    rtl: bool,
     area_h: f32,
     found: Vec<Candidate>,
     tables: HashMap<usize, Table>,
@@ -245,28 +289,47 @@ impl<'p> Walk<'p> {
             .unwrap_or_else(|| crate::block::initial_style())
     }
 
-    fn push(&mut self, end: f32, start: f32, class: Class, forced: bool, open: &[usize]) {
+    #[allow(clippy::too_many_arguments)]
+    fn push(
+        &mut self,
+        end: f32,
+        start: f32,
+        class: Class,
+        forced: bool,
+        side: Option<PageSide>,
+        open: &[usize],
+    ) {
         if end.is_finite() && start.is_finite() {
             self.found.push(Candidate {
                 end,
                 start,
                 class,
                 forced,
+                side,
                 open: open.to_vec(),
             });
         }
     }
 
     /// What a break before (`first`) or after `f` asks for, with what its
-    /// first or last in-flow descendants ask for at the same edge.
-    fn edge(&self, f: &Fragment, first: bool) -> Edge {
+    /// first or last in-flow descendants ask for at the same edge, and the
+    /// page side it asks for. Of several sides the latest in the flow wins:
+    /// the innermost before a box, the outermost after it.
+    fn edge(&self, f: &Fragment, first: bool) -> (Edge, Option<PageSide>) {
         let mut out = Edge::Auto;
+        let mut side = None;
         let mut cur = f;
         loop {
             let s = self.style(cur.style);
-            out = out.max(edge_of(if first { s.break_before } else { s.break_after }));
+            let value = if first { s.break_before } else { s.break_after };
+            out = out.max(edge_of(value));
+            if let Some(this) = side_of(value, self.rtl)
+                && (first || side.is_none())
+            {
+                side = Some(this);
+            }
             if monolithic(cur, s) || matches!(cur.content, Content::Text(_)) {
-                return out;
+                return (out, side);
             }
             let mut kids = cur
                 .children
@@ -275,7 +338,7 @@ impl<'p> Walk<'p> {
             let next = if first { kids.next() } else { kids.next_back() };
             match next {
                 Some(next) => cur = next,
-                None => return out,
+                None => return (out, side),
             }
         }
     }
@@ -308,7 +371,7 @@ impl<'p> Walk<'p> {
                 let end = y + t.y + prev.top + prev.height;
                 let start = y + t.y + next.top;
                 let avoided = avoid || i < orphans || n - i < widows;
-                self.push(end, start, class(avoided), false, open);
+                self.push(end, start, class(avoided), false, None, open);
             }
             // Atoms on the lines go with their lines.
             return;
@@ -343,8 +406,11 @@ impl<'p> Walk<'p> {
             if let Some(p) = prev
                 && top >= low - EPS
             {
-                let (after, before) = (self.edge(p, false), self.edge(c, true));
+                let ((after, after_side), (before, before_side)) =
+                    (self.edge(p, false), self.edge(c, true));
                 let forced = !resort && (after == Edge::Forced || before == Edge::Forced);
+                // The box after the break is later in the flow.
+                let side = before_side.or(after_side).filter(|_| forced);
                 let group = |f: &Fragment, d: Display| self.style(f.style).display == d;
                 let avoided = avoid
                     || after == Edge::Avoid
@@ -352,7 +418,7 @@ impl<'p> Walk<'p> {
                     || (table
                         && (group(p, Display::TableHeaderGroup)
                             || group(c, Display::TableFooterGroup)));
-                self.push(low, top, class(avoided), forced, &inner);
+                self.push(low, top, class(avoided), forced, side, &inner);
             }
             low = low.max(top + c.rect.height);
             prev = Some(c);
@@ -437,19 +503,41 @@ impl<'p> Plan<'p> {
         area: Rect,
         max_pages: usize,
     ) -> Result<Self, Error> {
+        let flow: Vec<&Fragment> = root.children.iter().filter(|c| !c.fixed).collect();
+        // The root element's direction sets which side recto is.
+        let rtl = flow
+            .iter()
+            .find(|c| c.node == Some(0))
+            .and_then(|c| styles.get(c.style))
+            .is_some_and(|s| s.direction == Direction::Rtl);
         let mut walk = Walk {
             styles,
+            rtl,
             area_h: area.height,
             found: Vec::new(),
             tables: HashMap::new(),
         };
         let mut bottom = area.y;
-        for c in root.children.iter().filter(|c| !c.fixed) {
+        for c in &flow {
             if !out_of_flow(walk.style(c.style)) {
                 walk.walk(c, c.rect.y, false, false, &[]);
             }
             bottom = bottom.max(extent(c, c.rect.y, styles));
         }
+        // The first page is a right page left to right, a left one right to
+        // left, unless the first box asks for a side.
+        let first_side = flow
+            .iter()
+            .find(|c| !out_of_flow(walk.style(c.style)))
+            .and_then(|c| walk.edge(c, true).1)
+            .unwrap_or(if rtl { PageSide::Left } else { PageSide::Right });
+        let side_of_page = |k: usize| {
+            if k.is_multiple_of(2) {
+                first_side
+            } else {
+                first_side.other()
+            }
+        };
         let Walk {
             mut found, tables, ..
         } = walk;
@@ -509,22 +597,37 @@ impl<'p> Plan<'p> {
                     b: f32::INFINITY,
                     start_open,
                     end_open: Vec::new(),
+                    blank: false,
                 });
                 break;
             }
-            let (b, next, end_open) = match best {
-                Some(c) => (c.end, c.start, c.open.clone()),
+            let (b, next, end_open, side) = match best {
+                Some(c) => (c.end, c.start, c.open.clone(), c.side),
                 // Nothing fits: cut at the page's end.
-                None => (a + cap, a + cap, Vec::new()),
+                None => (a + cap, a + cap, Vec::new(), None),
             };
             ranges.push(Range {
                 a,
                 b,
                 start_open,
                 end_open: end_open.clone(),
+                blank: false,
             });
             if ranges.len() >= max_pages {
                 return Err(Error::limit_exceeded(Limit::Pages, max_pages));
+            }
+            // Pages are counted from 0 here: the next is `ranges.len()`.
+            if side.is_some_and(|s| s != side_of_page(ranges.len())) {
+                ranges.push(Range {
+                    a: next,
+                    b: next,
+                    start_open: Vec::new(),
+                    end_open: Vec::new(),
+                    blank: true,
+                });
+                if ranges.len() >= max_pages {
+                    return Err(Error::limit_exceeded(Limit::Pages, max_pages));
+                }
             }
             a = next;
             start_open = end_open;
@@ -598,7 +701,12 @@ impl<'p> Plan<'p> {
         for (k, range) in self.ranges.iter().enumerate() {
             let slice = Slice::new(self, range, k == 0, k + 1 == count);
             let mut root = Fragment::new(page.root.style, None, page.root.rect);
-            for c in page.root.children.iter().filter(|c| !c.fixed) {
+            let flow = page
+                .root
+                .children
+                .iter()
+                .filter(|c| !c.fixed && !range.blank);
+            for c in flow {
                 if let Some((mut f, top)) = slice.slice(c, c.rect.y, 0.0, false) {
                     f.rect.y = top;
                     root.children.push(f);
