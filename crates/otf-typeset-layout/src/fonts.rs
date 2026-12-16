@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use otf_fonts::{
     Collection, FaceId, Family, Font, Generic, Query, Shaper, Style as FontStyle, Variations,
@@ -16,7 +16,12 @@ use otf_typeset_tree::Error;
 /// any added face that covers a character none of the listed families do.
 ///
 /// Typeset never reads fonts from the system: every face comes from
-/// [`Fonts::add`].
+/// [`Fonts::add`], or, with the `bundled-fonts` feature, from the fonts
+/// compiled in: Noto Sans and its symbol subsets (SIL Open Font License
+/// 1.1). Those are fallbacks only, after every added font, so an added
+/// font always wins: they set text when no font was added, and characters
+/// no added font covers. A `font-family` that names "Noto Sans" does not
+/// pick them over an added font. [`Fonts::set_bundled`] turns them off.
 ///
 /// ```no_run
 /// use otf_typeset_layout::Fonts;
@@ -26,15 +31,57 @@ use otf_typeset_tree::Error;
 /// fonts.set_generic("sans-serif", &["Inter"]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Fonts {
+    /// The caller's fonts, in the order added.
     collection: Collection,
+    /// Whether the bundled fonts follow them.
+    bundled: bool,
+    /// The caller's fonts and then the bundled ones, built when first asked
+    /// for after a change.
+    #[cfg_attr(not(feature = "bundled-fonts"), allow(dead_code))]
+    with_bundled: OnceLock<Collection>,
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        Self {
+            collection: Collection::new(),
+            bundled: cfg!(feature = "bundled-fonts"),
+            with_bundled: OnceLock::new(),
+        }
+    }
 }
 
 impl Fonts {
-    /// No fonts.
+    /// No fonts added. With the `bundled-fonts` feature, the bundled fonts
+    /// are on.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether the bundled fonts follow the added ones. Without the
+    /// `bundled-fonts` feature there are none, and this does nothing.
+    pub fn set_bundled(&mut self, on: bool) {
+        self.bundled = on && cfg!(feature = "bundled-fonts");
+    }
+
+    /// Whether the bundled fonts are in use.
+    pub fn bundled(&self) -> bool {
+        self.bundled
+    }
+
+    /// Every face text can be set in: the added ones first.
+    pub(crate) fn collection(&self) -> &Collection {
+        #[cfg(feature = "bundled-fonts")]
+        if self.bundled {
+            return self.with_bundled.get_or_init(|| {
+                let mut all = self.collection.clone();
+                add_bundled(&mut all);
+                all
+            });
+        }
+        &self.collection
     }
 
     /// Adds every face of a font file (TrueType, OpenType or a collection),
@@ -44,10 +91,13 @@ impl Fonts {
     ///
     /// `ERR_TYPESET_INVALID` if the bytes are not a font.
     pub fn add(&mut self, data: impl Into<Arc<[u8]>>) -> Result<usize, Error> {
-        self.collection
+        let faces = self
+            .collection
             .add_data(data.into())
             .map(|faces| faces.len())
-            .map_err(|e| Error::invalid(format!("font: {e}")))
+            .map_err(|e| Error::invalid(format!("font: {e}")))?;
+        self.with_bundled = OnceLock::new();
+        Ok(faces)
     }
 
     /// Says which families a generic family means: `"sans-serif"`, `"serif"`,
@@ -56,22 +106,44 @@ impl Fonts {
     pub fn set_generic(&mut self, generic: &str, families: &[&str]) {
         if let Some(generic) = generic_of(generic) {
             self.collection.set_generic(generic, families);
+            self.with_bundled = OnceLock::new();
         }
     }
 
-    /// The number of faces.
+    /// The number of faces added (the bundled ones are not counted).
     pub fn len(&self) -> usize {
         self.collection.len()
     }
 
-    /// Whether there are no faces.
+    /// Whether no face was added.
     pub fn is_empty(&self) -> bool {
         self.collection.is_empty()
     }
 
     /// The face behind a [`Face`], for painting.
     pub fn font(&self, face: FaceId) -> Option<Font> {
-        self.collection.font(face)
+        self.collection().font(face)
+    }
+}
+
+/// Adds the bundled fonts after everything `collection` holds, each under a
+/// family name no stylesheet can write, so they are matched only as
+/// fallbacks.
+#[cfg(feature = "bundled-fonts")]
+fn add_bundled(collection: &mut Collection) {
+    for bundled in otf_fonts_bundled::FONTS {
+        // The fonts are fixed and tested to load; one that did not would
+        // only be a fallback the less.
+        let Ok(font) = Font::from_bytes(Arc::from(bundled.data), 0) else {
+            continue;
+        };
+        let info = font.info();
+        let descriptors = otf_fonts::Descriptors::new(info.weight, info.stretch, info.style);
+        collection.add_as(
+            font,
+            &format!("\u{0}bundled {}", bundled.family),
+            descriptors,
+        );
     }
 }
 
@@ -160,7 +232,9 @@ impl<'f> FontCache<'f> {
     pub(crate) fn stack(&mut self, style: &ComputedStyle, text: &str) -> Result<Rc<Stack>, Error> {
         let key = style_key(style);
         let mut query = Query::default();
-        for family in &key.families {
+        // A NUL starts only the bundled fonts' private names: a stylesheet
+        // cannot pick them.
+        for family in key.families.iter().filter(|f| !f.contains('\0')) {
             query.families.push(match generic_of(family) {
                 Some(generic) => Family::Generic(generic),
                 None => Family::Named(family.clone()),
@@ -170,18 +244,15 @@ impl<'f> FontCache<'f> {
         if key.italic {
             query = query.style(FontStyle::Italic);
         }
-        let mut matches = self.fonts.collection.stack(&query, text);
+        let fonts = self.fonts.collection();
+        let mut matches = fonts.stack(&query, text);
         if matches.is_empty() {
             // Nothing named and nothing needed for the text (it may be empty
             // or only spaces): any face will do, as a browser's default.
-            if let Some(m) = self
-                .fonts
-                .collection
-                .match_font(&Query::default().weight(query.weight))
-            {
+            if let Some(m) = fonts.match_font(&Query::default().weight(query.weight)) {
                 matches.push(m);
-            } else if let Some((id, _)) = self.fonts.collection.faces().next()
-                && let Some(font) = self.fonts.collection.font(id)
+            } else if let Some((id, _)) = fonts.faces().next()
+                && let Some(font) = fonts.font(id)
             {
                 matches.push(otf_fonts::Match {
                     face: id,
@@ -192,7 +263,8 @@ impl<'f> FontCache<'f> {
         }
         if matches.is_empty() {
             return Err(Error::invalid(
-                "no fonts: text needs at least one font in the render options",
+                "no fonts: text needs at least one font in the render options (or the \
+                 bundled-fonts feature)",
             ));
         }
         // Synthesis depends on the style as well as the face: an upright

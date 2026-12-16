@@ -18,6 +18,11 @@ otf-typeset-tree.workspace = true
 otf-typeset-style.workspace = true
 otf-fonts.workspace = true
 otf-2d-engine-draw.workspace = true
+otf-fonts-bundled = { version = "0.7.0", optional = true }
+
+[features]
+## Noto Sans and symbol fonts compiled in, after the caller's fonts.
+bundled-fonts = ["dep:otf-fonts-bundled"]
 
 [dev-dependencies]
 # The text-fit check reads Fonts' layout output directly.

@@ -22,7 +22,10 @@ write UI.
   floats, no scripting. Full-fidelity layout belongs to the browser project.
 - **Running JS.** The caller evaluates its templates; Typeset receives plain
   data (§3).
-- **Fetching.** Images and fonts arrive as bytes.
+- **Fetching.** Images and fonts arrive as bytes. Typeset never reads
+  system fonts; with the default `bundled-fonts` feature, Noto Sans and its
+  symbol subsets (from `otf-fonts-bundled`, OFL-1.1) are compiled in as a
+  fallback after the caller's fonts, never ahead of them.
 
 ## 2. Decisions
 
@@ -54,11 +57,16 @@ write UI.
   `polygon` and `g`, styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
   icon sets such as Lucide, which agents use constantly.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
-  tfoot tr th td a img strong em b i u s small sub sup br hr code pre`. Any other tag
-  is an error.
+  tfoot tr th td a img strong em b i u s small sub sup br hr code pre section
+  article header footer nav main aside figure figcaption blockquote address
+  mark`, from the HTML spec's UA stylesheet (§15.3) under Tailwind's
+  preflight: the sectioning and grouping tags are blocks with no margin,
+  `address` is italic, `mark` is black on yellow. Any other tag is an error.
 - **`src`:** a key into `resources.images`, or the bytes themselves.
-- **`a href`:** `https://…` becomes a link; `#id` jumps to the node with that
-  `id`.
+- **`a href`:** `https://…`, `mailto:…` and `tel:…` become links, checked
+  for shape (a `mailto:` holds addresses and `?name=value` headers, RFC 6068;
+  a `tel:` a global `+` number or a local one with `phone-context`, RFC 3966);
+  `#id` jumps to the node with that `id`. Other schemes are unsupported.
 - **`dir`:** `"ltr"`, `"rtl"` or `"auto"`, inherited, `ltr` when no node
   sets it. It sets the base direction of the paragraphs inside (and CSS
   `direction`: `text-start`, logical classes such as `ps-*` and `space-x-*`,
@@ -93,7 +101,11 @@ write UI.
   `break-words`.
 - **SVG:** `fill-*`, `stroke-*` (colour and width); an `svg`'s
   presentation attributes sit under every class, as in browsers.
-- **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `from/via/to-*`),
+- **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `bg-radial` with
+  `/srgb`, `/oklab` and arbitrary shape, size and `at` position,
+  `from/via/to-*`; `bg-conic` is unsupported), the table `display` values
+  (`table`, `table-row`, `table-cell` and the row groups; not
+  `table-caption`, `table-column` or `inline-table`),
   `opacity-*`, `shadow-*`, `rotate-* scale-* translate-*`,
   `mix-blend-*`, `object-contain/cover`.
 - **Print:** `break-before-* break-after-* break-inside-*`.
@@ -183,7 +195,7 @@ script; neither Tailwind nor Node is needed at build or run time.
 
 | Function | Output |
 |---|---|
-| `render_pdf(tree, options)` | Pages via `PdfWriter::add_scene`. Also: links, `#id` jumps, bookmarks from `h1`–`h6`, metadata (title, author, `lang`) |
+| `render_pdf(tree, options)` | Pages via `PdfWriter::add_scene`. Also: links (`https:`, `mailto:`, `tel:`), `#id` jumps, bookmarks from `h1`–`h6`, metadata (title, author, subject, keywords, `lang`) |
 | `render_svg(tree, options)` | One page as an SVG string: paths, gradients, clips, opacity and blend groups; images as data URIs; text as glyph outlines |
 | `render_image(tree, options)` | One page at `width × height`; PNG, JPEG, WebP or AVIF through otf-pixels; a device-pixel ratio option |
 | `render_scenes(tree, options)` | The page scenes, for callers that draw or write them themselves |
@@ -222,7 +234,9 @@ two apart means a Tailwind update never touches the contract crate.
 (feature `svg`), `otf-pdf` 0.4+ with `write` (feature `pdf`). Nothing else at
 run time. `otf-pdf` reads compressed streams with `otf-compress`, whose Brotli
 decoder brings `alloc-no-stdlib` (BSD-3-Clause): `deny.toml` allows that
-licence for that one crate, as Fonts does.
+licence for that one crate, as Fonts does. The default `bundled-fonts` feature adds
+`otf-fonts-bundled`, whose Noto fonts are OFL-1.1 font data: `deny.toml`
+allows that licence for that crate only, as Fonts does.
 
 **Where the 2D-Engine crates come from:**
 - `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.3.0; use
@@ -241,6 +255,7 @@ licence for that one crate, as Fonts does.
 | 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core` 0.7, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
 | 2D-Engine | The CPU renderer filled an even-odd path solid across whole 256 px tiles inside it. *Done:* fixed in 0.3.0. Border rings stay one non-zero path, because the same path clips multi-coloured borders and clips are non-zero (D-73) | T4 |
 | 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
+| 2D-Engine | **Compositing in sRGB, as browsers do.** The CPU renderer composites in linear light (D-71 decodes even gradient colours to it), so translucent fills come out lighter than in Chrome: white at 60 % over black is 203 in Typeset's PNG, 153 in Chrome. Solid colours, `opacity-*` and gradients to `transparent` alike; SVG and PDF output are unaffected. Needs an sRGB compositing mode for the raster output; `translucent_fills_composite_as_in_browsers` is the ignored test that tracks it | — |
 | Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); spacing at each line's start and end for an inline box broken across lines, for `box-decoration-clone`; and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |

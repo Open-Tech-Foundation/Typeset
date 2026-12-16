@@ -8,6 +8,43 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **otf-typeset-tree:** the tags `section`, `article`, `header`, `footer`,
+  `nav`, `main`, `aside`, `figure`, `figcaption`, `blockquote`, `address`
+  and `mark`. `a href` also takes `mailto:` and `tel:` URLs, checked for
+  shape (RFC 6068 addresses and `?name=value` headers; RFC 3966 global
+  numbers, or local ones with `phone-context`); a malformed one is
+  `ERR_TYPESET_INVALID`, another scheme still `ERR_TYPESET_UNSUPPORTED`.
+- **otf-typeset-style:** the new tags take the HTML spec's UA styles under
+  preflight: the sectioning and grouping tags are blocks with no margin,
+  `address` is italic and `mark` is black on yellow. `display` in `style`
+  objects and the classes `table`, `table-header-group`,
+  `table-row-group`, `table-footer-group`, `table-row` and `table-cell`
+  make tables of any element (`table-caption`, `table-column`,
+  `table-column-group` and `inline-table` stay unsupported). Radial
+  gradients: `bg-radial`, `bg-radial/srgb`, `bg-radial/oklab` and
+  `bg-radial-[…]` with any shape, size and `at` position, with the
+  `from/via/to-*` stops, checked against Tailwind 4.3.5 like every class,
+  and `radial-gradient()` in `style` objects. `bg-conic` stays
+  unsupported.
+- **otf-typeset:** radial gradients are drawn in images, SVG and PDF,
+  ellipses included, with stops past 100% growing the shape. `PdfOptions`
+  gains `subject` and `keywords`; `mailto:` and `tel:` links are written
+  as URI links. A `bundled-fonts` feature, on by default, compiles in
+  otf-fonts-bundled's Noto Sans and symbol subsets (OFL-1.1, allowed in
+  `deny.toml` for that crate only): they set text when no font was added
+  and draw characters the added fonts lack, and never win over an added
+  font, even for a `font-family` that names "Noto Sans".
+  `Fonts::set_bundled` turns them off. New goldens: `radial-gradients`
+  and `article`; no existing golden changed.
+
+### Fixed
+- **otf-typeset-style:** a gradient with no `in` now blends in Oklab, as
+  CSS Images 4 says, unless every colour is sRGB-interpolating (hex,
+  named, `rgb()`, `hsl()`, `hwb()`, `transparent`, `currentcolor`; CSS
+  Color 4 §13.3); it blended in sRGB before. Tailwind's own gradient
+  classes always say `in oklab`, so they are unchanged.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added

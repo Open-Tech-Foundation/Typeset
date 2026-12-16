@@ -187,11 +187,82 @@ fn limits_stop_large_images_and_outputs() {
 }
 
 #[test]
-fn text_without_fonts_is_an_error() {
+fn text_without_fonts_is_an_error_without_the_bundled_ones() {
     let t = tree(r##"{"type": "p", "children": [{"type": "#text", "text": "Hi"}]}"##);
-    let e = render_image(&t, &Resources::new(), &ImageOptions::new(20.0, 20.0)).unwrap_err();
+    let mut r = Resources::new();
+    r.fonts.set_bundled(false);
+    assert!(!r.fonts.bundled());
+    let e = render_image(&t, &r, &ImageOptions::new(20.0, 20.0)).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("no fonts"), "{e}");
+    #[cfg(not(feature = "bundled-fonts"))]
+    {
+        // Without the feature there is nothing to turn on.
+        r.fonts.set_bundled(true);
+        assert!(!r.fonts.bundled());
+        assert!(render_image(&t, &Resources::new(), &ImageOptions::new(20.0, 20.0)).is_err());
+    }
+}
+
+/// Text in `class` on a 120 × 30 page, as RGBA.
+#[cfg(feature = "bundled-fonts")]
+fn words(r: &Resources, class: &str, text: &str) -> Vec<u8> {
+    let json = format!(
+        r##"{{"type": "p", "className": "h-full bg-white text-black text-xl {class}",
+        "children": [{{"type": "#text", "text": "{text}"}}]}}"##
+    );
+    rgba(&tree(&json), r, ImageOptions::new(120.0, 30.0))
+}
+
+#[cfg(feature = "bundled-fonts")]
+fn inked(data: &[u8]) -> usize {
+    data.chunks(4).filter(|p| p[0] < 128).count()
+}
+
+#[cfg(feature = "bundled-fonts")]
+#[test]
+fn the_bundled_font_sets_text_when_no_font_was_added() {
+    let r = Resources::new();
+    assert!(r.fonts.bundled() && r.fonts.is_empty());
+    let data = words(&r, "", "Hi ₹ ✓");
+    assert!(inked(&data) > 50, "{}", inked(&data));
+}
+
+#[cfg(feature = "bundled-fonts")]
+#[test]
+fn added_fonts_always_win_over_the_bundled_ones() {
+    let mut strict = resources();
+    strict.fonts.set_bundled(false);
+    let with = resources();
+    // Even a font-family naming Noto Sans first gets the added font.
+    for class in ["", "font-['Noto_Sans',sans-serif]", "font-mono"] {
+        assert_eq!(
+            words(&with, class, "Hello"),
+            words(&strict, class, "Hello"),
+            "{class}"
+        );
+    }
+    // And the bundled fonts' private names cannot be written.
+    let json = r##"{"type": "p", "className": "h-full bg-white text-black text-xl",
+        "style": {"fontFamily": "\u0000bundled Noto Sans"},
+        "children": [{"type": "#text", "text": "Hello"}]}"##;
+    if let Ok(t) = Tree::from_json(json.as_bytes()) {
+        let options = ImageOptions::new(120.0, 30.0);
+        assert_eq!(rgba(&t, &with, options.clone()), rgba(&t, &strict, options));
+    }
+}
+
+#[cfg(feature = "bundled-fonts")]
+#[test]
+fn the_bundled_fonts_cover_what_added_fonts_do_not() {
+    let mut strict = resources();
+    strict.fonts.set_bundled(false);
+    let with = resources();
+    // The test font has no check mark or rupee sign: the bundled fonts
+    // draw them, after the added font.
+    let (a, b) = (words(&with, "", "✓₹"), words(&strict, "", "✓₹"));
+    assert_ne!(a, b);
+    assert!(inked(&a) > 20, "{}", inked(&a));
 }
 
 #[test]
@@ -458,4 +529,117 @@ fn right_to_left_documents_start_on_the_right() {
     };
     assert_eq!(ink("ltr"), (true, false, true, false));
     assert_eq!(ink("rtl"), (false, true, false, true));
+}
+
+/// A 100 × 50 box with `class`, as RGBA.
+fn radial(class: &str) -> Vec<u8> {
+    let json = format!(
+        r#"{{"type": "div", "className": "h-full bg-white", "children": [
+        {{"type": "div", "className": "h-[50px] w-[100px] {class}"}}]}}"#
+    );
+    rgba(&tree(&json), &resources(), ImageOptions::new(100.0, 50.0))
+}
+
+fn near(a: [u8; 4], b: [u8; 4], tolerance: u8) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tolerance)
+}
+
+#[test]
+fn radial_gradients_spread_from_the_centre_to_the_farthest_corner() {
+    let data = radial("bg-radial from-[#f00] to-[#00f]");
+    let at = |x, y| pixel(&data, 100, x, y);
+    // Pixel centres sit half a pixel off the gradient's centre.
+    assert!(near(at(50, 25), RED, 16), "{:?}", at(50, 25));
+    // The farthest corner is where the ending shape passes: blue.
+    assert!(near(at(0, 0), BLUE, 12), "{:?}", at(0, 0));
+    assert!(near(at(99, 49), BLUE, 12), "{:?}", at(99, 49));
+    // An ellipse twice as wide as tall, like the box: half way out along
+    // either axis is the same colour.
+    assert!(
+        near(at(50 + 35, 25), at(50, 25 + 18), 10),
+        "{:?} {:?}",
+        at(85, 25),
+        at(50, 43)
+    );
+    // Not a circle: 18 px out sideways is nearer red than 18 px down.
+    assert!(at(50 + 18, 25)[0] > at(50, 25 + 18)[0] + 20);
+}
+
+#[test]
+fn radial_gradients_take_shape_size_and_position() {
+    // A 20 px circle at the top left: blue beyond it.
+    let data = radial("bg-radial-[circle_20px_at_left_top] from-[#f00] to-[#00f]");
+    let at = |x, y| pixel(&data, 100, x, y);
+    assert!(near(at(0, 0), RED, 12), "{:?}", at(0, 0));
+    assert!(near(at(30, 30), BLUE, 0), "{:?}", at(30, 30));
+    assert!(near(at(99, 49), BLUE, 0));
+    // Edge offsets: the centre 10 px from the right and the bottom.
+    let data =
+        radial("bg-radial-[circle_closest-side_at_right_10px_bottom_10px] from-[#f00] to-[#00f]");
+    let at = |x, y| pixel(&data, 100, x, y);
+    assert!(near(at(90, 40), RED, 24), "{:?}", at(90, 40));
+    assert!(near(at(70, 40), BLUE, 0), "{:?}", at(70, 40));
+}
+
+#[test]
+fn radial_gradients_blend_in_oklab_unless_asked_or_all_srgb() {
+    let mid = |class: &str| pixel(&radial(class), 100, 50 + 35, 25);
+    let oklab = mid("bg-radial from-[#f00] to-[#00f] bg-radial/oklab");
+    let srgb = mid("bg-radial/srgb from-[#f00] to-[#00f]");
+    // Hex colours only: sRGB by default (CSS Color 4 §13.3).
+    assert_eq!(mid("bg-radial-[at_center] from-[#f00] to-[#00f]"), srgb);
+    assert_ne!(oklab, srgb);
+    // Oklab keeps the middle of red to blue brighter than sRGB's.
+    let sum = |p: [u8; 4]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+    assert!(sum(oklab) > sum(srgb), "{oklab:?} {srgb:?}");
+    // A theme colour is oklch(): Oklab.
+    assert_ne!(
+        mid("bg-radial-[at_center] from-red-500 to-[#00f]"),
+        mid("bg-radial/srgb from-red-500 to-[#00f]")
+    );
+}
+
+#[test]
+fn radial_stops_past_the_end_grow_the_circle() {
+    let style = |image: &str| {
+        let json = format!(
+            r#"{{"type": "div", "className": "h-full bg-white", "children": [
+            {{"type": "div", "className": "h-[50px] w-[100px]", "style": {{"backgroundImage": "{image}"}}}}]}}"#
+        );
+        rgba(&tree(&json), &resources(), ImageOptions::new(100.0, 50.0))
+    };
+    let data = style("radial-gradient(circle 10px at left top, #f00, #00f 200%)");
+    // 15 px out is three quarters of the way to blue at 20 px, not blue.
+    let p = pixel(&data, 100, 15, 0);
+    assert!(p[0] > 40 && p[2] > 150 && p[2] < 250, "{p:?}");
+    assert!(near(pixel(&data, 100, 40, 40), BLUE, 0));
+    // A zero-size shape paints its last colour.
+    let data = style("radial-gradient(0px 0px, #f00, #00f)");
+    assert!(near(pixel(&data, 100, 50, 25), BLUE, 0));
+}
+
+/// Browsers composite in gamma-encoded sRGB: white at 60 % over black is
+/// 153. 2D-Engine composites in linear light and gives 203, for solid
+/// colours and gradients alike (docs/PLAN.md §8).
+#[test]
+#[ignore = "2D-Engine composites in linear light; browsers in sRGB"]
+fn translucent_fills_composite_as_in_browsers() {
+    let json = r#"{"type": "div", "className": "h-full bg-black", "children": [
+        {"type": "div", "className": "h-full bg-white/60"}]}"#;
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(4.0, 4.0));
+    assert!(
+        near(pixel(&data, 4, 1, 1), [153, 153, 153, 255], 2),
+        "{:?}",
+        pixel(&data, 4, 1, 1)
+    );
+}
+
+#[test]
+fn conic_gradients_are_unsupported() {
+    for class in ["bg-conic from-red-500 to-blue-500", "bg-conic-90"] {
+        let json = format!(r#"{{"type": "div", "className": "{class}"}}"#);
+        let err =
+            render_image(&tree(&json), &resources(), &ImageOptions::new(10.0, 10.0)).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Unsupported, "{class}: {err}");
+    }
 }

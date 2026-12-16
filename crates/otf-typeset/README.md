@@ -6,7 +6,7 @@ Lay out a tree of boxes and text, styled with Tailwind classes, into PDF, SVG an
 use otf_typeset::{ImageOptions, Resources, SvgOptions, Tree, render_image, render_svg};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Fonts come from you: there are no system fonts and none bundled.
+    // Your fonts set the text; the bundled Noto Sans only fills gaps.
     let mut resources = Resources::new();
     resources.add_font(std::fs::read("Inter.ttf")?)?;
 
@@ -39,8 +39,11 @@ each page for callers that draw it themselves. What is not supported is an
 error that names the node, never dropped
 ([docs/PLAN.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md)).
 
-Fonts come only from the caller: there are no system fonts and none
-bundled. Images are decoded by [otf-pixels](https://crates.io/crates/otf-pixels)
+Typeset never reads system fonts, and the fonts you add always win. The
+default `bundled-fonts` feature compiles in Noto Sans and symbol subsets
+(SIL Open Font License 1.1; ship its text, in `otf-fonts-bundled`'s
+`fonts/OFL.txt`, with your binary), which set text only when you add no
+font and draw the characters yours lack. Images are decoded by [otf-pixels](https://crates.io/crates/otf-pixels)
 and drawn by [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu);
 SVG is written by [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg),
 PDF by [otf-pdf](https://crates.io/crates/otf-pdf).

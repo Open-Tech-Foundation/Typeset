@@ -24,7 +24,7 @@ use otf_typeset_tree::{
 
 use crate::properties::{self, ComputedStyle, Declaration};
 use crate::theme::Theme;
-use crate::utilities::{self, Deferred, Effect, Stop, Target, Utility, Variant};
+use crate::utilities::{self, Deferred, Effect, GradientKind, Stop, Target, Utility, Variant};
 use crate::values::{self, *};
 
 /// What breakpoint variants and `vw`/`vh` are measured against: the page's or
@@ -458,10 +458,12 @@ fn style_declarations(key: &str, value: &StyleValue) -> Result<Vec<Declaration>,
 struct Vars {
     border_style: BorderStyle,
     leading: Option<LineHeight>,
-    direction: Option<GradientDirection>,
-    from: Option<values::Color>,
-    via: Option<values::Color>,
-    to: Option<values::Color>,
+    /// `--tw-gradient-position`: a linear direction or a radial prelude.
+    position: Option<GradientPosition>,
+    /// Each stop's colour, and whether it is sRGB-interpolating.
+    from: Option<(values::Color, bool)>,
+    via: Option<(values::Color, bool)>,
+    to: Option<(values::Color, bool)>,
     from_position: Length,
     via_position: Length,
     to_position: Length,
@@ -478,7 +480,7 @@ impl Default for Vars {
         Self {
             border_style: BorderStyle::Solid,
             leading: None,
-            direction: None,
+            position: None,
             from: None,
             via: None,
             to: None,
@@ -504,10 +506,20 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
         match effect {
             Effect::BorderStyle(style) => vars.border_style = *style,
             Effect::Leading(leading) => vars.leading = Some(*leading),
-            Effect::GradientDirection(direction) => vars.direction = Some(*direction),
-            Effect::GradientColor(Stop::From, color) => vars.from = Some(color.clone()),
-            Effect::GradientColor(Stop::Via, color) => vars.via = Some(color.clone()),
-            Effect::GradientColor(Stop::To, color) => vars.to = Some(color.clone()),
+            Effect::GradientDirection(direction) => {
+                vars.position = Some(GradientPosition::Linear(*direction));
+            }
+            Effect::RadialPrelude(prelude) => {
+                vars.position = Some(GradientPosition::Radial(*prelude));
+            }
+            Effect::GradientColor(stop, color, srgb) => {
+                let slot = match stop {
+                    Stop::From => &mut vars.from,
+                    Stop::Via => &mut vars.via,
+                    Stop::To => &mut vars.to,
+                };
+                *slot = Some((color.clone(), *srgb));
+            }
             Effect::GradientPosition(Stop::From, p) => vars.from_position = *p,
             Effect::GradientPosition(Stop::Via, p) => vars.via_position = *p,
             Effect::GradientPosition(Stop::To, p) => vars.to_position = *p,
@@ -549,7 +561,7 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
                     x: vars.scale_x,
                     y: vars.scale_y,
                 }),
-                Deferred::Gradient => Declaration::BackgroundImage(gradient(&vars)),
+                Deferred::Gradient(kind) => Declaration::BackgroundImage(gradient(&vars, *kind)),
             },
             _ => continue,
         };
@@ -562,35 +574,62 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
     out
 }
 
-/// `linear-gradient(var(--tw-gradient-stops))`: with no stop colour set, the
-/// variable is missing and the image is `none`, as in a browser.
-fn gradient(vars: &Vars) -> BackgroundImage {
-    let (Some(direction), true) = (
-        vars.direction,
-        vars.from.is_some() || vars.via.is_some() || vars.to.is_some(),
-    ) else {
+/// What `--tw-gradient-position` holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GradientPosition {
+    Linear(GradientDirection),
+    Radial(values::RadialPrelude),
+}
+
+/// `linear-gradient(var(--tw-gradient-stops))` or `radial-gradient(…)`:
+/// with no stop colour set, the variable is missing and the image is
+/// `none`, as in a browser; a position of the other kind makes the function
+/// invalid, so `none` too.
+fn gradient(vars: &Vars, kind: GradientKind) -> BackgroundImage {
+    if vars.from.is_none() && vars.via.is_none() && vars.to.is_none() {
         return BackgroundImage::None;
-    };
-    let unset = values::Color::transparent;
+    }
+    // An unset stop is Tailwind's `#0000`: sRGB-interpolating.
+    let unset = || (values::Color::transparent(), true);
+    let from = vars.from.clone().unwrap_or_else(unset);
+    let to = vars.to.clone().unwrap_or_else(unset);
+    let mut all_srgb = from.1 && to.1;
     let mut stops = vec![GradientStop {
-        color: vars.from.clone().unwrap_or_else(unset),
+        color: from.0,
         position: Some(vars.from_position),
     }];
-    if let Some(via) = &vars.via {
+    if let Some((via, srgb)) = &vars.via {
+        all_srgb &= *srgb;
         stops.push(GradientStop {
             color: via.clone(),
             position: Some(vars.via_position),
         });
     }
     stops.push(GradientStop {
-        color: vars.to.clone().unwrap_or_else(unset),
+        color: to.0,
         position: Some(vars.to_position),
     });
-    BackgroundImage::Linear(LinearGradient {
-        direction,
-        interpolation: Interpolation::Oklab,
-        stops,
-    })
+    match (kind, vars.position) {
+        (GradientKind::Linear, Some(GradientPosition::Linear(direction))) => {
+            BackgroundImage::Linear(LinearGradient {
+                direction,
+                interpolation: Interpolation::Oklab,
+                stops,
+            })
+        }
+        (GradientKind::Radial, Some(GradientPosition::Radial(p))) => {
+            BackgroundImage::Radial(values::RadialGradient {
+                shape: p.shape,
+                size: p.size,
+                center: p.center,
+                interpolation: p
+                    .interpolation
+                    .unwrap_or_else(|| values::default_interpolation(all_srgb)),
+                stops,
+            })
+        }
+        _ => BackgroundImage::None,
+    }
 }
 
 /// `inherit` as a colour value: the parent's value of the same property.
@@ -673,7 +712,33 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
     let display = |d| vec![D::Display(d)];
     let table_part = |d| vec![D::Display(d), D::VerticalAlign(VerticalAlign::Middle)];
     match element.tag {
-        Tag::Div | Tag::P | Tag::Ul | Tag::Ol | Tag::Li => display(Display::Block),
+        // The HTML spec's UA stylesheet (§15.3.3, §15.3.6) makes these
+        // blocks; preflight's `* { margin: 0; padding: 0 }` drops the
+        // margins it gives `blockquote` and `figure`.
+        Tag::Div
+        | Tag::P
+        | Tag::Ul
+        | Tag::Ol
+        | Tag::Li
+        | Tag::Section
+        | Tag::Article
+        | Tag::Header
+        | Tag::Footer
+        | Tag::Nav
+        | Tag::Main
+        | Tag::Aside
+        | Tag::Figure
+        | Tag::Figcaption
+        | Tag::Blockquote => display(Display::Block),
+        // §15.3.3: `address { font-style: italic }`.
+        Tag::Address => vec![D::Display(Display::Block), D::FontStyle(FontStyle::Italic)],
+        // §15.3.4: `mark { background: yellow; color: black }`.
+        Tag::Mark => vec![
+            D::BackgroundColor(values::Color::Ink(otf_2d_engine_draw::Ink::Rgb(
+                otf_2d_engine_draw::Color::from_rgba_f32(1.0, 1.0, 0.0, 1.0),
+            ))),
+            D::Color(values::Color::black()),
+        ],
         Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => {
             vec![
                 D::Display(Display::Block),
@@ -884,12 +949,27 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
     ] {
         paint(color);
     }
-    if let BackgroundImage::Linear(gradient) = &mut style.background_image {
-        for stop in &mut gradient.stops {
-            paint(&mut stop.color);
-            if let Some(position) = &mut stop.position {
-                *position = resolve(*position);
+    let stops = match &mut style.background_image {
+        BackgroundImage::Linear(g) => Some(&mut g.stops),
+        BackgroundImage::Radial(g) => {
+            match &mut g.size {
+                values::RadialSize::Radius(r) => *r = resolve(*r),
+                values::RadialSize::Radii(rx, ry) => {
+                    *rx = resolve(*rx);
+                    *ry = resolve(*ry);
+                }
+                values::RadialSize::Extent(_) => {}
             }
+            g.center.x.offset = resolve(g.center.x.offset);
+            g.center.y.offset = resolve(g.center.y.offset);
+            Some(&mut g.stops)
+        }
+        BackgroundImage::None => None,
+    };
+    for stop in stops.into_iter().flatten() {
+        paint(&mut stop.color);
+        if let Some(position) = &mut stop.position {
+            *position = resolve(*position);
         }
     }
 }
@@ -967,12 +1047,17 @@ mod tests {
     #[test]
     fn gradient_needs_a_stop() {
         let mut vars = Vars {
-            direction: Some(GradientDirection::To { x: 1, y: 0 }),
+            position: Some(GradientPosition::Linear(GradientDirection::To {
+                x: 1,
+                y: 0,
+            })),
             ..Vars::default()
         };
-        assert_eq!(gradient(&vars), BackgroundImage::None);
-        vars.to = Some(values::Color::black());
-        let BackgroundImage::Linear(g) = gradient(&vars) else {
+        assert_eq!(gradient(&vars, GradientKind::Linear), BackgroundImage::None);
+        vars.to = Some((values::Color::black(), true));
+        // A linear position under a radial function is invalid: none.
+        assert_eq!(gradient(&vars, GradientKind::Radial), BackgroundImage::None);
+        let BackgroundImage::Linear(g) = gradient(&vars, GradientKind::Linear) else {
             panic!()
         };
         assert_eq!(g.stops.len(), 2);

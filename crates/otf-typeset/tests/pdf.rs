@@ -272,6 +272,8 @@ fn statement_options() -> PdfOptions {
         .margins(Sides::new(80.0, 48.0, 64.0, 48.0))
         .title("Account statement")
         .author("Open Tech Bank")
+        .subject("Statement, January to June 2026")
+        .keywords(["statement", "Open Tech Bank", "2026"])
 }
 
 fn statement_pdf() -> &'static [u8] {
@@ -587,6 +589,14 @@ fn metadata_language_and_bookmarks() {
     let info = doc.info();
     assert_eq!(info.title.as_deref(), Some("Account statement"));
     assert_eq!(info.author.as_deref(), Some("Open Tech Bank"));
+    assert_eq!(
+        info.subject.as_deref(),
+        Some("Statement, January to June 2026")
+    );
+    assert_eq!(
+        info.keywords.as_deref(),
+        Some("statement, Open Tech Bank, 2026")
+    );
     assert!(info.producer.unwrap().starts_with("otf-typeset "));
     assert_eq!(doc.lang().as_deref(), Some("en-US"));
     let outline = doc.outlines().unwrap();
@@ -623,6 +633,28 @@ fn metadata_language_and_bookmarks() {
     };
     assert_eq!(target(&outline[0]), Some(0));
     assert_eq!(target(notes), Some(PAGES - 1));
+}
+
+#[test]
+fn unset_metadata_is_left_out_and_mail_and_phone_links_work() {
+    let json = r##"{"type": "p", "children": [
+        {"type": "a", "href": "mailto:billing@opentechf.org?subject=Invoice%2042",
+         "children": [{"type": "#text", "text": "Email us"}]},
+        {"type": "#text", "text": " or "},
+        {"type": "a", "href": "tel:+1-555-0100",
+         "children": [{"type": "#text", "text": "call"}]}]}"##;
+    let tree = Tree::from_json(json.as_bytes()).unwrap();
+    let doc = open(render_pdf(&tree, &resources(), &PdfOptions::new(300.0, 100.0)).unwrap());
+    let info = doc.info();
+    assert_eq!((info.title, info.author), (None, None));
+    assert_eq!((info.subject, info.keywords), (None, None));
+    assert_eq!(
+        links(&doc, 0),
+        [
+            Ok("mailto:billing@opentechf.org?subject=Invoice%2042".to_owned()),
+            Ok("tel:+1-555-0100".to_owned()),
+        ]
+    );
 }
 
 /// The links on page `page`: their URI or the page index they go to.

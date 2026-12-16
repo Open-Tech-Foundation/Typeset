@@ -23,7 +23,7 @@
 use otf_typeset::{ImageOptions, Resources, SvgOptions, Tree, render_image, render_svg};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Fonts come from you: there are no system fonts and none bundled.
+    // Your fonts set the text; the bundled Noto Sans only fills gaps.
     let mut resources = Resources::new();
     resources.add_font(std::fs::read("Inter.ttf")?)?;
 
@@ -83,8 +83,8 @@ it comes from; — means that documentation does not cover it.
 | 📐 **Layout** | Block flow with collapsing margins; inline text with real shaping, bidi and line breaking; flexbox; grid; tables (both border models, `colspan`); `relative`, `absolute` and `fixed` positioning and `z-index`; left to right and right to left (`dir`, `rtl:`) |
 | 📄 **Pages** | Breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
 | 🎨 **Style** | Tailwind 4.3.5 utilities with variants, breakpoints, arbitrary values and theme overrides (`@theme`); `style` objects for one-off values |
-| 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, gradients, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
-| 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; links to URLs and to `#id` positions; bookmarks from h1–h6; title, author and language |
+| 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, linear and radial gradients, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
+| 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; `https:`, `mailto:` and `tel:` links and `#id` jumps; bookmarks from h1–h6; title, author, subject, keywords and language |
 | 🖼️ **SVG and images** | SVG 1.1 with text as outlines, so it needs no font; PNG, JPEG, WebP or AVIF through [otf-pixels](https://crates.io/crates/otf-pixels) |
 
 ## Built for
@@ -108,10 +108,15 @@ Requires Rust 1.98.1+. Every output is on by default; for a smaller build, use
 | `pdf` | `render_pdf`, through [otf-pdf](https://crates.io/crates/otf-pdf) |
 | `svg` | `render_svg`, through [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg) |
 | `raster` | `render_image` and images in documents, through [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu) and [otf-pixels](https://crates.io/crates/otf-pixels) |
+| `bundled-fonts` | Noto Sans and 235 symbols compiled in (about 0.9 MB), through [otf-fonts-bundled](https://crates.io/crates/otf-fonts-bundled) |
 
 Without any feature, `render_scenes` still gives each page as a 2D-Engine
-scene for callers that draw it themselves. Fonts always come from the caller:
-there are no system fonts and none bundled.
+scene for callers that draw it themselves.
+
+Typeset never reads system fonts. The fonts you add always win: with
+`bundled-fonts`, Noto Sans sets text only when you add no font, and draws
+the characters your fonts lack, even where a `font-family` names "Noto
+Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 
 ## Crates
 
@@ -146,3 +151,10 @@ changed image before committing it.
 ## License
 
 Apache-2.0 — see [LICENSE](https://github.com/Open-Tech-Foundation/Typeset/blob/main/LICENSE) and [NOTICE](https://github.com/Open-Tech-Foundation/Typeset/blob/main/NOTICE).
+
+The `bundled-fonts` feature (on by default) compiles in Noto Sans and
+subsets of Noto Sans Symbols, Symbols 2 and Math, under the
+[SIL Open Font License 1.1](https://openfontlicense.org/). A binary built
+with it ships those fonts: include the licence text, which
+[otf-fonts-bundled](https://crates.io/crates/otf-fonts-bundled) carries in
+`fonts/OFL.txt`.

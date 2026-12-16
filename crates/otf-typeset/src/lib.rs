@@ -43,6 +43,10 @@
 #![cfg_attr(not(feature = "svg"), doc = "- `svg` (default): `render_svg`.")]
 #![cfg_attr(feature = "pdf", doc = "- `pdf` (default): [`render_pdf`].")]
 #![cfg_attr(not(feature = "pdf"), doc = "- `pdf` (default): `render_pdf`.")]
+//! - `bundled-fonts` (default): Noto Sans and 235 symbols compiled in
+//!   (about 0.9 MB, SIL Open Font License 1.1), after the fonts you add:
+//!   they set text when you add none and draw characters yours lack, and
+//!   never win over yours. [`Fonts::set_bundled`] turns them off.
 //!
 //! Without them, a tree lays out and paints into scenes through
 //! [`render_scenes`]; an `img` is an error without `raster`.

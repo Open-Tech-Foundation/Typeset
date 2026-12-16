@@ -45,7 +45,7 @@ impl fmt::Display for ErrorCode {
 /// the node at fault:
 ///
 /// ```text
-/// ERR_TYPESET_UNSUPPORTED: tag "section" at div > section[1]
+/// ERR_TYPESET_UNSUPPORTED: tag "form" at div > form[1]
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
@@ -138,14 +138,14 @@ mod tests {
     fn displays_code_message_and_path() {
         let mut path = NodePath::new();
         path.push(Segment::root("div"));
-        path.push(Segment::child("section", 1));
-        let error = Error::unsupported("tag \"section\"").at(&path);
+        path.push(Segment::child("form", 1));
+        let error = Error::unsupported("tag \"form\"").at(&path);
         assert_eq!(
             error.to_string(),
-            "ERR_TYPESET_UNSUPPORTED: tag \"section\" at div > section[1]"
+            "ERR_TYPESET_UNSUPPORTED: tag \"form\" at div > form[1]"
         );
         assert_eq!(error.code(), ErrorCode::Unsupported);
-        assert_eq!(error.message(), "tag \"section\"");
+        assert_eq!(error.message(), "tag \"form\"");
         assert_eq!(error.path(), Some(&path));
         assert_eq!(error.limit(), None);
     }

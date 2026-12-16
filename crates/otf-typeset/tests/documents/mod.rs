@@ -603,6 +603,73 @@ pub fn icon_sheet() -> String {
 }
 
 /// Every golden document: its name, JSON and page size.
+/// Radial gradients: Tailwind's `bg-radial` with each kind of shape, size,
+/// centre and blending space, and a `style` object with stops past the end.
+/// Every stop is opaque: translucent fills composite in linear light here
+/// and in sRGB in browsers (docs/PLAN.md §8), which `tsr svg:check` would
+/// measure instead of the gradients.
+pub const RADIAL_GRADIENTS: &str = r##"{"type": "div", "className": "grid h-full w-full grid-cols-3 gap-4 bg-slate-950 p-6",
+  "children": [
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial from-sky-400 to-indigo-900 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "bg-radial"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial/srgb from-sky-400 to-indigo-900 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "bg-radial/srgb"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial-[circle_at_top_left] from-amber-300 via-rose-500 to-violet-900 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "circle at top left"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial-[closest-side] from-emerald-200 from-20% to-emerald-800 to-90% p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "closest-side, 20% to 90%"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial-[ellipse_at_bottom] from-slate-300 to-slate-700 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "ellipse at bottom"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-slate-800 p-3",
+     "style": {"backgroundImage": "radial-gradient(circle 40px at right 25% top 30%, #fde047, #f97316 60%, #1e293b 200%)"},
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "40px circle, stop at 200%"}]}]}]}"##;
+
+/// An article in the semantic tags, with the HTML defaults they take after
+/// preflight: `mark`, `address`, `br`, and a check mark the test font lacks,
+/// which the bundled Noto symbols draw.
+pub const ARTICLE: &str = r##"{"type": "div", "className": "h-full w-full bg-white p-8 text-slate-800",
+  "children": [
+    {"type": "header", "className": "flex items-baseline justify-between border-b border-slate-200 pb-3", "children": [
+      {"type": "h1", "className": "text-2xl font-bold text-slate-900", "children": [{"type": "#text", "text": "Field notes"}]},
+      {"type": "nav", "className": "flex gap-4 text-sm text-sky-700", "children": [
+        {"type": "a", "href": "#notes", "children": [{"type": "#text", "text": "Notes"}]},
+        {"type": "a", "href": "mailto:editor@example.org?subject=Notes", "children": [{"type": "#text", "text": "Write to us"}]},
+        {"type": "a", "href": "tel:+1-555-0100", "children": [{"type": "#text", "text": "Call"}]}]}]},
+    {"type": "main", "className": "flex gap-6 pt-4", "children": [
+      {"type": "article", "id": "notes", "className": "flex-1 space-y-3", "children": [
+        {"type": "section", "className": "space-y-2", "children": [
+          {"type": "h2", "className": "text-lg font-semibold", "children": [{"type": "#text", "text": "What changed"}]},
+          {"type": "p", "className": "text-sm leading-6", "children": [
+            {"type": "#text", "text": "Typeset now knows "},
+            {"type": "strong", "children": [{"type": "#text", "text": "semantic tags"}]},
+            {"type": "#text", "text": ", sets "},
+            {"type": "em", "children": [{"type": "#text", "text": "emphasis"}]},
+            {"type": "#text", "text": " and "},
+            {"type": "mark", "children": [{"type": "#text", "text": "highlights"}]},
+            {"type": "#text", "text": ", and keeps "},
+            {"type": "u", "children": [{"type": "#text", "text": "underlines"}]},
+            {"type": "#text", "text": " apart from "},
+            {"type": "s", "children": [{"type": "#text", "text": "struck text"}]},
+            {"type": "#text", "text": ". "},
+            {"type": "small", "children": [{"type": "#text", "text": "Small print stays small."}]},
+            {"type": "br"},
+            {"type": "#text", "text": "Run "},
+            {"type": "code", "className": "rounded bg-slate-100 px-1", "children": [{"type": "#text", "text": "tsr ci"}]},
+            {"type": "#text", "text": " before a commit ✓"}]}]},
+        {"type": "blockquote", "className": "border-l-4 border-sky-300 pl-3 text-sm italic text-slate-600", "children": [
+          {"type": "p", "children": [{"type": "#text", "text": "Defaults come from the HTML spec, then Tailwind's preflight."}]}]},
+        {"type": "pre", "className": "rounded bg-slate-900 p-3 text-xs text-slate-100", "children": [
+          {"type": "#text", "text": "<mark>yellow</mark>\n  <address>italic</address>"}]},
+        {"type": "hr", "className": "border-slate-200"},
+        {"type": "address", "className": "text-sm text-slate-500", "children": [
+          {"type": "#text", "text": "Open Tech Foundation"}, {"type": "br"}, {"type": "#text", "text": "editor@example.org"}]}]},
+      {"type": "aside", "className": "w-40 space-y-2", "children": [
+        {"type": "figure", "className": "rounded-lg border border-slate-200 p-2", "children": [
+          {"type": "img", "src": "avatar.png", "className": "h-20 w-full rounded object-cover"},
+          {"type": "figcaption", "className": "pt-1 text-xs text-slate-500", "children": [{"type": "#text", "text": "Figure 1: the test picture"}]}]}]}]},
+    {"type": "footer", "className": "mt-4 border-t border-slate-200 pt-2 text-xs text-slate-400", "children": [
+      {"type": "#text", "text": "Set by Typeset"}]}]}"##;
+
 pub fn cases() -> Vec<(&'static str, String, f32, f32)> {
     vec![
         ("social-card", SOCIAL_CARD.to_owned(), 1200.0, 630.0),
@@ -611,5 +678,12 @@ pub fn cases() -> Vec<(&'static str, String, f32, f32)> {
         ("invoice", invoice(), 816.0, 1056.0),
         ("report", report(), 816.0, 1056.0),
         ("icons", icon_sheet(), 640.0, 476.0),
+        (
+            "radial-gradients",
+            RADIAL_GRADIENTS.to_owned(),
+            640.0,
+            360.0,
+        ),
+        ("article", ARTICLE.to_owned(), 640.0, 520.0),
     ]
 }

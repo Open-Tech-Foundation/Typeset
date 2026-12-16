@@ -29,8 +29,8 @@ fn goldens() {
         let (_, json, width, height) = cases().swap_remove(I);
         render(&json, width, height)
     }
-    let runs: [fn(bool) -> Result<Golden, String>; 6] = [
-        case::<0>, case::<1>, case::<2>, case::<3>, case::<4>, case::<5>,
+    let runs: [fn(bool) -> Result<Golden, String>; 8] = [
+        case::<0>, case::<1>, case::<2>, case::<3>, case::<4>, case::<5>, case::<6>, case::<7>,
     ];
     assert_eq!(runs.len(), cases().len(), "a case for every document");
     for ((name, ..), run) in cases().into_iter().zip(runs) {

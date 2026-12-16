@@ -582,6 +582,106 @@ pub struct LinearGradient {
     pub stops: Vec<GradientStop>,
 }
 
+/// A `radial-gradient()`'s ending shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RadialShape {
+    /// `circle`.
+    Circle,
+    /// `ellipse`.
+    Ellipse,
+}
+
+/// How far a radial gradient's ending shape reaches (CSS Images 3 §3.2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RadialExtent {
+    /// `closest-side`.
+    ClosestSide,
+    /// `closest-corner`.
+    ClosestCorner,
+    /// `farthest-side`.
+    FarthestSide,
+    /// `farthest-corner`, the default.
+    FarthestCorner,
+}
+
+/// A radial gradient's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RadialSize {
+    /// An extent keyword.
+    Extent(RadialExtent),
+    /// A circle's radius (a length, never a percentage).
+    Radius(Length),
+    /// An ellipse's horizontal and vertical radii; percentages are of the
+    /// gradient box's width and height.
+    Radii(Length, Length),
+}
+
+/// One axis of a `<position>`: an offset from the start (left or top) or
+/// from the end (right or bottom) of the box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PositionAxis {
+    /// The offset; a percentage is of the box's size on this axis.
+    pub offset: Length,
+    /// Whether it is measured from the end.
+    pub from_end: bool,
+}
+
+impl PositionAxis {
+    /// `offset` from the start.
+    pub const fn start(offset: Length) -> Self {
+        Self {
+            offset,
+            from_end: false,
+        }
+    }
+
+    /// The middle: 50% from the start.
+    pub const CENTER: Self = Self::start(Length::Percent(50.0));
+}
+
+/// A `<position>`, as `at` gives a radial gradient's centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientCenter {
+    /// Horizontal.
+    pub x: PositionAxis,
+    /// Vertical.
+    pub y: PositionAxis,
+}
+
+impl GradientCenter {
+    /// `center`.
+    pub const CENTER: Self = Self {
+        x: PositionAxis::CENTER,
+        y: PositionAxis::CENTER,
+    };
+}
+
+/// A `radial-gradient()`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RadialGradient {
+    /// Circle or ellipse.
+    pub shape: RadialShape,
+    /// How big.
+    pub size: RadialSize,
+    /// Its centre, in the gradient box.
+    pub center: GradientCenter,
+    /// The space it blends in.
+    pub interpolation: Interpolation,
+    /// Its stops, at least two.
+    pub stops: Vec<GradientStop>,
+}
+
+/// What comes before a `radial-gradient()`'s stops: what Tailwind keeps in
+/// `--tw-gradient-position` for `bg-radial`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RadialPrelude {
+    pub(crate) shape: RadialShape,
+    pub(crate) size: RadialSize,
+    pub(crate) center: GradientCenter,
+    /// `in <space>`, if written.
+    pub(crate) interpolation: Option<Interpolation>,
+}
+
 /// `background-image`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BackgroundImage {
@@ -589,6 +689,8 @@ pub enum BackgroundImage {
     None,
     /// A linear gradient.
     Linear(LinearGradient),
+    /// A radial gradient.
+    Radial(RadialGradient),
 }
 
 /// `scale`, as factors.
@@ -1174,6 +1276,221 @@ fn gradient_direction(text: &str) -> Result<GradientDirection, String> {
     angle(text).map(GradientDirection::Angle)
 }
 
+/// Whether a colour, as written, is one CSS Color 4 §13.3 calls
+/// sRGB-interpolating: one whose computed value is `rgb()` in the legacy
+/// syntax (hex, named, `rgb()`, `hsl()`, `hwb()`), `transparent` or
+/// `currentcolor`. A gradient of only these blends in sRGB by default.
+pub(crate) fn srgb_interpolating(text: &str) -> bool {
+    let t = text.trim().to_ascii_lowercase();
+    t.starts_with('#')
+        || ["rgb(", "rgba(", "hsl(", "hsla(", "hwb("]
+            .iter()
+            .any(|f| t.starts_with(f))
+        || (!t.is_empty() && t.bytes().all(|b| b.is_ascii_alphabetic()))
+}
+
+/// The space a gradient with no `in` blends in (CSS Images 4 §3.5.2, CSS
+/// Color 4 §13.3): Oklab, unless every colour is sRGB-interpolating.
+pub(crate) fn default_interpolation(all_srgb: bool) -> Interpolation {
+    if all_srgb {
+        Interpolation::Srgb
+    } else {
+        Interpolation::Oklab
+    }
+}
+
+fn interpolation_space(space: &str) -> Result<Interpolation, String> {
+    match space.trim() {
+        "oklab" => Ok(Interpolation::Oklab),
+        "srgb" => Ok(Interpolation::Srgb),
+        other => Err(format!("gradient colour space \"{other}\"")),
+    }
+}
+
+/// A gradient's colour stops, and whether every colour is
+/// sRGB-interpolating.
+fn gradient_stops<'a>(
+    parts: impl Iterator<Item = &'a str>,
+) -> Result<(Vec<GradientStop>, bool), String> {
+    let mut stops = Vec::new();
+    let mut all_srgb = true;
+    for part in parts {
+        let mut stop_words = words(part);
+        let position = match stop_words.last() {
+            Some(last) if stop_words.len() > 1 && length(last).is_ok() => {
+                let position = length(last)?;
+                stop_words.pop();
+                Some(position)
+            }
+            _ => None,
+        };
+        let text = stop_words.join(" ");
+        all_srgb &= srgb_interpolating(&text);
+        stops.push(GradientStop {
+            color: color(&text)?,
+            position,
+        });
+    }
+    if stops.len() < 2 {
+        return Err("a gradient needs two colours or more".into());
+    }
+    Ok((stops, all_srgb))
+}
+
+/// One axis of a position, written as a keyword or a length.
+fn axis_value(word: &str, horizontal: bool) -> Option<PositionAxis> {
+    let (start, end) = if horizontal {
+        ("left", "right")
+    } else {
+        ("top", "bottom")
+    };
+    match word {
+        w if w == start => Some(PositionAxis::start(Length::Percent(0.0))),
+        w if w == end => Some(PositionAxis {
+            offset: Length::Percent(0.0),
+            from_end: true,
+        }),
+        "center" => Some(PositionAxis::CENTER),
+        w => length(w).ok().map(PositionAxis::start),
+    }
+}
+
+/// A `<position>` (CSS Values 4 §9.1): one, two or four values.
+pub(crate) fn position(text: &str) -> Result<GradientCenter, String> {
+    let bad = || format!("\"{}\" is not a position", text.trim());
+    let is_y = |w: &str| matches!(w, "top" | "bottom");
+    let is_x = |w: &str| matches!(w, "left" | "right");
+    match words(text).as_slice() {
+        [one] => {
+            if is_y(one) {
+                Ok(GradientCenter {
+                    x: PositionAxis::CENTER,
+                    y: axis_value(one, false).ok_or_else(bad)?,
+                })
+            } else {
+                Ok(GradientCenter {
+                    x: axis_value(one, true).ok_or_else(bad)?,
+                    y: PositionAxis::CENTER,
+                })
+            }
+        }
+        [a, b] => {
+            // `top left` is `left top`; a length never comes first then.
+            let (x, y) = if is_y(a) || is_x(b) { (b, a) } else { (a, b) };
+            if is_y(x) || is_x(y) {
+                return Err(bad());
+            }
+            Ok(GradientCenter {
+                x: axis_value(x, true).ok_or_else(bad)?,
+                y: axis_value(y, false).ok_or_else(bad)?,
+            })
+        }
+        [k1, o1, k2, o2] => {
+            let edge = |k: &str, o: &str, horizontal: bool| -> Option<PositionAxis> {
+                let base = axis_value(k, horizontal)?;
+                if k == "center" {
+                    return None;
+                }
+                let offset = length(o).ok()?;
+                Some(PositionAxis {
+                    offset,
+                    from_end: base.from_end,
+                })
+            };
+            let (x, y) = if is_y(k1) {
+                (edge(k2, o2, true), edge(k1, o1, false))
+            } else {
+                (edge(k1, o1, true), edge(k2, o2, false))
+            };
+            Ok(GradientCenter {
+                x: x.ok_or_else(bad)?,
+                y: y.ok_or_else(bad)?,
+            })
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// What precedes a `radial-gradient()`'s stops (CSS Images 3 §3.2.1, with
+/// CSS Images 4's `in <space>`): `[ <shape> || <size> ]? [ at <position> ]?`.
+pub(crate) fn radial_prelude(text: &str) -> Result<RadialPrelude, String> {
+    let bad = |why: &str| format!("radial gradient \"{}\": {why}", text.trim());
+    let mut all = words(text);
+    let mut interpolation = None;
+    if let Some(i) = all.iter().position(|w| *w == "in") {
+        let space = all
+            .get(i + 1)
+            .ok_or_else(|| bad("no colour space after in"))?;
+        interpolation = Some(interpolation_space(space)?);
+        all.drain(i..i + 2);
+    }
+    let (head, center) = match all.iter().position(|w| *w == "at") {
+        Some(i) => {
+            let rest = all.get(i + 1..).unwrap_or_default().join(" ");
+            (all.get(..i).unwrap_or_default().to_vec(), position(&rest)?)
+        }
+        None => (all.clone(), GradientCenter::CENTER),
+    };
+    let mut shape = None;
+    let mut extent = None;
+    let mut lengths = Vec::new();
+    for w in head {
+        match w {
+            "circle" | "ellipse" if shape.is_none() => {
+                shape = Some(if w == "circle" {
+                    RadialShape::Circle
+                } else {
+                    RadialShape::Ellipse
+                });
+            }
+            "closest-side" | "closest-corner" | "farthest-side" | "farthest-corner"
+                if extent.is_none() && lengths.is_empty() =>
+            {
+                extent = Some(match w {
+                    "closest-side" => RadialExtent::ClosestSide,
+                    "closest-corner" => RadialExtent::ClosestCorner,
+                    "farthest-side" => RadialExtent::FarthestSide,
+                    _ => RadialExtent::FarthestCorner,
+                });
+            }
+            w if extent.is_none() => match non_negative(w) {
+                Ok(l) => lengths.push(l),
+                Err(_) => return Err(bad(&format!("\"{w}\" is not a shape or size"))),
+            },
+            w => return Err(bad(&format!("\"{w}\" is not a shape or size"))),
+        }
+    }
+    let size = match (lengths.as_slice(), extent) {
+        ([], Some(e)) => RadialSize::Extent(e),
+        ([], None) => RadialSize::Extent(RadialExtent::FarthestCorner),
+        ([r], None) => {
+            if matches!(r, Length::Percent(_)) {
+                return Err(bad("a circle's radius cannot be a percentage"));
+            }
+            RadialSize::Radius(*r)
+        }
+        ([rx, ry], None) => RadialSize::Radii(*rx, *ry),
+        _ => return Err(bad("too many sizes")),
+    };
+    let shape = match (shape, size) {
+        (None, RadialSize::Radius(_)) => RadialShape::Circle,
+        (None, _) => RadialShape::Ellipse,
+        (Some(RadialShape::Circle), RadialSize::Radii(..)) => {
+            return Err(bad("a circle takes one radius"));
+        }
+        (Some(RadialShape::Ellipse), RadialSize::Radius(_)) => {
+            return Err(bad("an ellipse takes two radii"));
+        }
+        (Some(s), _) => s,
+    };
+    Ok(RadialPrelude {
+        shape,
+        size,
+        center,
+        interpolation,
+    })
+}
+
 pub(crate) fn background_image(text: &str) -> Result<BackgroundImage, String> {
     let text = text.trim();
     if text == "none" {
@@ -1182,14 +1499,38 @@ pub(crate) fn background_image(text: &str) -> Result<BackgroundImage, String> {
     let Some((name, args)) = function(text) else {
         return Err(format!("background-image \"{text}\""));
     };
+    if name == "radial-gradient" {
+        let parts = commas(args);
+        // The first part is the prelude unless it is a colour stop.
+        let first = parts.first().copied().unwrap_or_default();
+        let is_stop = words(first)
+            .first()
+            .is_some_and(|w| color(w).is_ok() || w.contains('('))
+            && !first.trim_start().starts_with("in ");
+        let (prelude, rest) = if is_stop {
+            (radial_prelude("")?, parts.as_slice())
+        } else {
+            (radial_prelude(first)?, parts.get(1..).unwrap_or_default())
+        };
+        let (stops, all_srgb) = gradient_stops(rest.iter().copied())?;
+        return Ok(BackgroundImage::Radial(RadialGradient {
+            shape: prelude.shape,
+            size: prelude.size,
+            center: prelude.center,
+            interpolation: prelude
+                .interpolation
+                .unwrap_or_else(|| default_interpolation(all_srgb)),
+            stops,
+        }));
+    }
     if name != "linear-gradient" {
         return Err(format!(
-            "background-image \"{name}()\" (Typeset draws linear gradients)"
+            "background-image \"{name}()\" (Typeset draws linear and radial gradients)"
         ));
     }
     let mut parts = commas(args).into_iter().peekable();
     let mut direction = GradientDirection::To { x: 0, y: 1 };
-    let mut interpolation = Interpolation::Srgb;
+    let mut interpolation = None;
     if let Some(first) = parts.peek().copied() {
         let (head, space) = match first
             .find(" in ")
@@ -1207,37 +1548,15 @@ pub(crate) fn background_image(text: &str) -> Result<BackgroundImage, String> {
                 direction = gradient_direction(head)?;
             }
             if let Some(space) = space {
-                interpolation = match space.trim() {
-                    "oklab" => Interpolation::Oklab,
-                    "srgb" => Interpolation::Srgb,
-                    other => return Err(format!("gradient colour space \"{other}\"")),
-                };
+                interpolation = Some(interpolation_space(space)?);
             }
             parts.next();
         }
     }
-    let mut stops = Vec::new();
-    for part in parts {
-        let mut stop_words = words(part);
-        let position = match stop_words.last() {
-            Some(last) if stop_words.len() > 1 && length(last).is_ok() => {
-                let position = length(last)?;
-                stop_words.pop();
-                Some(position)
-            }
-            _ => None,
-        };
-        stops.push(GradientStop {
-            color: color(&stop_words.join(" "))?,
-            position,
-        });
-    }
-    if stops.len() < 2 {
-        return Err("a gradient needs two colours or more".into());
-    }
+    let (stops, all_srgb) = gradient_stops(parts)?;
     Ok(BackgroundImage::Linear(LinearGradient {
         direction,
-        interpolation,
+        interpolation: interpolation.unwrap_or_else(|| default_interpolation(all_srgb)),
         stops,
     }))
 }
@@ -1287,6 +1606,15 @@ pub(crate) const DISPLAY: &[(&str, Display)] = &[
     ("flex", Display::Flex),
     ("grid", Display::Grid),
     ("none", Display::None),
+    // What the table tags use, so a `style` object or a class can make the
+    // same boxes. `table-caption`, `table-column(-group)` and
+    // `inline-table` stay unsupported, as their tags are.
+    ("table", Display::Table),
+    ("table-header-group", Display::TableHeaderGroup),
+    ("table-row-group", Display::TableRowGroup),
+    ("table-footer-group", Display::TableFooterGroup),
+    ("table-row", Display::TableRow),
+    ("table-cell", Display::TableCell),
 ];
 pub(crate) const POSITION: &[(&str, Position)] = &[
     ("static", Position::Static),
@@ -1537,8 +1865,100 @@ mod tests {
         };
         assert_eq!(g.direction, GradientDirection::Angle(45.0));
         assert!(background_image("linear-gradient(red)").is_err());
-        assert!(background_image("radial-gradient(red, blue)").is_err());
+        assert!(background_image("conic-gradient(red, blue)").is_err());
         assert!(background_image("url(x.png)").is_err());
+    }
+
+    #[test]
+    fn radial_gradients() {
+        let radial = |text: &str| match background_image(text) {
+            Ok(BackgroundImage::Radial(g)) => g,
+            other => panic!("{text}: {other:?}"),
+        };
+        // Defaults: an ellipse to the farthest corner, centred.
+        let g = radial("radial-gradient(red, blue)");
+        assert_eq!(g.shape, RadialShape::Ellipse);
+        assert_eq!(g.size, RadialSize::Extent(RadialExtent::FarthestCorner));
+        assert_eq!(g.center, GradientCenter::CENTER);
+        assert_eq!(g.stops.len(), 2);
+        // One length is a circle; two are an ellipse.
+        let g = radial("radial-gradient(40px, red, blue)");
+        assert_eq!(
+            (g.shape, g.size),
+            (RadialShape::Circle, RadialSize::Radius(Length::Px(40.0)))
+        );
+        let g = radial("radial-gradient(60% 20px at left, red, blue)");
+        assert_eq!(
+            g.size,
+            RadialSize::Radii(Length::Percent(60.0), Length::Px(20.0))
+        );
+        assert_eq!(g.center.x, PositionAxis::start(Length::Percent(0.0)));
+        assert_eq!(g.center.y, PositionAxis::CENTER);
+        let g = radial("radial-gradient(closest-corner circle at top left, red, blue)");
+        assert_eq!(g.shape, RadialShape::Circle);
+        assert_eq!(g.size, RadialSize::Extent(RadialExtent::ClosestCorner));
+        assert_eq!(g.center.y, PositionAxis::start(Length::Percent(0.0)));
+        // Edge offsets: `right 10px bottom 20%`.
+        let g = radial("radial-gradient(circle at right 10px bottom 20%, red, blue)");
+        assert_eq!(
+            g.center,
+            GradientCenter {
+                x: PositionAxis {
+                    offset: Length::Px(10.0),
+                    from_end: true
+                },
+                y: PositionAxis {
+                    offset: Length::Percent(20.0),
+                    from_end: true
+                },
+            }
+        );
+        // `top right` is `right top`.
+        let g = radial("radial-gradient(at top right, red, blue)");
+        assert!(g.center.x.from_end && !g.center.y.from_end);
+        // Blending: `in` wins; else sRGB only when every colour is sRGB-
+        // interpolating (CSS Color 4 §13.3), else Oklab.
+        assert_eq!(
+            radial("radial-gradient(red, #00f)").interpolation,
+            Interpolation::Srgb
+        );
+        assert_eq!(
+            radial("radial-gradient(hsl(120 100% 25%), transparent)").interpolation,
+            Interpolation::Srgb
+        );
+        assert_eq!(
+            radial("radial-gradient(red, oklch(60% 0.2 250))").interpolation,
+            Interpolation::Oklab
+        );
+        assert_eq!(
+            radial("radial-gradient(in oklab, red, blue)").interpolation,
+            Interpolation::Oklab
+        );
+        assert_eq!(
+            radial("radial-gradient(circle in srgb at top, oklch(60% 0.2 250), red)").interpolation,
+            Interpolation::Srgb
+        );
+        // The same rule for linear gradients with no `in`.
+        let BackgroundImage::Linear(l) =
+            background_image("linear-gradient(oklch(60% 0.2 250), red)").unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(l.interpolation, Interpolation::Oklab);
+        for bad in [
+            "radial-gradient(red)",
+            "radial-gradient(circle 10% , red, blue)",
+            "radial-gradient(circle 10px 20px, red, blue)",
+            "radial-gradient(ellipse 10px, red, blue)",
+            "radial-gradient(-5px, red, blue)",
+            "radial-gradient(square, red, blue)",
+            "radial-gradient(closest-side farthest-side, red, blue)",
+            "radial-gradient(at left 10px top, red, blue)",
+            "radial-gradient(at top top, red, blue)",
+            "radial-gradient(in hsl, red, blue)",
+        ] {
+            assert!(background_image(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1554,6 +1974,11 @@ mod tests {
         assert_eq!(scale("150% 1"), Ok(Scale { x: 1.5, y: 1.0 }));
         assert_eq!(angle("0.5turn"), Ok(180.0));
         assert_eq!(keyword("flex", DISPLAY, "display"), Ok(Display::Flex));
-        assert!(keyword("table", DISPLAY, "display").is_err());
+        assert_eq!(
+            keyword("table-cell", DISPLAY, "display"),
+            Ok(Display::TableCell)
+        );
+        assert!(keyword("table-caption", DISPLAY, "display").is_err());
+        assert!(keyword("inline-table", DISPLAY, "display").is_err());
     }
 }

@@ -67,8 +67,9 @@ pub(crate) enum Deferred {
     BorderStyle(Side),
     /// `line-height: var(--tw-leading, <fallback>)`.
     LineHeight(LineHeight),
-    /// `background-image: linear-gradient(var(--tw-gradient-stops))`.
-    Gradient,
+    /// `background-image: linear-gradient(var(--tw-gradient-stops))`, or
+    /// `radial-gradient(…)`.
+    Gradient(GradientKind),
     /// `translate: var(--tw-translate-x) var(--tw-translate-y)`.
     Translate,
     /// `border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y)`.
@@ -92,10 +93,13 @@ pub(crate) enum Effect {
     BorderStyle(BorderStyle),
     /// `--tw-leading`.
     Leading(LineHeight),
-    /// `--tw-gradient-position`.
+    /// `--tw-gradient-position`, for a linear gradient.
     GradientDirection(GradientDirection),
-    /// `--tw-gradient-from`, `-via`, `-to`.
-    GradientColor(Stop, Color),
+    /// `--tw-gradient-position`, for a radial gradient.
+    RadialPrelude(values::RadialPrelude),
+    /// `--tw-gradient-from`, `-via`, `-to`, and whether the colour is
+    /// sRGB-interpolating (it decides the default blending space).
+    GradientColor(Stop, Color, bool),
     /// `--tw-gradient-from-position` and the like.
     GradientPosition(Stop, Length),
     /// `--tw-border-spacing-x`.
@@ -110,6 +114,13 @@ pub(crate) enum Effect {
     ScaleX(f32),
     /// `--tw-scale-y`.
     ScaleY(f32),
+}
+
+/// Which gradient function `background-image` calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GradientKind {
+    Linear,
+    Radial,
 }
 
 /// A gradient stop Tailwind names.
@@ -387,6 +398,7 @@ const ROOTS: &[&str] = &[
     "line-clamp",
     "align",
     "bg-linear-to",
+    "bg-radial",
     "bg",
     "from",
     "via",
@@ -615,7 +627,7 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
     if is_logical(utility) {
         for (_, effect) in &mut effects {
             if matches!(effect, Effect::Set(_) | Effect::Deferred(_)) {
-                let inner = std::mem::replace(effect, Effect::Deferred(Deferred::Gradient));
+                let inner = std::mem::replace(effect, Effect::Deferred(Deferred::Scale));
                 *effect = Effect::Logical(Box::new(inner));
             }
         }
@@ -692,6 +704,12 @@ fn statics(utility: &str) -> Option<Effects> {
         "inline" => s(Display(values::Display::Inline), "display"),
         "inline-block" => s(Display(values::Display::InlineBlock), "display"),
         "hidden" => s(Display(values::Display::None), "display"),
+        "table" => s(Display(values::Display::Table), "display"),
+        "table-header-group" => s(Display(values::Display::TableHeaderGroup), "display"),
+        "table-row-group" => s(Display(values::Display::TableRowGroup), "display"),
+        "table-footer-group" => s(Display(values::Display::TableFooterGroup), "display"),
+        "table-row" => s(Display(values::Display::TableRow), "display"),
+        "table-cell" => s(Display(values::Display::TableCell), "display"),
         "static" => s(Position(values::Position::Static), "position"),
         "relative" => s(Position(values::Position::Relative), "position"),
         "absolute" => s(Position(values::Position::Absolute), "position"),
@@ -1672,9 +1690,50 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                         Target::Element,
                         Effect::GradientDirection(GradientDirection::To { x, y }),
                     ),
-                    (Target::Element, Effect::Deferred(Deferred::Gradient)),
+                    (
+                        Target::Element,
+                        Effect::Deferred(Deferred::Gradient(GradientKind::Linear)),
+                    ),
                 ],
                 sort(&["background-image", "--tw-gradient-position"], 3),
+            )
+        }
+        // `bg-radial` is `radial-gradient(in oklab, …)`; `/srgb` or `/oklab`
+        // picks the space; `bg-radial-[…]` holds the shape, size and centre.
+        "bg-radial" => {
+            if neg {
+                return Ok(None);
+            }
+            let mut prelude = match value {
+                Value::None => values::RadialPrelude {
+                    shape: values::RadialShape::Ellipse,
+                    size: values::RadialSize::Extent(values::RadialExtent::FarthestCorner),
+                    center: values::GradientCenter::CENTER,
+                    interpolation: Some(values::Interpolation::Oklab),
+                },
+                Value::Arbitrary(text) => class.parse(values::radial_prelude(text))?,
+                Value::Named(_) => return Ok(None),
+            };
+            match (modifier, value) {
+                (None, _) => {}
+                (Some(Value::Named(m)), Value::None) if m == "srgb" || m == "oklab" => {
+                    prelude.interpolation = Some(if m == "srgb" {
+                        values::Interpolation::Srgb
+                    } else {
+                        values::Interpolation::Oklab
+                    });
+                }
+                _ => return Ok(None),
+            }
+            (
+                vec![
+                    (Target::Element, Effect::RadialPrelude(prelude)),
+                    (
+                        Target::Element,
+                        Effect::Deferred(Deferred::Gradient(GradientKind::Radial)),
+                    ),
+                ],
+                sort(&["background-image", "--tw-gradient-position"], 2),
             )
         }
         "from" | "via" | "to" => {
@@ -1706,9 +1765,23 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
             let Some(color) = class.color(value, modifier)? else {
                 return Ok(None);
             };
+            // An opacity modifier makes a `color-mix()`, never sRGB-
+            // interpolating.
+            let srgb = modifier.is_none()
+                && match value {
+                    Value::Named(n) => match n.as_str() {
+                        "current" | "inherit" | "transparent" => true,
+                        n => class
+                            .theme
+                            .lookup("color", n)
+                            .is_some_and(values::srgb_interpolating),
+                    },
+                    Value::Arbitrary(text) => values::srgb_interpolating(text),
+                    Value::None => false,
+                };
             let count = if stop == Stop::Via { 4 } else { 3 };
             (
-                vec![(Target::Element, Effect::GradientColor(stop, color))],
+                vec![(Target::Element, Effect::GradientColor(stop, color, srgb))],
                 sort(&[&name], count),
             )
         }

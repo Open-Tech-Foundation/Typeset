@@ -14,7 +14,11 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
-default = ["raster", "svg", "pdf"]
+default = ["raster", "svg", "pdf", "bundled-fonts"]
+## Noto Sans and 235 symbols compiled in (about 0.9 MB, SIL Open Font
+## License 1.1): text set where no font was added, and characters no added
+## font covers. Added fonts always win.
+bundled-fonts = ["otf-typeset-layout/bundled-fonts"]
 ## Images: decoding `img` sources and `render_image`.
 raster = ["dep:otf-2d-engine-cpu", "dep:otf-pixels"]
 ## `render_svg`.

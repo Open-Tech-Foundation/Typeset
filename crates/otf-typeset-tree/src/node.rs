@@ -68,6 +68,18 @@ tags! {
     Hr => "hr", "`<hr>`; has no children.";
     Code => "code", "`<code>`";
     Pre => "pre", "`<pre>`";
+    Section => "section", "`<section>`";
+    Article => "article", "`<article>`";
+    Header => "header", "`<header>`";
+    Footer => "footer", "`<footer>`";
+    Nav => "nav", "`<nav>`";
+    Main => "main", "`<main>`";
+    Aside => "aside", "`<aside>`";
+    Figure => "figure", "`<figure>`";
+    Figcaption => "figcaption", "`<figcaption>`";
+    Blockquote => "blockquote", "`<blockquote>`";
+    Address => "address", "`<address>`";
+    Mark => "mark", "`<mark>`";
 }
 
 impl Tag {
@@ -384,15 +396,17 @@ props_builders!(Element);
 /// Where a link goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Href {
-    /// An `https://` URL, kept whole.
+    /// An `https://`, `mailto:` or `tel:` URL, kept whole.
     Url(String),
     /// A jump to the node with this `id` (written `#id`).
     Anchor(String),
 }
 
 impl Href {
-    /// Reads an `href` as written: `https://…` or `#id`. Any other form,
-    /// including other schemes, is unsupported.
+    /// Reads an `href` as written: `https://…`, `mailto:…`, `tel:…` or
+    /// `#id`. A `mailto:` must hold one or more addresses (RFC 6068) and a
+    /// `tel:` a phone number (RFC 3966); a malformed one is invalid. Any
+    /// other scheme is unsupported.
     pub fn parse(href: &str) -> Result<Self, crate::Error> {
         if let Some(id) = href.strip_prefix('#') {
             if id.is_empty() {
@@ -400,13 +414,139 @@ impl Href {
             }
             return Ok(Self::Anchor(id.to_owned()));
         }
+        let invalid = |why: &str| crate::Error::invalid(format!("href \"{href}\": {why}"));
         if href.len() > "https://".len() && href.starts_with("https://") {
             return Ok(Self::Url(href.to_owned()));
         }
+        // Schemes are case-insensitive (RFC 3986 §3.1).
+        let scheme = |name: &str| {
+            href.get(..name.len())
+                .filter(|s| s.eq_ignore_ascii_case(name))
+                .and_then(|_| href.get(name.len()..))
+        };
+        if let Some(rest) = scheme("mailto:") {
+            mailto(rest).map_err(|why| invalid(&why))?;
+            return Ok(Self::Url(href.to_owned()));
+        }
+        if let Some(rest) = scheme("tel:") {
+            tel(rest).map_err(|why| invalid(&why))?;
+            return Ok(Self::Url(href.to_owned()));
+        }
         Err(crate::Error::unsupported(format!(
-            "href \"{href}\" (links are https:// URLs or #id)"
+            "href \"{href}\" (links are https://, mailto: or tel: URLs, or #id)"
         )))
     }
+}
+
+/// Checks that `text` has only URL characters (no spaces, controls, quotes
+/// or angle brackets; RFC 3986 §2) and well-formed `%XX` escapes.
+fn url_chars(text: &str) -> Result<(), String> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%' {
+            let hex = |j: usize| bytes.get(j).is_some_and(u8::is_ascii_hexdigit);
+            if !(hex(i + 1) && hex(i + 2)) {
+                return Err("a % that is not followed by two hex digits".into());
+            }
+            i += 3;
+            continue;
+        }
+        if !b.is_ascii() || b.is_ascii_control() || b" \"<>\\^`{|}".contains(&b) {
+            return Err(format!(
+                "\"{}\" must be percent-encoded",
+                char::from(b).escape_default()
+            ));
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+/// A `mailto:` URL after the scheme (RFC 6068 §2): addresses separated by
+/// commas, then optional `?name=value&…` headers.
+fn mailto(rest: &str) -> Result<(), String> {
+    url_chars(rest)?;
+    let (to, headers) = rest.split_once('?').unwrap_or((rest, ""));
+    if to.is_empty() {
+        return Err("no address".into());
+    }
+    for address in to.split(',') {
+        // `@` may be written `%40`.
+        let address = address.replace("%40", "@");
+        let (local, domain) = address
+            .rsplit_once('@')
+            .ok_or_else(|| format!("\"{address}\" is not an address (no @)"))?;
+        if local.is_empty() || domain.is_empty() {
+            return Err(format!("\"{address}\" is not an address"));
+        }
+        let label_ok = |l: &str| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '%')
+        };
+        let literal = domain.starts_with('[') && domain.ends_with(']');
+        if !literal && !domain.split('.').all(label_ok) {
+            return Err(format!("\"{domain}\" is not a domain"));
+        }
+    }
+    if !headers.is_empty() {
+        for header in headers.split('&') {
+            let (name, _) = header
+                .split_once('=')
+                .ok_or_else(|| format!("header \"{header}\" has no ="))?;
+            if name.is_empty() {
+                return Err(format!("header \"{header}\" has no name"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A `tel:` URL after the scheme (RFC 3966 §3): a global number (`+` and
+/// digits) or a local one with a `;phone-context=`, with visual separators
+/// (`-`, `.`, `(`, `)`) and `;name=value` parameters.
+fn tel(rest: &str) -> Result<(), String> {
+    url_chars(rest)?;
+    let mut parts = rest.split(';');
+    let number = parts.next().unwrap_or_default();
+    let (global, digits) = match number.strip_prefix('+') {
+        Some(digits) => (true, digits),
+        None => (false, number),
+    };
+    let local_ok = |c: char| c.is_ascii_hexdigit() || "*#-.()".contains(c);
+    let ok = if global {
+        digits
+            .chars()
+            .all(|c| c.is_ascii_digit() || "-.()".contains(c))
+    } else {
+        digits.chars().all(local_ok)
+    };
+    if !ok || !digits.chars().any(|c| c.is_ascii_digit()) {
+        return Err(format!("\"{number}\" is not a phone number"));
+    }
+    let mut context = false;
+    for param in parts {
+        let (name, value) = param.split_once('=').unwrap_or((param, ""));
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(format!("parameter \"{param}\" has no name"));
+        }
+        if name.eq_ignore_ascii_case("phone-context") {
+            if value.is_empty() {
+                return Err("an empty phone-context".into());
+            }
+            context = true;
+        }
+    }
+    if !global && !context {
+        return Err(format!(
+            "\"{number}\" is a local number without a phone-context; write it with + and the \
+             country code"
+        ));
+    }
+    Ok(())
 }
 
 /// Text content.
@@ -859,11 +999,12 @@ mod tests {
 
     #[test]
     fn tag_names_round_trip() {
-        assert_eq!(Tag::ALL.len(), 33);
+        assert_eq!(Tag::ALL.len(), 45);
         for &tag in Tag::ALL {
             assert_eq!(Tag::from_name(tag.name()), Some(tag));
         }
-        assert_eq!(Tag::from_name("section"), None);
+        assert_eq!(Tag::from_name("section"), Some(Tag::Section));
+        assert_eq!(Tag::from_name("form"), None);
         assert_eq!(Tag::from_name("DIV"), None);
         assert_eq!(Tag::from_name("img"), None);
         assert!(Tag::Br.is_void() && Tag::Hr.is_void() && !Tag::Div.is_void());
@@ -912,7 +1053,11 @@ mod tests {
             Ok(Href::Url("https://opentechf.org".into()))
         );
         assert_eq!(Href::parse("#totals"), Ok(Href::Anchor("totals".into())));
-        for bad in ["http://x.org", "javascript:alert(1)", "mailto:a@b", "x", ""] {
+        assert_eq!(
+            Href::parse("mailto:a@b"),
+            Ok(Href::Url("mailto:a@b".into()))
+        );
+        for bad in ["http://x.org", "javascript:alert(1)", "sms:1", "x", ""] {
             let error = Href::parse(bad).unwrap_err();
             assert_eq!(error.code(), crate::ErrorCode::Unsupported, "{bad}");
         }

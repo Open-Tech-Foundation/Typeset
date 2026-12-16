@@ -628,3 +628,187 @@ fn box_decoration_slices_and_refuses_to_clone() {
         assert_eq!(e.code(), ErrorCode::Unsupported, "{class}: {e}");
     }
 }
+
+#[test]
+fn semantic_tags_take_the_html_defaults_after_preflight() {
+    let blocks = [
+        "section",
+        "article",
+        "header",
+        "footer",
+        "nav",
+        "main",
+        "aside",
+        "figure",
+        "figcaption",
+        "blockquote",
+        "address",
+    ];
+    let children: Vec<String> = blocks
+        .iter()
+        .chain(&[
+            "mark", "pre", "code", "small", "strong", "b", "em", "i", "u", "s", "hr", "br",
+        ])
+        .map(|t| format!(r#"{{"type":"{t}"}}"#))
+        .collect();
+    let s = styles(&format!(
+        r#"{{"type":"div","className":"text-gray-700","children":[{}]}}"#,
+        children.join(",")
+    ));
+    let at = |tag: &str| -> ComputedStyle {
+        let all: Vec<&str> = blocks
+            .iter()
+            .copied()
+            .chain([
+                "mark", "pre", "code", "small", "strong", "b", "em", "i", "u", "s", "hr", "br",
+            ])
+            .collect();
+        let i = all.iter().position(|t| *t == tag).unwrap();
+        s.get(i + 1).unwrap().clone()
+    };
+    for tag in blocks {
+        let style = at(tag);
+        assert_eq!(style.display, Display::Block, "{tag}");
+        // Preflight drops the browser's blockquote and figure margins.
+        assert_eq!(
+            (style.margin_top, style.margin_left),
+            (
+                LengthAuto::Length(Length::ZERO),
+                LengthAuto::Length(Length::ZERO)
+            ),
+            "{tag}"
+        );
+    }
+    use otf_typeset_style::FontStyle;
+    assert_eq!(at("address").font_style, FontStyle::Italic);
+    assert_eq!(at("section").font_style, FontStyle::Normal);
+    // `mark`: yellow behind black, whatever the parent's colour.
+    let mark = at("mark");
+    assert_eq!(mark.display, Display::Inline);
+    assert_eq!(mark.color, Color::black());
+    assert_eq!(mark.background_color, ink("yellow"));
+    assert_eq!(at("pre").display, Display::Block);
+    assert_eq!(at("strong").font_weight, FontWeight::Weight(700));
+    assert_eq!(at("b").font_weight, FontWeight::Weight(700));
+    assert_eq!(
+        (at("em").font_style, at("i").font_style),
+        (FontStyle::Italic, FontStyle::Italic)
+    );
+    assert!(at("u").text_decoration_line.underline);
+    assert!(at("s").text_decoration_line.line_through);
+    assert_eq!(at("hr").display, Display::Block);
+    assert_eq!(at("br").display, Display::Inline);
+    // Classes still win over tag defaults.
+    let s = styles(r#"{"type":"mark","className":"bg-transparent not-italic block"}"#);
+    assert_eq!(s.get(0).unwrap().background_color, Color::transparent());
+    assert_eq!(s.get(0).unwrap().display, Display::Block);
+}
+
+#[test]
+fn table_displays_in_style_objects_and_classes() {
+    for (value, want) in [
+        ("table", Display::Table),
+        ("table-header-group", Display::TableHeaderGroup),
+        ("table-row-group", Display::TableRowGroup),
+        ("table-footer-group", Display::TableFooterGroup),
+        ("table-row", Display::TableRow),
+        ("table-cell", Display::TableCell),
+    ] {
+        let s = styles(&format!(
+            r#"{{"type":"div","style":{{"display":"{value}"}}}}"#
+        ));
+        assert_eq!(s.get(0).unwrap().display, want, "style {value}");
+        assert_eq!(one(value).display, want, "class {value}");
+    }
+    for value in [
+        "table-caption",
+        "table-column",
+        "table-column-group",
+        "inline-table",
+    ] {
+        let e = error(&format!(
+            r#"{{"type":"div","style":{{"display":"{value}"}}}}"#
+        ));
+        assert!(e.contains("ERR_TYPESET_"), "{value}: {e}");
+        let e = error(&format!(r#"{{"type":"div","className":"{value}"}}"#));
+        assert!(e.contains("ERR_TYPESET_UNSUPPORTED"), "{value}: {e}");
+    }
+}
+
+#[test]
+fn radial_gradient_classes() {
+    use otf_typeset_style::{
+        BackgroundImage, GradientCenter, Interpolation, RadialExtent, RadialShape, RadialSize,
+    };
+    let radial = |class: &str| match one(class).background_image {
+        BackgroundImage::Radial(g) => g,
+        other => panic!("{class}: {other:?}"),
+    };
+    let g = radial("bg-radial from-red-500 to-blue-500");
+    assert_eq!(
+        (g.shape, g.size, g.center),
+        (
+            RadialShape::Ellipse,
+            RadialSize::Extent(RadialExtent::FarthestCorner),
+            GradientCenter::CENTER
+        )
+    );
+    assert_eq!(g.interpolation, Interpolation::Oklab);
+    assert_eq!(g.stops.len(), 2);
+    assert_eq!(
+        radial("bg-radial/srgb from-red-500 to-blue-500").interpolation,
+        Interpolation::Srgb
+    );
+    assert_eq!(
+        radial("bg-radial from-red-500 via-white to-blue-500")
+            .stops
+            .len(),
+        3
+    );
+    // No `in` in an arbitrary value: Oklab for theme colours, sRGB when
+    // every colour is sRGB-interpolating.
+    assert_eq!(
+        radial("bg-radial-[at_top] from-red-500 to-blue-500").interpolation,
+        Interpolation::Oklab
+    );
+    assert_eq!(
+        radial("bg-radial-[at_top] from-white to-black").interpolation,
+        Interpolation::Srgb
+    );
+    assert_eq!(
+        radial("bg-radial-[at_top] from-[#f00] to-transparent").interpolation,
+        Interpolation::Srgb
+    );
+    assert_eq!(
+        radial("bg-radial-[at_top] from-white/50 to-black").interpolation,
+        Interpolation::Oklab
+    );
+    let g = radial("bg-radial-[circle_closest-side_at_25%_75%] from-[#f00] to-[#00f]");
+    assert_eq!(
+        (g.shape, g.size),
+        (
+            RadialShape::Circle,
+            RadialSize::Extent(RadialExtent::ClosestSide)
+        )
+    );
+    // Stops alone paint nothing; the last gradient class wins.
+    assert_eq!(one("bg-radial").background_image, BackgroundImage::None);
+    assert!(matches!(
+        one("bg-linear-to-r bg-radial from-red-500").background_image,
+        BackgroundImage::Radial(_)
+    ));
+    for class in [
+        "bg-radial-[square]",
+        "bg-radial-[circle_10%]",
+        "bg-radial/oklch",
+        "-bg-radial",
+        "bg-radial-big",
+        "bg-conic",
+        "bg-conic-90",
+    ] {
+        let e = error(&format!(
+            r#"{{"type":"div","className":"{class} from-red-500"}}"#
+        ));
+        assert!(e.contains("ERR_TYPESET_UNSUPPORTED"), "{class}: {e}");
+    }
+}

@@ -30,11 +30,11 @@
 //! )?;
 //! assert_eq!(built.root().name(), "div");
 //!
-//! let error = Tree::from_json(br#"{ "type": "div", "children": [{ "type": "section" }] }"#)
+//! let error = Tree::from_json(br#"{ "type": "div", "children": [{ "type": "form" }] }"#)
 //!     .unwrap_err();
 //! assert_eq!(
 //!     error.to_string(),
-//!     r#"ERR_TYPESET_UNSUPPORTED: tag "section" at div > section[1]"#
+//!     r#"ERR_TYPESET_UNSUPPORTED: tag "form" at div > form[1]"#
 //! );
 //! # Ok::<(), otf_typeset_tree::Error>(())
 //! ```
