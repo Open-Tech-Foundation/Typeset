@@ -4,7 +4,9 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use otf_typeset::{Limits, PageOptions, Resources, Tree, render_scenes};
+use otf_typeset::{
+    Limits, PageOptions, Resources, SvgOptions, Tree, render_scenes, render_svg,
+};
 
 const FONT: &[u8] = include_bytes!("../../crates/otf-typeset/tests/fonts/Cantarell-VF.otf");
 
@@ -30,6 +32,11 @@ fuzz_target!(|data: &[u8]| {
     RESOURCES.with(|r| {
         for (w, h) in [(400.0, 300.0), (1.0, 1.0)] {
             if let Err(e) = render_scenes(&tree, r, &PageOptions::new(w, h)) {
+                let _ = e.to_string();
+            }
+            // The SVG writer reads the same scene: whatever it is given, it
+            // writes a document or fails cleanly.
+            if let Err(e) = render_svg(&tree, r, &SvgOptions::new(w, h)) {
                 let _ = e.to_string();
             }
         }

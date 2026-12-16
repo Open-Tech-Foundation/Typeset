@@ -14,9 +14,11 @@ authors.workspace = true
 exclude = ["tests/fonts", "tests/golden", "tests/fixtures"]
 
 [features]
-default = ["raster"]
+default = ["raster", "svg"]
 ## Images: decoding `img` sources and `render_image`.
 raster = ["dep:otf-2d-engine-cpu", "dep:otf-pixels"]
+## `render_svg`.
+svg = ["dep:otf-2d-engine-svg"]
 
 [dependencies]
 otf-typeset-tree.workspace = true
@@ -28,6 +30,7 @@ otf-2d-engine-geom.workspace = true
 otf-2d-engine-color.workspace = true
 otf-2d-engine-scene.workspace = true
 otf-2d-engine-cpu = { workspace = true, optional = true }
+otf-2d-engine-svg = { workspace = true, optional = true }
 otf-pixels = { workspace = true, optional = true }
 
 [dev-dependencies]

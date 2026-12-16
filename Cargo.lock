@@ -366,6 +366,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "otf-2d-engine-svg"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e97216ee8a2033610af7cb8c24f999bffa11a202e7f09a079ee5489d129b4b2"
+dependencies = [
+ "otf-2d-engine-color 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "otf-2d-engine-geom 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "otf-2d-engine-scene 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "otf-fonts-core",
+]
+
+[[package]]
 name = "otf-2d-engine-testing"
 version = "0.3.0"
 source = "git+https://github.com/Open-Tech-Foundation/2D-Engine?rev=4ae7f6a82f201c0c456cc0737d802f267cabb934#4ae7f6a82f201c0c456cc0737d802f267cabb934"
@@ -515,6 +527,7 @@ dependencies = [
  "otf-2d-engine-draw",
  "otf-2d-engine-geom 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "otf-2d-engine-scene 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "otf-2d-engine-svg",
  "otf-2d-engine-testing",
  "otf-fonts",
  "otf-pixels",

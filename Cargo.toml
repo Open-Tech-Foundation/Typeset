@@ -38,6 +38,7 @@ otf-2d-engine-geom = "0.3.0"
 otf-2d-engine-color = "0.3.0"
 otf-2d-engine-scene = "0.3.0"
 otf-2d-engine-cpu = "0.3.0"
+otf-2d-engine-svg = "0.3.0"
 # Decoding images and encoding rendered ones. `raw` carries pixels between
 # Pixels and the renderer.
 otf-pixels = { version = "0.7.0", default-features = false, features = ["raw", "png", "jpeg", "webp", "avif"] }

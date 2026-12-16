@@ -9,6 +9,16 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset:** `render_svg` and `SvgOptions` (docs/PLAN.md T3b): one
+  page as an SVG 1.1 document through `otf-2d-engine-svg`, in CSS px,
+  text as glyph outlines (no font needed), images as `data:` URIs (a PNG
+  or upright JPEG source as it came, others as PNG), no background, the
+  same bytes every time; an optional prefix for the IDs it makes up.
+  Behind the `svg` feature, on by default. Checked by `tsr svg:check` (a
+  CI job): every golden document validates against the SVG 1.1 DTD, and
+  Chrome's rendering of it matches the PNG golden (on average within
+  1.5 %). `DecodedImage::file` keeps a PNG or upright JPEG source for
+  vector output. Pages are scenes in `SceneUnit::Pixel`.
 - **otf-typeset-layout:** table layout (docs/PLAN.md T4): `table`,
   `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, and `colSpan`. Automatic
   column widths from the cells' min- and max-content widths (a cell's

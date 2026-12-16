@@ -70,6 +70,12 @@ run = "./scripts/lucide.sh"
 deps = ["lucide"]
 run = "git diff --exit-code -- crates/otf-typeset/tests/fixtures"
 
+# The T3b check: the golden documents as SVG validate against SVG 1.1, and
+# Chrome renders them like the PNG goldens. Needs xmllint, the W3C DTD and
+# Chrome (scripts/svg-check.sh says how to get them).
+[tasks."svg:check"]
+run = "./scripts/svg-check.sh"
+
 # A short run per target: a regression gate, not a discovery campaign. Needs
 # cargo-fuzz and nightly.
 [tasks.fuzz]

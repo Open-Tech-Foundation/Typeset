@@ -18,7 +18,8 @@ use otf_2d_engine_geom::{
 };
 use otf_2d_engine_scene::{
     Cap, ColorStop, Dash, EncodeError, Extend, FillRule, FontIdentity, FontRef, Glyph,
-    GlyphOptions, ImageRef, Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
+    GlyphOptions, ImageRef, Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, SceneUnit,
+    StrokeStyle,
 };
 use otf_fonts::FaceId;
 use otf_typeset_layout::{
@@ -60,7 +61,7 @@ struct Painter<'p, 's> {
 /// Paints `page` into a new scene. `sizes` gives each `img` element's pixel
 /// size by its index in document order.
 pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<Painted, Error> {
-    let mut scene = Scene::new();
+    let mut scene = Scene::with_unit(SceneUnit::Pixel);
     let (fonts, images) = {
         let mut painter = Painter {
             page,

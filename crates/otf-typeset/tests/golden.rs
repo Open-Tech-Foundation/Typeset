@@ -5,7 +5,9 @@
 
 use otf_2d_engine_testing::golden::{GoldenCase, GoldenSuite};
 use otf_2d_engine_testing::image::Image as Golden;
-use otf_typeset::{ImageFormat, ImageOptions, Resources, Tree, render_image};
+use otf_typeset::{
+    ImageFormat, ImageOptions, Resources, SvgOptions, Tree, render_image, render_svg,
+};
 
 const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
 
@@ -608,26 +610,108 @@ fn icon_sheet() -> String {
     )
 }
 
+/// Every golden document: its name, JSON and page size.
+fn cases() -> Vec<(&'static str, String, f32, f32)> {
+    vec![
+        ("social-card", SOCIAL_CARD.to_owned(), 1200.0, 630.0),
+        ("badge", BADGE.to_owned(), 400.0, 340.0),
+        ("certificate", CERTIFICATE.to_owned(), 1056.0, 816.0),
+        ("invoice", invoice(), 816.0, 1056.0),
+        ("report", report(), 816.0, 1056.0),
+        ("icons", icon_sheet(), 640.0, 476.0),
+    ]
+}
+
 #[test]
 fn goldens() {
     let mut suite = GoldenSuite::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"));
     suite.failure_dir(concat!(env!("CARGO_TARGET_TMPDIR"), "/golden-failures"));
-    suite
-        .register(GoldenCase::new("social-card", |_| {
-            render(SOCIAL_CARD, 1200.0, 630.0)
-        }))
-        .register(GoldenCase::new("badge", |_| render(BADGE, 400.0, 340.0)))
-        .register(GoldenCase::new("certificate", |_| {
-            render(CERTIFICATE, 1056.0, 816.0)
-        }))
-        .register(GoldenCase::new("invoice", |_| {
-            render(&invoice(), 816.0, 1056.0)
-        }))
-        .register(GoldenCase::new("report", |_| {
-            render(&report(), 816.0, 1056.0)
-        }))
-        .register(GoldenCase::new("icons", |_| {
-            render(&icon_sheet(), 640.0, 476.0)
-        }));
+    // Each case renders by its place in `cases()`: the suite takes plain
+    // functions, not closures that capture.
+    fn case<const I: usize>(_: bool) -> Result<Golden, String> {
+        let (_, json, width, height) = cases().swap_remove(I);
+        render(&json, width, height)
+    }
+    let runs: [fn(bool) -> Result<Golden, String>; 6] = [
+        case::<0>, case::<1>, case::<2>, case::<3>, case::<4>, case::<5>,
+    ];
+    assert_eq!(runs.len(), cases().len(), "a case for every document");
+    for ((name, ..), run) in cases().into_iter().zip(runs) {
+        suite.register(GoldenCase::new(name, run));
+    }
     suite.run_or_panic();
+}
+
+/// Where `svg_goldens` writes each document as SVG, for
+/// `scripts/svg-check.sh` to validate and rasterize.
+const SVG_DIR: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/svg-goldens");
+
+/// Every golden document as SVG: whole, the same bytes each time, text as
+/// outlines and images inline. Written to `SVG_DIR`.
+#[test]
+fn svg_goldens() {
+    std::fs::create_dir_all(SVG_DIR).unwrap();
+    let resources = resources();
+    for (name, json, width, height) in cases() {
+        let tree = Tree::from_json(json.as_bytes()).unwrap();
+        let options = SvgOptions::new(width, height);
+        let svg = render_svg(&tree, &resources, &options).unwrap();
+        assert_eq!(
+            svg,
+            render_svg(&tree, &resources, &options).unwrap(),
+            "{name}: not deterministic"
+        );
+        assert!(
+            svg.contains(&format!(r#"width="{width}""#)),
+            "{name}: {}",
+            &svg[..200]
+        );
+        assert!(!svg.contains("<text") && !svg.contains("<script"), "{name}");
+        assert!(svg.trim_end().ends_with("</svg>"), "{name}");
+        std::fs::write(format!("{SVG_DIR}/{name}.svg"), &svg).unwrap();
+    }
+}
+
+/// Chrome's rendering of each SVG golden against its PNG golden, when
+/// `scripts/svg-check.sh` has made them (`OTF_SVG_RASTERS` names where).
+/// Two renderers never agree pixel for pixel; this asks that they draw the
+/// same thing: on average within 1.5 %, and at most 2.5 % of pixels off by
+/// more than 48 levels in a channel (edges, anti-aliasing, image filters).
+#[test]
+fn svg_rasters_match_the_goldens() {
+    let Some(dir) = std::env::var_os("OTF_SVG_RASTERS") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let golden_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden");
+    let mut failures = Vec::new();
+    for (name, ..) in cases() {
+        let chrome = Golden::read_png(dir.join(format!("{name}.png"))).unwrap();
+        let golden = Golden::read_png(format!("{golden_dir}/{name}.png")).unwrap();
+        assert_eq!(
+            (chrome.width(), chrome.height()),
+            (golden.width(), golden.height()),
+            "{name}: size"
+        );
+        let (mut sum, mut far) = (0u64, 0u64);
+        for (a, b) in chrome
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(golden.data().as_chunks::<4>().0)
+        {
+            let d = (0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0);
+            sum += u64::from(d);
+            far += u64::from(d > 48);
+        }
+        let n = u64::from(golden.width()) * u64::from(golden.height());
+        let mean = sum as f64 / n as f64 / 255.0 * 100.0;
+        let off = far as f64 / n as f64 * 100.0;
+        println!("{name}: mean {mean:.2} %, {off:.2} % of pixels off by more than 48");
+        if mean > 1.5 || off > 2.5 {
+            failures.push(format!("{name}: mean {mean:.2} %, {off:.2} % off"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
 }

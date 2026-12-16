@@ -24,17 +24,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Text, block and inline boxes, flexbox, `relative`, `absolute` and `fixed`
-positioning, images with `object-fit`, borders (solid, dashed, dotted),
-rounded corners, linear gradients, opacity and transforms are drawn.
-`render_image` writes PNG, JPEG, WebP or AVIF, or raw RGBA;
-`render_scenes` gives the 2D-Engine scene for callers that draw it
-themselves. Grid, tables, inline SVG, pages and PDF are on the way
+Text, block and inline boxes, flexbox, grid, tables, `relative`,
+`absolute` and `fixed` positioning, images with `object-fit`, inline SVG,
+borders (solid, dashed, dotted, double), rounded corners, linear
+gradients, opacity and transforms are drawn. `render_image` writes PNG,
+JPEG, WebP or AVIF, or raw RGBA; `render_svg` writes an SVG 1.1 document,
+text as outlines and images inline; `render_scenes` gives the 2D-Engine
+scene for callers that draw it themselves. Pages and PDF are on the way
 ([docs/PLAN.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md));
-until then they are errors that name the node, never dropped.
+what is not supported is an error that names the node, never dropped.
 
 Fonts come only from the caller: there are no system fonts and none
 bundled. Images are decoded by [otf-pixels](https://crates.io/crates/otf-pixels)
-and drawn by [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu).
+and drawn by [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu);
+SVG is written by [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg).
 
 Part of [Typeset](https://github.com/Open-Tech-Foundation/Typeset), an [Open Tech Foundation](https://opentechf.org/) project. Licensed under Apache-2.0.

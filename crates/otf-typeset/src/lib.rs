@@ -4,8 +4,9 @@
 //! A [`Tree`] comes from JSON or is built in Rust. [`Resources`] holds what
 //! it draws with: fonts, images by key, and the Tailwind theme. Then
 //! [`render_image`] lays the tree out on one page and gives encoded pixels,
-//! and [`render_scenes`] gives the page as a 2D-Engine scene for callers that
-//! draw or write it themselves.
+//! [`render_svg`] gives the page as an SVG document, and [`render_scenes`]
+//! gives it as a 2D-Engine scene for callers that draw or write it
+//! themselves.
 //!
 //! ```no_run
 //! use otf_typeset::{ImageFormat, ImageOptions, Resources, Tree, render_image};
@@ -21,10 +22,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! Text, boxes, flexbox, positioning, images, borders, rounded corners,
-//! gradients, opacity and transforms are drawn. Grid, tables and inline SVG
-//! arrive with docs/PLAN.md T4, PDF with T5 and SVG output with T3b; until
-//! then they are `ERR_TYPESET_UNSUPPORTED` errors, never dropped.
+//! Text, boxes, flexbox, grid, tables, positioning, images, inline SVG,
+//! borders, rounded corners, gradients, opacity and transforms are drawn.
+//! PDF arrives with docs/PLAN.md T5. What is not supported is an
+//! `ERR_TYPESET_UNSUPPORTED` error, never dropped.
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "raster")]
@@ -32,6 +33,8 @@ mod images;
 mod paint;
 #[cfg(feature = "raster")]
 mod raster;
+#[cfg(feature = "svg")]
+mod svg;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -45,6 +48,8 @@ pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
 pub use crate::paint::Painted;
 #[cfg(feature = "raster")]
 pub use crate::raster::{ImageFormat, ImageOptions, render_image};
+#[cfg(feature = "svg")]
+pub use crate::svg::{SvgOptions, render_svg};
 
 /// What a tree draws with: fonts, images by key, and the Tailwind theme.
 ///
@@ -158,6 +163,9 @@ pub struct DecodedImage {
     /// RGBA, 8 bits a channel, alpha premultiplied in linear light: the form
     /// 2D-Engine's `Rgba8Premul` images take.
     pub pixels: Arc<[u8]>,
+    /// The file it came from, when that is a PNG or JPEG that displays as
+    /// stored (no EXIF turn): vector output can embed it unchanged.
+    pub file: Option<Arc<[u8]>>,
 }
 
 impl std::fmt::Debug for Painted {
