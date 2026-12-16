@@ -132,7 +132,11 @@ script; neither Tailwind nor Node is needed at build or run time.
   `table-column*` and `caption-*`); other misplaced table content (text, a
   block, or a cell where a row or group belongs); dashed and dotted
   collapsed borders. Collapsed outer borders lie wholly inside the table's
-  box, as Chrome and Firefox draw them; CSS 2.1 §17.6.2 puts half outside.
+  box. This is deliberate: CSS 2.1 §17.6.2 puts half of each outside, but
+  Chrome and Firefox both draw them inside (a table with 1 px collapsed
+  borders around two 20 px cells measures 43 px, its left line at its
+  edge, checked in both). Templates are written and checked in browsers, so
+  matching them wins over the letter of CSS 2.1.
 
 **Pagination:**
 - **Lines:** a block breaks between lines. Orphans and widows default to 2.

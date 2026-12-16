@@ -1,10 +1,10 @@
-//! Lay out a tree of boxes and text, styled with Tailwind classes, into pages
-//! and images: PDF, SVG, PNG, JPEG, WebP and AVIF.
+//! Lay out a tree of boxes and text, styled with Tailwind classes, into
+//! SVG and images: PNG, JPEG, WebP and AVIF. PDF comes next.
 //!
 //! A [`Tree`] comes from JSON or is built in Rust. [`Resources`] holds what
 //! it draws with: fonts, images by key, and the Tailwind theme. Then
-//! [`render_image`] lays the tree out on one page and gives encoded pixels,
-//! [`render_svg`] gives the page as an SVG document, and [`render_scenes`]
+//! `render_image` lays the tree out on one page and gives encoded pixels,
+//! `render_svg` gives the page as an SVG document, and [`render_scenes`]
 //! gives it as a 2D-Engine scene for callers that draw or write it
 //! themselves.
 //!
@@ -26,6 +26,22 @@
 //! borders, rounded corners, gradients, opacity and transforms are drawn.
 //! PDF arrives with docs/PLAN.md T5. What is not supported is an
 //! `ERR_TYPESET_UNSUPPORTED` error, never dropped.
+//!
+//! # Features
+//!
+#![cfg_attr(
+    feature = "raster",
+    doc = "- `raster` (default): decoding `img` sources, and [`render_image`]."
+)]
+#![cfg_attr(
+    not(feature = "raster"),
+    doc = "- `raster` (default): decoding `img` sources, and `render_image`."
+)]
+#![cfg_attr(feature = "svg", doc = "- `svg` (default): [`render_svg`].")]
+#![cfg_attr(not(feature = "svg"), doc = "- `svg` (default): `render_svg`.")]
+//!
+//! Without either, a tree lays out and paints into a scene through
+//! [`render_scenes`]; an `img` is then an error.
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "raster")]

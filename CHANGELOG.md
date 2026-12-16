@@ -9,6 +9,14 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **release:** the crates are ready for 0.1.0. Each package holds only its
+  sources, README, LICENSE and NOTICE (no tests, goldens, fixtures or
+  fonts); descriptions say what 0.1.0 does (SVG and images; PDF next). A
+  top-level README example renders a card to PNG and SVG; the readme check
+  fails if it drifts from otf-typeset's, which is compiled as a doctest.
+  `tsr publish:dry-run` packages and verifies tree, style, layout and
+  otf-typeset in order. otf-typeset's docs list its features, and build
+  without warnings under every combination.
 - **otf-typeset:** `render_svg` and `SvgOptions` (docs/PLAN.md T3b): one
   page as an SVG 1.1 document through `otf-2d-engine-svg`, in CSS px,
   text as glyph outlines (no font needed), images as `data:` URIs (a PNG

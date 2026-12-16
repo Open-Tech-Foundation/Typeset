@@ -1,25 +1,28 @@
 # otf-typeset
 
-Lay out a tree of boxes and text, styled with Tailwind classes, into PDF, SVG and raster pages. Pure Rust, no unsafe.
+Lay out a tree of boxes and text, styled with Tailwind classes, into SVG and PNG, JPEG, WebP or AVIF images. Pure Rust, no unsafe, built for untrusted input. PDF comes next.
 
 ```rust,no_run
-use otf_typeset::{ImageFormat, ImageOptions, Resources, Tree, render_image};
+use otf_typeset::{ImageOptions, Resources, SvgOptions, Tree, render_image, render_svg};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Fonts come from you: there are no system fonts and none bundled.
     let mut resources = Resources::new();
     resources.add_font(std::fs::read("Inter.ttf")?)?;
-    resources.add_image("logo.png", std::fs::read("logo.png")?);
 
-    let tree = Tree::from_json(br##"{"type": "div",
-        "className": "flex h-full items-center gap-6 bg-slate-900 p-16 text-white",
+    let card = Tree::from_json(br##"{"type": "div",
+        "className": "flex h-full flex-col justify-between bg-linear-to-br from-indigo-600 to-purple-700 p-16 text-white",
         "children": [
-          {"type": "img", "src": "logo.png", "className": "h-24 w-24 rounded-full"},
-          {"type": "h1", "className": "text-6xl font-bold",
-           "children": [{"type": "#text", "text": "Hello"}]}]}"##)?;
+          {"type": "p", "className": "text-2xl font-semibold uppercase tracking-wide",
+           "children": [{"type": "#text", "text": "Open Tech Foundation"}]},
+          {"type": "h1", "className": "text-7xl font-bold",
+           "children": [{"type": "#text", "text": "Hello, Typeset"}]}]}"##)?;
 
-    // A 1200 × 630 social card, at twice the pixels for sharp screens.
-    let options = ImageOptions::new(1200.0, 630.0).scale(2.0).format(ImageFormat::Png);
-    std::fs::write("card.png", render_image(&tree, &resources, &options)?)?;
+    // A 1200 × 630 social card, as PNG and as SVG.
+    let png = render_image(&card, &resources, &ImageOptions::new(1200.0, 630.0))?;
+    std::fs::write("card.png", png)?;
+    let svg = render_svg(&card, &resources, &SvgOptions::new(1200.0, 630.0))?;
+    std::fs::write("card.svg", svg)?;
     Ok(())
 }
 ```

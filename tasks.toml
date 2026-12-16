@@ -86,6 +86,12 @@ run = "./scripts/fuzz.sh"
 [tasks.ci]
 deps = ["fmt", "clippy", "clippy:minimal", "readmes", "test", "test:doc", "doc"]
 
+# What `cargo publish` would upload and build, in dependency order, without
+# uploading: tree, style, layout, then otf-typeset, each verified against the
+# ones packaged before it.
+[tasks."publish:dry-run"]
+run = "cargo publish --dry-run --allow-dirty -p otf-typeset-tree -p otf-typeset-style -p otf-typeset-layout -p otf-typeset"
+
 # Run before every `cargo publish`: Cargo cannot see this SHA-256 repository,
 # so it neither refuses a dirty tree nor records the commit.
 [tasks."release:clean"]

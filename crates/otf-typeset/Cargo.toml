@@ -1,8 +1,10 @@
 [package]
 name = "otf-typeset"
-description = "Lay out a tree of boxes and text, styled with Tailwind classes, into PDF, SVG and raster pages. Pure Rust, no unsafe."
+description = "Lay out a tree of boxes and text, styled with Tailwind classes, into SVG and PNG, JPEG, WebP or AVIF images. Pure Rust, no unsafe, built for untrusted input."
 readme = "README.md"
-keywords = ["typesetting", "layout", "tailwind", "pdf", "svg"]
+# Only what a dependent builds against: no tests, goldens, fixtures or fonts.
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/NOTICE"]
+keywords = ["typesetting", "layout", "tailwind", "svg", "image"]
 categories = ["text-processing", "rendering"]
 version.workspace = true
 edition.workspace = true
@@ -10,8 +12,6 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-# The test font (OFL) and golden images stay in the repository.
-exclude = ["tests/fonts", "tests/golden", "tests/fixtures"]
 
 [features]
 default = ["raster", "svg"]
