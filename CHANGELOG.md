@@ -202,6 +202,9 @@ versioning: [SemVer](https://semver.org/).
   what CSS specifies.
 
 ### Changed
+- **otf-typeset-layout:** the crate docs describe grid, tables, inline SVG
+  and `layout_pages`, which they still called coming.
+- **ci:** `actions/setup-node` v7.
 - **docs:** the top-level README follows the other Open Tech Foundation
   projects' layout: why Typeset, a comparison with Satori and react-pdf in
   which every entry links to their own documentation, what it does,

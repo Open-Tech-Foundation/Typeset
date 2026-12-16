@@ -1,15 +1,22 @@
-//! Typeset layout: from a styled tree to boxes, text and images placed on a
-//! page.
+//! Typeset layout: from a styled tree to boxes, text and images placed on
+//! pages.
 //!
 //! [`layout`] builds CSS's box tree from an [`otf_typeset_tree::Tree`] and
 //! its [`otf_typeset_style::Styles`], then lays it out on one page: block
 //! flow with collapsing margins, inline text through Fonts' rich-text
 //! layout (inline boxes, inline blocks and images on the line), flexbox,
-//! and `relative`, `absolute` and `fixed` positioning. Every box is
+//! grid, tables, inline SVG, and `relative`, `absolute` and `fixed`
+//! positioning, left to right or right to left (`dir`). Every box is
 //! `box-sizing: border-box`, as Tailwind's preflight makes it.
 //!
-//! Grid, tables and inline SVG arrive with docs/PLAN.md T4, pages with T5;
-//! until then they are `ERR_TYPESET_UNSUPPORTED` errors, never dropped.
+//! [`layout_pages`] breaks the same layout into pages: between lines
+//! (orphans and widows), blocks, flex column items, grid rows and table
+//! rows, with `break-before`, `-after` and `-inside` (and blank pages for
+//! breaks to a left or right page), `thead` and `tfoot` repeated, `fixed`
+//! boxes on every sheet, and `<PageNumber/>` and `<PageCount/>` filled in.
+//!
+//! What is not supported is an `ERR_TYPESET_UNSUPPORTED` error, never
+//! dropped.
 //!
 //! Layout recurses once per level of nesting: about 2.5 to 4.5 KB of stack
 //! a level in a release build, so the tree's default `max_depth` of 128
