@@ -203,8 +203,8 @@ two apart means a Tailwind update never touches the contract crate.
   *Done:* the three goldens render byte for byte; layout tests check boxes
   against what browsers lay out; a `render` fuzz target runs hostile JSON
   through styles, layout and painting. Layout recurses once per nesting
-  level, about 2.5–4.5 KB of stack each in a release build (some 1.2 MB at
-  the default depth of 256); results are memoised, so nested flex containers
+  level, about 2.5–4.5 KB of stack each in a release build; the default
+  depth limit is 128, which fits a 2 MiB thread stack (4 MiB in debug); results are memoised, so nested flex containers
   cost polynomial, not exponential, time.
 - **T3b — SVG.** `render_svg` on `otf-2d-engine-svg`. *Check:* the T3 goldens,
   rasterized back, match their PNG output within tolerance; the output

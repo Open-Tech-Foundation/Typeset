@@ -6,7 +6,7 @@ use otf_typeset_style::{
     BorderStyle, BreakBetween, Color, ComputedStyle, Display, FontWeight, Length, LengthAuto,
     LineHeight, Media, Size, Styles, TextAlign, Theme, ZIndex, compute,
 };
-use otf_typeset_tree::{Element, ErrorCode, Node, Tag, Tree};
+use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
 const A4: Media = Media::new(794.0, 1123.0);
 
@@ -307,12 +307,14 @@ fn transforms_and_gradients_combine_their_classes() {
 
 #[test]
 fn deep_trees_do_not_overflow_the_stack() {
-    let depth = 250;
+    // Styling keeps its own stack: 1,000 levels (past the default
+    // max_depth of 128) on a 256 KiB thread.
+    let depth = 1000;
     let mut node: Node = Element::new(Tag::Div).class_name("p-1").into();
     for _ in 1..depth {
         node = Element::new(Tag::Div).class_name("p-1").child(node).into();
     }
-    let tree = Tree::new(node).unwrap();
+    let tree = Tree::with_limits(node, &Limits::new().max_depth(1024)).unwrap();
     let count = std::thread::Builder::new()
         .stack_size(256 * 1024)
         .spawn(move || compute(&tree, &Theme::new(), A4).unwrap().len())

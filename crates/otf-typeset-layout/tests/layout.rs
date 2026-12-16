@@ -483,9 +483,9 @@ fn bad_input_is_an_error() {
 
 #[test]
 fn deep_trees_lay_out() {
-    // At the tree's default depth limit, every kind of box nests. Layout
-    // recurses once per level: a release build needs about 1.2 MB of stack
-    // here, a debug build about 5 MB, so this runs on an 8 MiB thread.
+    // At the tree's default depth limit (128), every kind of box nests.
+    // Layout recurses once per level: a release build fits in Rust's
+    // default 2 MiB thread stack, a debug build in 4 MiB.
     let run = || {
         for class in [
             "p-px",
@@ -495,13 +495,13 @@ fn deep_trees_lay_out() {
             "inline-block",
         ] {
             let mut json = String::new();
-            for _ in 0..255 {
+            for _ in 0..127 {
                 json.push_str(&format!(
                     r#"{{"type": "div", "className": "{class}", "children": ["#
                 ));
             }
             json.push_str(r##"{"type": "#text", "text": "x"}"##);
-            for _ in 0..255 {
+            for _ in 0..127 {
                 json.push_str("]}");
             }
             let started = std::time::Instant::now();
@@ -516,7 +516,11 @@ fn deep_trees_lay_out() {
         }
     };
     std::thread::Builder::new()
-        .stack_size(8 << 20)
+        .stack_size(if cfg!(debug_assertions) {
+            4 << 20
+        } else {
+            2 << 20
+        })
         .spawn(run)
         .unwrap()
         .join()

@@ -79,7 +79,7 @@ pub struct Limits {
     pub max_json_values: usize,
     /// The deepest a node may be; the root is at depth 1, and SVG shapes count.
     /// Settings above [`MAX_DEPTH_CEILING`] are treated as the ceiling.
-    /// Default 256.
+    /// Default 128.
     pub max_depth: usize,
     /// The most nodes in the tree, counting text, placeholders and SVG
     /// shapes. Default 200,000.
@@ -93,7 +93,7 @@ impl Default for Limits {
         Self {
             max_input_bytes: 16 << 20,
             max_json_values: 2_000_000,
-            max_depth: 256,
+            max_depth: 128,
             max_nodes: 200_000,
             max_text_bytes: 16 << 20,
         }
@@ -155,7 +155,7 @@ mod tests {
     fn defaults_and_setters() {
         let limits = Limits::new();
         assert_eq!(limits, Limits::default());
-        assert_eq!(limits.max_depth, 256);
+        assert_eq!(limits.max_depth, 128);
         let limits = limits
             .max_input_bytes(1)
             .max_json_values(2)

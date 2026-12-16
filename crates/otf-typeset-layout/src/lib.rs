@@ -12,9 +12,9 @@
 //! until then they are `ERR_TYPESET_UNSUPPORTED` errors, never dropped.
 //!
 //! Layout recurses once per level of nesting: about 2.5 to 4.5 KB of stack
-//! a level in a release build, some 1.2 MB at the tree's default
-//! `max_depth` of 256 (debug builds take about four times that). On a
-//! smaller stack, lower `max_depth` when reading the tree. Each box is laid
+//! a level in a release build, so the tree's default `max_depth` of 128
+//! fits in a 2 MiB thread stack (debug builds need about 4 MiB). With a
+//! higher `max_depth`, give layout a bigger stack. Each box is laid
 //! out once per distinct set of constraints and the results are reused, so
 //! nested flex containers cost polynomial time in their depth.
 //!

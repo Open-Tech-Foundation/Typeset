@@ -53,6 +53,9 @@ versioning: [SemVer](https://semver.org/).
   what CSS specifies.
 
 ### Changed
+- **otf-typeset-tree:** the default `max_depth` is 128 (it was 256), so
+  layout at the default fits a 2 MiB thread stack in a release build.
+  Callers that need deeper trees raise it and give layout a bigger stack.
 - Depends on otf-fonts 0.7 from crates.io. A span's line box now comes
   from its first font, as in browsers: a Hebrew fallback in a `leading-6`
   paragraph keeps the line at exactly 24 px.
