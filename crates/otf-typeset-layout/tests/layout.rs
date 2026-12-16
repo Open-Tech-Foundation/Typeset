@@ -568,3 +568,102 @@ fn images_as_flex_items_keep_their_ratio() {
     close(rect(&page, 1), (0.0, 0.0, 8.0, 8.0));
     close(rect(&page, 2), (8.0, 0.0, 2.0, 2.0));
 }
+
+// ---- Right to left ----------------------------------------------------------
+
+/// `div` with `dir="rtl"`.
+fn rtl(class: &str, children: &str) -> String {
+    format!(r#"{{"type": "div", "dir": "rtl", "className": "{class}", "children": [{children}]}}"#)
+}
+
+#[test]
+fn a_fixed_width_block_sits_at_the_right_in_rtl() {
+    // CSS 2 §10.3.3: over-constrained, the end margin (left) gives way.
+    let page = lay(&rtl("", &div("w-20 h-4", "")));
+    close(rect(&page, 1), (320.0, 0.0, 80.0, 16.0));
+    let page = lay(&rtl("", &div("w-20 h-4 mr-4", "")));
+    close(rect(&page, 1), (304.0, 0.0, 80.0, 16.0));
+    // Auto margins still centre, and a left auto margin still pushes right.
+    let page = lay(&rtl("", &div("w-20 h-4 mx-auto", "")));
+    close(rect(&page, 1), (160.0, 0.0, 80.0, 16.0));
+    // It's the parent's direction that counts.
+    let page = lay(&rtl(
+        "",
+        r#"{"type": "div", "dir": "ltr", "className": "w-20 h-4"}"#,
+    ));
+    close(rect(&page, 1), (320.0, 0.0, 80.0, 16.0));
+    let page = lay(&div("", &rtl("w-20 h-4", "")));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 16.0));
+}
+
+#[test]
+fn flex_rows_run_right_to_left_in_rtl() {
+    let items = [div("w-10 h-4", ""), div("w-20 h-4", "")].join(",");
+    let page = lay(&rtl("flex w-[200px] gap-2", &items));
+    close(rect(&page, 1), (160.0, 0.0, 40.0, 16.0));
+    close(rect(&page, 2), (72.0, 0.0, 80.0, 16.0));
+    // justify-end packs them at the left, still in right-to-left order;
+    // row-reverse runs left to right again.
+    let page = lay(&rtl("flex w-[200px] justify-end", &items));
+    close(rect(&page, 2), (0.0, 0.0, 80.0, 16.0));
+    close(rect(&page, 1), (80.0, 0.0, 40.0, 16.0));
+    let page = lay(&rtl("flex flex-row-reverse w-[200px]", &items));
+    close(rect(&page, 1), (0.0, 0.0, 40.0, 16.0));
+    // `ms-auto` (margin-inline-start) pushes the item to the left end.
+    let page = lay(&rtl(
+        "flex w-[200px]",
+        &[div("w-10 h-4", ""), div("ms-auto w-10 h-4", "")].join(","),
+    ));
+    close(rect(&page, 2), (0.0, 0.0, 40.0, 16.0));
+    // A physical margin keeps its side.
+    let page = lay(&rtl("flex w-[200px]", &div("mr-4 w-10 h-4", "")));
+    close(rect(&page, 1), (144.0, 0.0, 40.0, 16.0));
+    // Wrapped lines start at the right, too.
+    let wrapped: Vec<String> = (0..3).map(|_| div("w-20 h-4", "")).collect();
+    let page = lay(&rtl("flex flex-wrap w-[200px]", &wrapped.join(",")));
+    close(rect(&page, 3), (120.0, 16.0, 80.0, 16.0));
+}
+
+#[test]
+fn flex_columns_align_to_the_right_in_rtl() {
+    let page = lay(&rtl(
+        "flex flex-col items-start w-[200px]",
+        &div("w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (160.0, 0.0, 40.0, 16.0));
+    let page = lay(&rtl(
+        "flex flex-col items-end w-[200px]",
+        &div("w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 40.0, 16.0));
+    let page = lay(&rtl(
+        "flex flex-col items-start w-[200px]",
+        &div("w-10 h-4 mr-2", ""),
+    ));
+    close(rect(&page, 1), (152.0, 0.0, 40.0, 16.0));
+}
+
+#[test]
+fn reversed_flex_axes_take_the_margin_on_their_start_side() {
+    // flex-row-reverse: main start is the right, so `mr-4` is the start
+    // margin, between the item and the right edge.
+    let page = lay(&div(
+        "flex flex-row-reverse w-[200px]",
+        &div("mr-4 w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (144.0, 0.0, 40.0, 16.0));
+    let page = lay(&div(
+        "flex flex-row-reverse w-[200px]",
+        &div("ml-4 w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (160.0, 0.0, 40.0, 16.0));
+    // flex-col-reverse: `mb-4` lifts the item off the bottom.
+    let page = lay(&div("flex flex-col-reverse h-20", &div("mb-4 h-4", "")));
+    close(rect(&page, 1), (0.0, 48.0, 400.0, 16.0));
+    // flex-wrap-reverse: cross start is the bottom.
+    let page = lay(&div(
+        "flex flex-wrap-reverse h-20 items-start",
+        &div("mb-2 w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (0.0, 56.0, 40.0, 16.0));
+}

@@ -54,11 +54,26 @@ write UI.
   styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
   icon sets such as Lucide, which agents use constantly.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
-  tfoot tr th td a img strong em b i u s small br hr code pre`. Any other tag
+  tfoot tr th td a img strong em b i u s small sub sup br hr code pre`. Any other tag
   is an error.
 - **`src`:** a key into `resources.images`, or the bytes themselves.
 - **`a href`:** `https://…` becomes a link; `#id` jumps to the node with that
   `id`.
+- **`dir`:** `"ltr"`, `"rtl"` or `"auto"`, inherited, `ltr` when no node
+  sets it. It sets the base direction of the paragraphs inside (and CSS
+  `direction`: `text-start`, logical classes such as `ps-*` and `space-x-*`,
+  flex rows and block placement follow it), and decides whether `rtl:` and
+  `ltr:` classes apply. `auto` takes the direction of the first strong
+  character of the text inside, skipping nodes with their own `dir`, as
+  HTML does; it suits user-supplied text such as names. On an inline
+  element a direction different from its paragraph's is unsupported (D4):
+  HTML would isolate it, and otf-fonts has no bidi isolation.
+- **`lang`:** a BCP 47 tag (`en`, `he-IL`, `sr-Latn`), checked for shape,
+  inherited. On a block it is its paragraphs' language for otf-fonts
+  (language forms) and for `text-transform` (Turkish and Azerbaijani `i`).
+  The root's is the document language: the PDF `/Lang` in T5. On an inline
+  element a language different from its paragraph's is unsupported (D4)
+  until otf-fonts takes a language per span (§8, item 7).
 - **Rust API:** build the tree directly, or deserialize it from JSON (our own
   small reader, with limits).
 
@@ -178,7 +193,7 @@ two apart means a Tailwind update never touches the contract crate.
 | 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. 0.2.0 reads fonts through `otf-fonts-core` 0.5, so `render_image` parses every face a second time for the renderer, and both generations are built | T5 |
 | 2D-Engine | The CPU renderer fills an even-odd path solid across whole 256 px tiles inside it (a 976 × 736 border ring fills from x = 256 to 768). Typeset draws rings non-zero with the inner edge reversed, which renders right; a fix keeps even-odd usable for inline SVG's `fill-rule` (T4) | T4 |
 | 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
-| Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span (`lang` on an element), for case mapping and localised forms. Also, from Typeset's side: `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
+| Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write` | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |

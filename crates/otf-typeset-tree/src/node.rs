@@ -162,8 +162,9 @@ impl From<Vector> for Node {
     }
 }
 
-/// What every non-text node carries: its classes, its one-off styles and its
-/// `id`. The tree keeps them as given; `otf-typeset-style` reads them.
+/// What every non-text node carries: its classes, its one-off styles, its
+/// `id`, and its `dir` and `lang`. The tree keeps them as given;
+/// `otf-typeset-style` reads them.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Props {
@@ -175,6 +176,63 @@ pub struct Props {
     /// The node's `id`: the target of `#id` links. Unique in the tree,
     /// not empty and without whitespace.
     pub id: Option<String>,
+    /// HTML's `dir`: the base direction of the paragraphs inside, which
+    /// also decides whether `rtl:` and `ltr:` classes apply. Inherited;
+    /// left to right when no node sets it.
+    pub dir: Option<Dir>,
+    /// HTML's `lang`: a BCP 47 language tag (`en`, `he-IL`, `sr-Latn`),
+    /// checked for shape. Inherited. A block passes it to text shaping as
+    /// its paragraphs' language; the root's is the document's language
+    /// ([`Tree::lang`](crate::Tree::lang)). An inline element whose
+    /// language differs from its paragraph's is unsupported until
+    /// otf-fonts takes a language per span.
+    pub lang: Option<String>,
+}
+
+/// HTML's `dir` attribute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    /// `ltr`: left to right.
+    Ltr,
+    /// `rtl`: right to left.
+    Rtl,
+    /// `auto`: from the first strong character of the text inside (bidi
+    /// classes L, R and AL), skipping nodes with a `dir` of their own, as
+    /// HTML does; left to right when there is none. For text from users,
+    /// such as names.
+    Auto,
+}
+
+impl Dir {
+    /// Reads `ltr`, `rtl` or `auto`.
+    pub fn parse(text: &str) -> Result<Self, crate::Error> {
+        match text {
+            "ltr" => Ok(Self::Ltr),
+            "rtl" => Ok(Self::Rtl),
+            "auto" => Ok(Self::Auto),
+            other => Err(crate::Error::invalid(format!(
+                "dir \"{}\" (dir is \"ltr\", \"rtl\" or \"auto\")",
+                other.escape_debug()
+            ))),
+        }
+    }
+}
+
+/// Whether `tag` has the shape of a BCP 47 language tag (RFC 5646):
+/// subtags of 1 to 8 ASCII letters and digits joined by `-`, the first 2
+/// to 8 letters (or `x` or `i`, for private and grandfathered tags), at
+/// most 64 bytes. Whether the language exists is not checked.
+pub fn is_language_tag(tag: &str) -> bool {
+    if tag.is_empty() || tag.len() > 64 {
+        return false;
+    }
+    let mut subtags = tag.split('-');
+    let first = subtags.next().unwrap_or_default();
+    let first_ok = matches!(first, "x" | "i" | "X" | "I")
+        || ((2..=8).contains(&first.len()) && first.bytes().all(|b| b.is_ascii_alphabetic()));
+    first_ok
+        && subtags
+            .all(|s| (1..=8).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 impl Props {
@@ -226,6 +284,20 @@ macro_rules! props_builders {
             #[must_use]
             pub fn id(mut self, id: impl Into<String>) -> Self {
                 self.props.id = Some(id.into());
+                self
+            }
+
+            /// Sets `dir`.
+            #[must_use]
+            pub fn dir(mut self, dir: Dir) -> Self {
+                self.props.dir = Some(dir);
+                self
+            }
+
+            /// Sets `lang`.
+            #[must_use]
+            pub fn lang(mut self, lang: impl Into<String>) -> Self {
+                self.props.lang = Some(lang.into());
                 self
             }
 

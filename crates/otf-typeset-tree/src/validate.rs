@@ -170,6 +170,14 @@ fn check_props<'a>(props: &'a Props, state: &mut State<'a>) -> Result<(), Error>
             return Err(Error::invalid(format!("id \"{id}\" is used twice")));
         }
     }
+    if let Some(lang) = &props.lang
+        && !crate::node::is_language_tag(lang)
+    {
+        return Err(Error::invalid(format!(
+            "lang \"{}\" is not a BCP 47 language tag",
+            lang.escape_debug()
+        )));
+    }
     let mut keys = HashSet::new();
     for (key, value) in &props.style {
         if key.is_empty() {

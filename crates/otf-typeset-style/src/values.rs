@@ -345,15 +345,32 @@ pub enum FontStyle {
 /// `text-align`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAlign {
-    /// `left` (`start`, for left-to-right text).
+    /// `start`: the paragraph's start edge, left in left-to-right text.
+    Start,
+    /// `end`: its end edge.
+    End,
+    /// `left`.
     Left,
     /// `center`.
     Center,
-    /// `right` (`end`).
+    /// `right`.
     Right,
     /// `justify`.
     Justify,
 }
+
+/// CSS `direction`, which HTML's `dir` sets: the base direction of the
+/// paragraphs inside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// `ltr`.
+    Ltr,
+    /// `rtl`.
+    Rtl,
+}
+
+pub(crate) const DIRECTION: &[(&str, Direction)] =
+    &[("ltr", Direction::Ltr), ("rtl", Direction::Rtl)];
 
 /// `text-decoration-line`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1235,10 +1252,10 @@ pub(crate) const FONT_STYLE: &[(&str, FontStyle)] =
     &[("normal", FontStyle::Normal), ("italic", FontStyle::Italic)];
 pub(crate) const TEXT_ALIGN: &[(&str, TextAlign)] = &[
     ("left", TextAlign::Left),
-    ("start", TextAlign::Left),
+    ("start", TextAlign::Start),
     ("center", TextAlign::Center),
     ("right", TextAlign::Right),
-    ("end", TextAlign::Right),
+    ("end", TextAlign::End),
     ("justify", TextAlign::Justify),
 ];
 pub(crate) const VERTICAL_ALIGN: &[(&str, VerticalAlign)] = &[

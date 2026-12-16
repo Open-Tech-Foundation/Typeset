@@ -23,6 +23,8 @@ pub(crate) enum Variant {
     Breakpoint(&'static str),
     /// `print:`, which always applies.
     Print,
+    /// `rtl:` (true) and `ltr:` (false): the element's `dir` directionality.
+    Dir(bool),
 }
 
 impl Variant {
@@ -30,6 +32,8 @@ impl Variant {
         let name = match self {
             Self::Breakpoint(name) => name,
             Self::Print => "print",
+            Self::Dir(true) => "rtl",
+            Self::Dir(false) => "ltr",
         };
         VARIANT_ORDER
             .iter()
@@ -78,6 +82,10 @@ pub(crate) enum Effect {
     Set(D),
     /// Sets a property from the element's `--tw-*` values, at the end.
     Deferred(Deferred),
+    /// A logical property (`padding-inline-start`, `border-start-end-radius`)
+    /// as its left-to-right physical one: left and right swap when the
+    /// element's `direction` is `rtl`. Wraps a `Set` or `Deferred`.
+    Logical(Box<Effect>),
     /// `--tw-border-style`.
     BorderStyle(BorderStyle),
     /// `--tw-leading`.
@@ -579,16 +587,26 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
             "xl" => Variant::Breakpoint("xl"),
             "2xl" => Variant::Breakpoint("2xl"),
             "print" => Variant::Print,
+            "rtl" => Variant::Dir(true),
+            "ltr" => Variant::Dir(false),
             other => {
                 return Err(Error::unsupported(format!(
-                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl: and print:)"
+                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl:, print:, rtl: and ltr:)"
                 )));
             }
         };
         bits |= variant.bit();
         variants.push(variant);
     }
-    let (effects, mut sort) = utility_effects(utility, &class)?;
+    let (mut effects, mut sort) = utility_effects(utility, &class)?;
+    if is_logical(utility) {
+        for (_, effect) in &mut effects {
+            if matches!(effect, Effect::Set(_) | Effect::Deferred(_)) {
+                let inner = std::mem::replace(effect, Effect::Deferred(Deferred::Gradient));
+                *effect = Effect::Logical(Box::new(inner));
+            }
+        }
+    }
     sort.variants = bits;
     Ok(Utility {
         variants,
@@ -598,6 +616,54 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
 }
 
 type Effects = (Vec<(Target, Effect)>, SortKey);
+
+/// Whether a utility (without variants) sets inline-start or -end
+/// properties, which follow the element's direction.
+fn is_logical(utility: &str) -> bool {
+    let name = utility.strip_prefix('-').unwrap_or(utility);
+    let exact_or_dash = |root: &str| {
+        name == root
+            || name
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with('-'))
+    };
+    [
+        "ps", "pe", "ms", "me", "space-x", "divide-x", "border-s", "border-e",
+    ]
+    .into_iter()
+    .chain([
+        "rounded-s",
+        "rounded-e",
+        "rounded-ss",
+        "rounded-se",
+        "rounded-es",
+        "rounded-ee",
+    ])
+    .any(exact_or_dash)
+}
+
+/// A physical declaration with left and right swapped: a logical property's
+/// value for right-to-left elements.
+pub(crate) fn mirror(declaration: D) -> D {
+    use D::*;
+    match declaration {
+        PaddingLeft(v) => PaddingRight(v),
+        PaddingRight(v) => PaddingLeft(v),
+        MarginLeft(v) => MarginRight(v),
+        MarginRight(v) => MarginLeft(v),
+        BorderLeftWidth(v) => BorderRightWidth(v),
+        BorderRightWidth(v) => BorderLeftWidth(v),
+        BorderLeftStyle(v) => BorderRightStyle(v),
+        BorderRightStyle(v) => BorderLeftStyle(v),
+        BorderLeftColor(v) => BorderRightColor(v),
+        BorderRightColor(v) => BorderLeftColor(v),
+        BorderTopLeftRadius(v) => BorderTopRightRadius(v),
+        BorderTopRightRadius(v) => BorderTopLeftRadius(v),
+        BorderBottomLeftRadius(v) => BorderBottomRightRadius(v),
+        BorderBottomRightRadius(v) => BorderBottomLeftRadius(v),
+        other => other,
+    }
+}
 
 fn one(d: D, props: &[&str], count: u8) -> Result<Effects, Error> {
     Ok((vec![set(d)], sort(props, count)))
@@ -638,6 +704,8 @@ fn statics(utility: &str) -> Option<Effects> {
         "italic" => s(FontStyle(values::FontStyle::Italic), "font-style"),
         "not-italic" => s(FontStyle(values::FontStyle::Normal), "font-style"),
         "text-left" => s(TextAlign(values::TextAlign::Left), "text-align"),
+        "text-start" => s(TextAlign(values::TextAlign::Start), "text-align"),
+        "text-end" => s(TextAlign(values::TextAlign::End), "text-align"),
         "text-center" => s(TextAlign(values::TextAlign::Center), "text-align"),
         "text-right" => s(TextAlign(values::TextAlign::Right), "text-align"),
         "text-justify" => s(TextAlign(values::TextAlign::Justify), "text-align"),

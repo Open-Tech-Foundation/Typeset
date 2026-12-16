@@ -70,8 +70,8 @@ mod validate;
 pub use error::{Error, ErrorCode};
 pub use limits::{Limit, Limits, MAX_DEPTH_CEILING};
 pub use node::{
-    Element, Href, Image, ImageSource, LineCap, LineJoin, Node, Paint, Props, Shape, ShapeKind,
-    StyleValue, Tag, Text, Vector, ViewBox,
+    Dir, Element, Href, Image, ImageSource, LineCap, LineJoin, Node, Paint, Props, Shape,
+    ShapeKind, StyleValue, Tag, Text, Vector, ViewBox, is_language_tag,
 };
 pub use path::{NodePath, Segment};
 
@@ -109,6 +109,11 @@ impl Tree {
     /// The root node.
     pub fn root(&self) -> &Node {
         &self.root
+    }
+
+    /// The document's language: the root's `lang` (a PDF's `/Lang`).
+    pub fn lang(&self) -> Option<&str> {
+        self.root.props().and_then(|props| props.lang.as_deref())
     }
 
     /// The root node, giving up the tree.

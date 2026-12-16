@@ -5,7 +5,9 @@
 
 use std::collections::HashMap;
 
-use otf_typeset_style::{ComputedStyle, Length, LengthAuto, ObjectFit, Overflow, Position, Size};
+use otf_typeset_style::{
+    ComputedStyle, Direction, Length, LengthAuto, ObjectFit, Overflow, Position, Size,
+};
 use otf_typeset_tree::{Error, NodePath};
 
 use crate::boxtree::{BoxKind, BoxNode};
@@ -51,6 +53,10 @@ pub(crate) struct Sizing {
     /// The box starts a block formatting context: its margins do not
     /// collapse with its children's.
     pub bfc: bool,
+    /// Its containing block is right to left: an over-constrained width
+    /// takes the slack from the left margin (CSS 2 §10.3.3). Fixed for a
+    /// box, so not part of the layout cache's key.
+    pub rtl_parent: bool,
 }
 
 /// A laid-out box, before its parent places it.
@@ -96,6 +102,8 @@ pub(crate) struct Pending<'b> {
 
 pub(crate) struct Ctx<'a, 'b> {
     pub styles: &'a [ComputedStyle],
+    /// Each style's language (`lang`), by the same index.
+    pub langs: &'a [Option<String>],
     pub fonts: FontCache<'a>,
     pub path: NodePath,
     /// Min- and max-content widths by box id.
@@ -186,6 +194,10 @@ fn clamp(value: f32, min: Option<f32>, max: Option<f32>, floor: f32) -> f32 {
 impl<'a, 'b> Ctx<'a, 'b> {
     pub(crate) fn style(&self, index: usize) -> &'a ComputedStyle {
         self.styles.get(index).unwrap_or_else(|| initial_style())
+    }
+
+    pub(crate) fn lang(&self, index: usize) -> Option<&'a str> {
+        self.langs.get(index).and_then(Option::as_deref)
     }
 
     pub(crate) fn err(&self, e: Error) -> Error {
@@ -354,7 +366,9 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 }
                 (None, Some(_)) => margin_l = Some(free.max(0.0)),
                 (Some(_), None) => margin_r = Some(free),
-                _ => {}
+                // Over-constrained: the end margin gives way.
+                (Some(l), Some(_)) if sizing.rtl_parent => margin_l = Some(l + free),
+                (Some(_), Some(_)) => {}
             }
         }
         let margin = Sides {
@@ -402,8 +416,13 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 h
             }
             BoxKind::Flow(children) => {
-                let flow =
-                    self.flow(children, content_w, content_h_known, top_open, bottom_open)?;
+                let flow = self.flow(
+                    children,
+                    content_w,
+                    content_h_known,
+                    (top_open, bottom_open),
+                    style.direction == Direction::Rtl,
+                )?;
                 for mut child in flow.children {
                     child.shift(origin.0, origin.1);
                     frag.children.push(child);
@@ -545,8 +564,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
         children: &'b [BoxNode],
         width: f32,
         height: Option<f32>,
-        top_open: bool,
-        bottom_open: bool,
+        (top_open, bottom_open): (bool, bool),
+        rtl: bool,
     ) -> Result<Flow, Error> {
         let mut out = Flow::default();
         let mut cursor = 0.0f32;
@@ -566,7 +585,11 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 out.children.push(placeholder);
                 continue;
             }
-            let mut laid = self.layout(child, width, height, Sizing::default())?;
+            let sizing = Sizing {
+                rtl_parent: rtl,
+                ..Sizing::default()
+            };
+            let mut laid = self.layout(child, width, height, sizing)?;
             self.adopt(std::mem::take(&mut laid.pending));
             let child_style = self.style(child.style);
             if laid.through {
@@ -679,6 +702,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 height: stretch_h,
                 shrink: true,
                 bfc: true,
+                rtl_parent: false,
             };
             let mut laid = self.layout(b, avail.max(0.0), Some(cb.height), sizing)?;
             up.append(&mut laid.pending);

@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_style::{
-    BorderStyle, BreakBetween, Color, ComputedStyle, Display, FontWeight, Length, LengthAuto,
-    LineHeight, Media, Size, Styles, TextAlign, Theme, ZIndex, compute,
+    BorderStyle, BreakBetween, Color, ComputedStyle, Direction, Display, FontWeight, Length,
+    LengthAuto, LineHeight, Media, Size, Styles, TextAlign, Theme, ZIndex, compute,
 };
 use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
@@ -322,4 +322,170 @@ fn deep_trees_do_not_overflow_the_stack() {
         .join()
         .unwrap();
     assert_eq!(count, depth);
+}
+
+// ---- dir and lang ----------------------------------------------------------
+
+fn dir_styles(json: &str) -> Vec<ComputedStyle> {
+    styles(json).iter().cloned().collect()
+}
+
+#[test]
+fn dir_sets_direction_and_is_inherited() {
+    let s = dir_styles(
+        r#"{"type": "div", "dir": "rtl", "children": [
+            {"type": "p", "children": [{"type": "span"}]},
+            {"type": "p", "dir": "ltr", "children": [{"type": "span"}]}]}"#,
+    );
+    let d: Vec<Direction> = s.iter().map(|s| s.direction).collect();
+    use Direction::{Ltr, Rtl};
+    assert_eq!(d, [Rtl, Rtl, Rtl, Ltr, Ltr]);
+    // Left to right when nothing sets it; `text-align` starts at the start.
+    let plain = one("");
+    assert_eq!(plain.direction, Ltr);
+    assert_eq!(plain.text_align, TextAlign::Start);
+    assert_eq!(one("text-start").text_align, TextAlign::Start);
+    assert_eq!(one("text-end").text_align, TextAlign::End);
+}
+
+#[test]
+fn dir_auto_takes_the_first_strong_character() {
+    let dir = |inner: &str| {
+        dir_styles(&format!(
+            r#"{{"type": "p", "dir": "auto", "children": [{inner}]}}"#
+        ))[0]
+            .direction
+    };
+    let t = |text: &str| format!(r##"{{"type": "#text", "text": "{text}"}}"##);
+    assert_eq!(dir(&t("שלום world")), Direction::Rtl);
+    assert_eq!(dir(&t("مرحبا")), Direction::Rtl);
+    assert_eq!(dir(&t("hello שלום")), Direction::Ltr);
+    // Digits, punctuation and spaces are weak or neutral: skipped.
+    assert_eq!(dir(&t("123, (!) שלום")), Direction::Rtl);
+    assert_eq!(dir(&t("2024 Ünïcode")), Direction::Ltr);
+    // No strong character: left to right.
+    assert_eq!(dir(&t("42 — 7")), Direction::Ltr);
+    assert_eq!(dir(""), Direction::Ltr);
+    // Text inside children counts, in document order…
+    assert_eq!(
+        dir(&format!(
+            r#"{{"type": "span", "children": [{}]}}, {}"#,
+            t(" "),
+            t("שלום")
+        )),
+        Direction::Rtl
+    );
+    // …but not inside a child with a `dir` of its own.
+    assert_eq!(
+        dir(&format!(
+            r#"{{"type": "span", "dir": "ltr", "children": [{}]}}, {}"#,
+            t("abc"),
+            t("שלום")
+        )),
+        Direction::Rtl
+    );
+    // Children of an `auto` element inherit what it resolved to.
+    let s = dir_styles(&format!(
+        r#"{{"type": "p", "dir": "auto", "children": [{}, {{"type": "span"}}]}}"#,
+        t("שלום")
+    ));
+    assert_eq!(s[1].direction, Direction::Rtl);
+}
+
+#[test]
+fn rtl_and_ltr_variants_follow_dir() {
+    let json = |dir: &str| {
+        format!(
+            r#"{{"type": "div", {dir} "children": [{{"type": "p",
+                "className": "rtl:text-right ltr:text-left md:rtl:pr-2 rtl:pl-3"}}]}}"#
+        )
+    };
+    let rtl = &dir_styles(&json(r#""dir": "rtl","#))[1];
+    assert_eq!(rtl.text_align, TextAlign::Right);
+    assert_eq!(rtl.padding_right, Length::Px(8.0));
+    assert_eq!(rtl.padding_left, Length::Px(12.0));
+    let ltr = &dir_styles(&json(""))[1];
+    assert_eq!(ltr.text_align, TextAlign::Left);
+    assert_eq!(ltr.padding_right, Length::ZERO);
+    assert_eq!(ltr.padding_left, Length::ZERO);
+    // md: still needs its width.
+    let narrow = styles_with(
+        &json(r#""dir": "rtl","#),
+        &Theme::new(),
+        Media::new(500.0, 800.0),
+    )
+    .unwrap();
+    assert_eq!(narrow.get(1).unwrap().padding_right, Length::ZERO);
+}
+
+#[test]
+fn logical_classes_flip_in_right_to_left_elements() {
+    let both = |class: &str| {
+        let json = |dir: &str| {
+            format!(
+                r#"{{"type": "div", "dir": "{dir}", "className": "{class}", "children": [{{"type": "p"}}, {{"type": "p"}}]}}"#
+            )
+        };
+        (dir_styles(&json("ltr")), dir_styles(&json("rtl")))
+    };
+    let (ltr, rtl) = both("ps-4 me-2 border-s-2 rounded-ss-lg");
+    assert_eq!(ltr[0].padding_left, Length::Px(16.0));
+    assert_eq!(rtl[0].padding_right, Length::Px(16.0));
+    assert_eq!(rtl[0].padding_left, Length::ZERO);
+    assert_eq!(ltr[0].margin_right, LengthAuto::Length(Length::Px(8.0)));
+    assert_eq!(rtl[0].margin_left, LengthAuto::Length(Length::Px(8.0)));
+    assert_eq!(ltr[0].border_left_width, Length::Px(2.0));
+    assert_eq!(rtl[0].border_right_width, Length::Px(2.0));
+    assert_eq!(rtl[0].border_right_style, BorderStyle::Solid);
+    assert_eq!(rtl[0].border_left_width, Length::ZERO);
+    assert_ne!(
+        ltr[0].border_top_left_radius,
+        ltr[0].border_top_right_radius
+    );
+    assert_eq!(
+        rtl[0].border_top_right_radius,
+        ltr[0].border_top_left_radius
+    );
+    // Physical classes stay put.
+    let (ltr, rtl) = both("pl-4 border-r-2");
+    assert_eq!(rtl[0].padding_left, ltr[0].padding_left);
+    assert_eq!(rtl[0].border_right_width, Length::Px(2.0));
+    // space-x and divide-x put the gap on each child's end side.
+    let (ltr, rtl) = both("space-x-4 divide-x-2");
+    assert_eq!(ltr[1].margin_right, LengthAuto::Length(Length::Px(16.0)));
+    assert_eq!(rtl[1].margin_left, LengthAuto::Length(Length::Px(16.0)));
+    assert_eq!(rtl[1].margin_right, LengthAuto::Length(Length::ZERO));
+    assert_eq!(rtl[1].border_left_width, Length::Px(2.0));
+    assert_eq!(rtl[1].border_right_width, Length::ZERO);
+    // A `style` direction counts too.
+    let s = dir_styles(r#"{"type": "div", "className": "ps-4", "style": {"direction": "rtl"}}"#);
+    assert_eq!(s[0].padding_right, Length::Px(16.0));
+}
+
+#[test]
+fn lang_is_inherited() {
+    let s = styles(
+        r##"{"type": "div", "lang": "en", "children": [
+            {"type": "p", "children": [{"type": "#text", "text": "x"}, {"type": "span"}]},
+            {"type": "p", "lang": "he", "children": [{"type": "span"}]}]}"##,
+    );
+    let langs: Vec<Option<&str>> = (0..s.len()).map(|i| s.lang(i)).collect();
+    assert_eq!(
+        langs,
+        [Some("en"), Some("en"), Some("en"), Some("he"), Some("he")]
+    );
+    assert_eq!(styles(r#"{"type": "div"}"#).lang(0), None);
+}
+
+#[test]
+fn rtl_variants_and_logical_classes_check_against_their_parse() {
+    // Unknown direction variants are still unsupported.
+    let e = error(r#"{"type": "div", "className": "rtl-only:p-1"}"#);
+    assert!(e.starts_with("ERR_TYPESET_UNSUPPORTED"), "{e}");
+    // Colours starting with s or e are not logical sides.
+    let s = dir_styles(
+        r#"{"type": "div", "dir": "rtl", "className": "border-2 border-slate-500 border-emerald-500 rounded-sm"}"#,
+    );
+    assert_eq!(s[0].border_left_width, Length::Px(2.0));
+    assert_eq!(s[0].border_top_left_radius, s[0].border_top_right_radius);
 }

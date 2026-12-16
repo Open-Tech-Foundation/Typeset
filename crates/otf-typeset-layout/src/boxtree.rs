@@ -2,7 +2,7 @@
 //! as CSS's display types make them, with anonymous blocks where inline and
 //! block content mix.
 
-use otf_typeset_style::{ComputedStyle, Display, Position, Styles, VerticalAlign};
+use otf_typeset_style::{ComputedStyle, Direction, Display, Position, Styles, VerticalAlign};
 use otf_typeset_tree::{Error, ImageSource, Node, NodePath, Segment, Text, Tree};
 
 /// A box.
@@ -59,6 +59,8 @@ pub type ImageSize<'a> = &'a dyn Fn(usize, &ImageSource) -> Result<(f32, f32), E
 
 pub(crate) struct Builder<'a> {
     pub styles: Vec<ComputedStyle>,
+    /// Each style's language (`lang`), by the same index.
+    pub langs: Vec<Option<String>>,
     image_size: ImageSize<'a>,
     next_id: usize,
     next_style: usize,
@@ -76,6 +78,9 @@ impl<'a> Builder<'a> {
     pub(crate) fn new(styles: &Styles, image_size: ImageSize<'a>) -> Self {
         Self {
             styles: styles.iter().cloned().collect(),
+            langs: (0..styles.len())
+                .map(|i| styles.lang(i).map(str::to_owned))
+                .collect(),
             image_size,
             next_id: 0,
             next_style: 0,
@@ -89,6 +94,7 @@ impl<'a> Builder<'a> {
     }
 
     fn anonymous(&mut self, parent: usize, display: Display) -> usize {
+        let parent_index = parent;
         let parent = self
             .styles
             .get(parent)
@@ -96,7 +102,10 @@ impl<'a> Builder<'a> {
             .unwrap_or_else(ComputedStyle::initial);
         let mut style = ComputedStyle::inherit(&parent);
         style.display = display;
+        let lang = self.langs.get(parent_index).cloned().flatten();
         self.styles.push(style);
+        self.langs.resize(self.styles.len() - 1, None);
+        self.langs.push(lang);
         self.styles.len() - 1
     }
 
@@ -104,7 +113,7 @@ impl<'a> Builder<'a> {
     pub(crate) fn root(&mut self, tree: &Tree) -> Result<Option<BoxNode>, Error> {
         let root = tree.root();
         let segment = Segment::root(root.name()).with_id(root.id());
-        Ok(match self.node(root, segment)? {
+        Ok(match self.node(root, segment, None)? {
             Built::None => None,
             Built::Block(b) => Some(b),
             Built::Inline(items) => {
@@ -123,6 +132,37 @@ impl<'a> Builder<'a> {
         })
     }
 
+    /// otf-fonts takes one language and one base direction per paragraph:
+    /// an inline element can't change its parent's (each parent inline is
+    /// checked against its own, up to the paragraph's block). HTML would
+    /// isolate an inline `dir` (`unicode-bidi: isolate`).
+    fn same_paragraph(&self, index: usize, parent: usize) -> Result<(), Error> {
+        let lang = |i: usize| self.langs.get(i).cloned().flatten();
+        let (own, theirs) = (lang(index), lang(parent));
+        if own != theirs {
+            return Err(Error::unsupported(format!(
+                "lang \"{}\" on an inline element in a paragraph in {} (a paragraph has one \
+                 language until otf-fonts takes one per span)",
+                own.as_deref().unwrap_or("none"),
+                theirs.map_or("no language".to_owned(), |l| format!("\"{l}\"")),
+            )));
+        }
+        let (own, theirs) = (self.style(index).direction, self.style(parent).direction);
+        if own != theirs {
+            let name = |d: Direction| match d {
+                Direction::Ltr => "ltr",
+                Direction::Rtl => "rtl",
+            };
+            return Err(Error::unsupported(format!(
+                "dir \"{}\" on an inline element in a {} paragraph (bidi isolation is not \
+                 supported; set dir on a block)",
+                name(own),
+                name(theirs),
+            )));
+        }
+        Ok(())
+    }
+
     fn style(&self, index: usize) -> &ComputedStyle {
         // Every element has a style; the arena is built from them all.
         self.styles
@@ -130,7 +170,12 @@ impl<'a> Builder<'a> {
             .unwrap_or_else(|| unreachable_style())
     }
 
-    fn node(&mut self, node: &Node, segment: Segment) -> Result<Built, Error> {
+    fn node(
+        &mut self,
+        node: &Node,
+        segment: Segment,
+        parent: Option<usize>,
+    ) -> Result<Built, Error> {
         let index = match node {
             Node::Text(_) => return Ok(Built::None),
             _ => {
@@ -140,7 +185,7 @@ impl<'a> Builder<'a> {
             }
         };
         self.path.push(segment.clone());
-        let built = self.element(node, index, segment);
+        let built = self.element(node, index, segment, parent);
         let built = built.map_err(|e| {
             if e.path().is_some() {
                 e
@@ -152,7 +197,13 @@ impl<'a> Builder<'a> {
         built
     }
 
-    fn element(&mut self, node: &Node, index: usize, segment: Segment) -> Result<Built, Error> {
+    fn element(
+        &mut self,
+        node: &Node,
+        index: usize,
+        segment: Segment,
+        parent: Option<usize>,
+    ) -> Result<Built, Error> {
         let style = self.style(index);
         let display = style.display;
         let out_of_flow = matches!(style.position, Position::Absolute | Position::Fixed);
@@ -218,6 +269,9 @@ impl<'a> Builder<'a> {
                         // becomes a block, a simplification of CSS's split.
                         self.flow(items, index)
                     } else {
+                        if let Some(parent) = parent {
+                            self.same_paragraph(index, parent)?;
+                        }
                         let mut all = vec![InlineItem::Open {
                             style: index,
                             node: index,
@@ -305,7 +359,7 @@ impl<'a> Builder<'a> {
                         }
                         continue;
                     }
-                    match self.node(child, segment)? {
+                    match self.node(child, segment, Some(parent))? {
                         Built::None => {}
                         Built::Block(b) if b.out_of_flow => pieces.push(Piece::OutOfFlow(b)),
                         Built::Block(b) => {

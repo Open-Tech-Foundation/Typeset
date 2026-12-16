@@ -77,7 +77,7 @@ function propertyOrder() {
 }
 const PROPERTY_ORDER = propertyOrder();
 
-const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print'];
+const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print', 'rtl', 'ltr'];
 // The order map only holds variants Tailwind has parsed, so parse them all
 // first; their relative order is what sorting uses.
 for (const v of VARIANTS) ds.parseCandidate(`${v}:p-0`);
@@ -130,7 +130,7 @@ const SUPPORTED = [
   /^(italic|not-italic)$/,
   /^text-(xs|sm|base|lg|xl|[2-9]xl)$/,
   new RegExp(`^text-${COLOR}$`),
-  /^text-(left|center|right|justify)$/,
+  /^text-(left|center|right|justify|start|end)$/,
   /^leading-(none|tight|snug|normal|relaxed|loose|\d+(\.\d+)?|px)$/,
   /^-?tracking-(tighter|tight|normal|wide|wider|widest)$/,
   /^(underline|line-through|no-underline)$/,
@@ -175,7 +175,7 @@ const EXTRA = [
   'grid-rows-[auto_1fr]', 'col-span-[3]', 'line-clamp-[7]', 'font-[650]', 'text-green-600/20',
   'bg-red-500/[0.35]', 'border-blue-500/50', 'text-black/75', 'text-sm/6', 'text-lg/[1.75]',
   'text-xs/tight', '-translate-x-1/2', '-rotate-12', 'scale-[1.7]', 'md:p-4', 'print:hidden',
-  'lg:flex', 'sm:text-center', '2xl:w-1/2', 'xl:grid-cols-4', 'md:print:hidden',
+  'lg:flex', 'sm:text-center', 'rtl:text-right', 'ltr:pl-4', 'md:rtl:pr-2', '2xl:w-1/2', 'xl:grid-cols-4', 'md:print:hidden',
 ];
 
 // Sets whose classes work together, resolved as one element.

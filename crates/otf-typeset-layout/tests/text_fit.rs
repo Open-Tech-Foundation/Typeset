@@ -843,3 +843,143 @@ fn a_fallback_font_does_not_make_a_fixed_height_line_taller() {
     near(lines(&latin.page)[0].height, 24.0, "Latin line");
     near(lines(&mixed.page)[0].height, 24.0, "mixed line");
 }
+
+// ---- dir and lang ----------------------------------------------------------
+
+/// `<p>` with extra JSON attributes (`"dir": "rtl", `).
+fn p_with(attrs: &str, class: &str, inner: &str) -> String {
+    format!(r#"{{"type": "p", {attrs} "className": "{class}", "children": [{inner}]}}"#)
+}
+
+#[test]
+fn a_right_to_left_paragraph_starts_on_the_right() {
+    let laid = lay(&p_with(r#""dir": "rtl","#, "", &t("שלום world")));
+    let (x, _, para) = text(&laid.page);
+    let line = &para.layout.lines[0];
+    assert_eq!(line.direction, otf_fonts::Direction::RightToLeft);
+    // `text-align: start` is the right edge.
+    assert!(
+        (x + line.x + line.width - 400.0).abs() < 0.01,
+        "{} + {}",
+        line.x,
+        line.width
+    );
+    // The Hebrew, first in logical order, is on the right of "world".
+    let at = |needle: &str| {
+        let i = para.text.find(needle).unwrap();
+        line.runs
+            .iter()
+            .find(|r| r.range.contains(&i))
+            .unwrap()
+            .glyphs[0]
+            .x
+    };
+    assert!(at("world") < at("שלום"));
+    // `text-left` still means left; `text-end` is now the left.
+    for class in ["text-left", "text-end"] {
+        let laid = lay(&p_with(r#""dir": "rtl","#, class, &t("שלום")));
+        let (x, _, para) = text(&laid.page);
+        assert!((x + para.layout.lines[0].x).abs() < 0.01, "{class}");
+    }
+    // In a left-to-right paragraph, `text-end` is the right.
+    let laid = lay(&p("text-end", &t("Hello")));
+    let (x, _, para) = text(&laid.page);
+    let line = &para.layout.lines[0];
+    assert!((x + line.x + line.width - 400.0).abs() < 0.01);
+}
+
+#[test]
+fn dir_auto_picks_the_paragraph_direction_from_its_text() {
+    let laid = lay(&p_with(r#""dir": "auto","#, "", &t("123 שלום world")));
+    assert_eq!(
+        lines(&laid.page)[0].direction,
+        otf_fonts::Direction::RightToLeft
+    );
+    let laid = lay(&p_with(r#""dir": "auto","#, "", &t("Hello שלום")));
+    assert_eq!(
+        lines(&laid.page)[0].direction,
+        otf_fonts::Direction::LeftToRight
+    );
+    // Inherited from a block above.
+    let laid = lay(&format!(
+        r#"{{"type": "div", "dir": "rtl", "children": [{}]}}"#,
+        p("", &t("abc"))
+    ));
+    assert_eq!(
+        lines(&laid.page)[0].direction,
+        otf_fonts::Direction::RightToLeft
+    );
+}
+
+#[test]
+fn a_paragraph_language_cases_text_its_way() {
+    let upper = |attrs: &str, class: &str, s: &str| {
+        let laid = lay(&p_with(attrs, class, &t(s)));
+        text(&laid.page).2.text.clone()
+    };
+    assert_eq!(
+        upper(r#""lang": "tr","#, "uppercase", "istanbul"),
+        "İSTANBUL"
+    );
+    assert_eq!(upper(r#""lang": "az-Latn","#, "capitalize", "il"), "İl");
+    assert_eq!(
+        upper(r#""lang": "tr","#, "lowercase", "ISPARTA İZMİR"),
+        "ısparta izmir"
+    );
+    assert_eq!(
+        upper(r#""lang": "en","#, "uppercase", "istanbul"),
+        "ISTANBUL"
+    );
+    assert_eq!(upper("", "uppercase", "istanbul"), "ISTANBUL");
+    // Inherited from the root.
+    let laid = lay(&format!(
+        r#"{{"type": "div", "lang": "tr", "children": [{}]}}"#,
+        p("uppercase", &t("i"))
+    ));
+    assert_eq!(text(&laid.page).2.text, "İ");
+}
+
+#[test]
+fn an_inline_element_cannot_change_the_paragraph_language_or_direction() {
+    let span = |attrs: &str| {
+        p_with(
+            r#""lang": "en","#,
+            "",
+            &format!(
+                r#"{}, {{"type": "span", {attrs} "children": [{}]}}"#,
+                t("a "),
+                t("b")
+            ),
+        )
+    };
+    let e = try_lay(&span(r#""lang": "fr","#)).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported);
+    assert!(
+        e.to_string().contains(r#"lang "fr" on an inline element"#),
+        "{e}"
+    );
+    assert!(e.to_string().ends_with("at p > span[1]"), "{e}");
+    // The same language, and a block child with its own, are fine.
+    lay(&span(r#""lang": "en","#));
+    lay(&format!(
+        r#"{{"type": "div", "lang": "en", "children": [{}, {}]}}"#,
+        t("a"),
+        p_with(r#""lang": "he","#, "", &t("שלום"))
+    ));
+    // `dir` on an inline element: only its paragraph's own direction.
+    let e = try_lay(&span(r#""dir": "rtl","#)).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported);
+    assert!(e.to_string().contains("bidi isolation"), "{e}");
+    lay(&span(r#""dir": "ltr","#));
+    // `auto` resolving to the paragraph's direction is fine, too.
+    lay(&span(r#""dir": "auto","#));
+    let e = try_lay(&p(
+        "",
+        &format!(
+            r#"{{"type": "span", "dir": "auto", "children": [{}]}}"#,
+            t("שלום")
+        ),
+    ))
+    .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported);
+}

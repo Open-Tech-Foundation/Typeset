@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_tree::{
-    Element, ErrorCode, Href, Image, ImageSource, Limit, Limits, LineCap, LineJoin,
+    Dir, Element, ErrorCode, Href, Image, ImageSource, Limit, Limits, LineCap, LineJoin,
     MAX_DEPTH_CEILING, Node, Paint, Shape, ShapeKind, StyleValue, Tag, Text, Tree, Vector, ViewBox,
+    is_language_tag,
 };
 
 fn read(json: &str) -> Result<Tree, otf_typeset_tree::Error> {
@@ -754,4 +755,74 @@ fn default_limits_take_a_large_document() {
         panic!("not an element")
     };
     assert_eq!(body.children.len(), 20_000);
+}
+
+// ---- dir and lang ----------------------------------------------------------
+
+#[test]
+fn dir_and_lang_read_from_json_and_match_the_builders() {
+    let tree = read(
+        r#"{"type": "div", "dir": "rtl", "lang": "he-IL", "children": [
+            {"type": "p", "dir": "auto", "lang": "en"},
+            {"type": "img", "src": "logo", "dir": "ltr"}]}"#,
+    )
+    .unwrap();
+    let expected = Element::new(Tag::Div)
+        .dir(Dir::Rtl)
+        .lang("he-IL")
+        .child(Element::new(Tag::P).dir(Dir::Auto).lang("en"))
+        .child(Image::new(ImageSource::Key("logo".into())).dir(Dir::Ltr));
+    assert_eq!(tree.root(), &Node::Element(expected));
+    // The root's lang is the document's.
+    assert_eq!(tree.lang(), Some("he-IL"));
+    assert_eq!(read(r#"{"type": "div"}"#).unwrap().lang(), None);
+}
+
+#[test]
+fn bad_dir_and_lang_are_invalid() {
+    let e = error(r#"{"type": "div", "dir": "RTL"}"#);
+    assert!(e.starts_with("ERR_TYPESET_INVALID"), "{e}");
+    assert!(e.contains(r#"dir "RTL""#), "{e}");
+    let e = error(r#"{"type": "div", "dir": 1}"#);
+    assert!(e.starts_with("ERR_TYPESET_INVALID"), "{e}");
+    for lang in [
+        "",
+        "e",
+        "english language",
+        "en_US",
+        "123",
+        "en--US",
+        "en-",
+        "-en",
+        "en-abcdefghi",
+    ] {
+        let e = error(&format!(
+            r#"{{"type": "div", "children": [{{"type": "p", "lang": "{lang}"}}]}}"#
+        ));
+        assert!(e.starts_with("ERR_TYPESET_INVALID"), "{lang:?}: {e}");
+        assert!(e.contains("BCP 47"), "{e}");
+        assert!(e.ends_with("at div > p[1]"), "{e}");
+    }
+    // Built in Rust, too.
+    let e = Tree::new(Element::new(Tag::Div).lang("en US").into()).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+}
+
+#[test]
+fn lang_takes_the_shape_of_bcp_47() {
+    for ok in [
+        "en",
+        "he-IL",
+        "sr-Latn",
+        "zh-Hant-TW",
+        "de-CH-1996",
+        "x-klingon",
+        "i-navajo",
+        "EN-us",
+        "es-419",
+    ] {
+        assert!(is_language_tag(ok), "{ok}");
+        read(&format!(r#"{{"type": "div", "lang": "{ok}"}}"#)).unwrap();
+    }
+    assert!(!is_language_tag(&"a".repeat(65)));
 }

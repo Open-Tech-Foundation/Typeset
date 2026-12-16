@@ -113,6 +113,7 @@ pub fn layout(
     }
     let mut builder = Builder::new(styles, options.image_size);
     let root = builder.root(tree)?;
+    let langs = builder.langs;
     let mut styles: Vec<ComputedStyle> = builder.styles;
     styles.push(ComputedStyle::initial());
     let page_style = styles.len() - 1;
@@ -121,6 +122,7 @@ pub fn layout(
     {
         let mut ctx = Ctx {
             styles: &styles,
+            langs: &langs,
             fonts: fonts::FontCache::new(fonts),
             path: NodePath::new(),
             intrinsic: HashMap::new(),

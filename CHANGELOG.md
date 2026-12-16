@@ -9,6 +9,27 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset-tree:** `dir` (`Dir::Ltr`, `Rtl`, `Auto`) and `lang` (a
+  BCP 47 tag, checked for shape by `is_language_tag`) on every element, in
+  JSON and as builder methods, and `Tree::lang`, the root's language (the
+  document's).
+- **otf-typeset-style:** `dir` sets CSS `direction` (`Direction`), inherited;
+  `dir="auto"` takes the first strong character of the text inside,
+  skipping nodes with their own `dir`. The `rtl:` and `ltr:` variants,
+  `text-start` and `text-end` (`TextAlign::Start` and `End`; `start` is
+  now the initial value). Logical classes (`ps-*`, `pe-*`, `ms-*`,
+  `me-*`, `border-s*`, `border-e*`, `rounded-s*`, `rounded-e*`,
+  `space-x-*`, `divide-x-*`) swap left and right in right-to-left
+  elements. `Styles::lang` gives each node's inherited language. Checked
+  against the Tailwind fixture.
+- **otf-typeset-layout:** paragraphs take their block's direction and
+  language (as otf-fonts' paragraph language, and for Turkish and
+  Azerbaijani `uppercase`, `lowercase` and `capitalize`). In right-to-left
+  containers a fixed-width block sits at the right (CSS 2 §10.3.3), flex
+  rows run right to left and flex columns align to the right. An inline
+  element whose `lang` or direction differs from its paragraph's is
+  `ERR_TYPESET_UNSUPPORTED` (otf-fonts has one language per paragraph and
+  no bidi isolation).
 - **otf-typeset-style, otf-typeset:** `border-double` and
   `divide-double` (two lines, each a third of the width; under 3 px it
   draws solid, as in Chrome; it mixes with other styles per side), and
@@ -71,6 +92,9 @@ versioning: [SemVer](https://semver.org/).
   right ones only on the line with its end.
 
 ### Fixed
+- **otf-typeset-layout:** in `flex-row-reverse`, `flex-col-reverse` and
+  `flex-wrap-reverse` containers an item's start margin is the one on the
+  axis's start side (`mr-*` in a reversed row), not always left or top.
 - **otf-typeset:** an inline box's background no longer covers its
   margins.
 - **otf-typeset-layout:** paragraphs are left to right, as CSS's

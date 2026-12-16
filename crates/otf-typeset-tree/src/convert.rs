@@ -339,6 +339,10 @@ fn props(fields: &mut Fields) -> Result<Props, Error> {
         props.class_name = class_name;
     }
     props.id = fields.string("id")?;
+    if let Some(dir) = fields.string("dir")? {
+        props.dir = Some(crate::Dir::parse(&dir)?);
+    }
+    props.lang = fields.string("lang")?;
     if let Some(style) = fields.take("style") {
         let Value::Object(entries) = style else {
             return Err(Error::invalid(format!(

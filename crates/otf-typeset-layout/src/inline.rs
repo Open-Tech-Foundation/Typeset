@@ -8,8 +8,8 @@ use otf_fonts::{
     LineHeight as FontLineHeight, Span, SpanStyle, WordBreak as FontWordBreak, layout_spans,
 };
 use otf_typeset_style::{
-    ComputedStyle, Length, LineClamp, LineHeight, Overflow, OverflowWrap, TextAlign, TextOverflow,
-    TextTransform, VerticalAlign, WhiteSpace, WordBreak,
+    ComputedStyle, Direction as CssDirection, Length, LineClamp, LineHeight, Overflow,
+    OverflowWrap, TextAlign, TextOverflow, TextTransform, VerticalAlign, WhiteSpace, WordBreak,
 };
 use otf_typeset_tree::Error;
 
@@ -178,14 +178,19 @@ impl<'a, 'b> Ctx<'a, 'b> {
             d
         };
         let avail = width.unwrap_or(0.0);
+        // Turkish and Azerbaijani case `i` and `ı` apart (CSS Text 3 §2.1:
+        // case mapping follows the content language).
+        let turkic = self.lang(container).is_some_and(|lang| {
+            let primary = lang.split('-').next().unwrap_or_default();
+            primary.eq_ignore_ascii_case("tr") || primary.eq_ignore_ascii_case("az")
+        });
         for item in items {
             match item {
                 InlineItem::Text { text: raw, style } => {
                     let s = self.style(*style);
                     let piece = collapse(
                         raw,
-                        s.white_space,
-                        s.text_transform,
+                        (s.white_space, s.text_transform, turkic),
                         &mut last_space,
                         &mut prev_char,
                     );
@@ -465,7 +470,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
             span.end = sum(&spec.end, false);
             spans.push(span);
         }
-        let options = options(cstyle, width, base_size);
+        let options = options(cstyle, self.lang(container), width, base_size);
         let layout = layout_spans(&text, &base, &spans, &options)
             .map_err(|e| self.err(Error::invalid(format!("text layout: {e}"))))?;
         drop(spans);
@@ -784,18 +789,30 @@ fn content_area(stack: &Stack, size: f32) -> (f32, f32) {
 }
 
 /// The paragraph's layout options from its block's style.
-fn options(style: &ComputedStyle, width: Option<f32>, size: f32) -> LayoutOptions {
+fn options(
+    style: &ComputedStyle,
+    lang: Option<&str>,
+    width: Option<f32>,
+    size: f32,
+) -> LayoutOptions {
     let mut options = LayoutOptions::new(size);
-    // CSS's `direction` is `ltr` unless set (Typeset has no `dir` yet), so
-    // a paragraph that starts in Hebrew is still left to right; first-strong
-    // detection is for plain text, not CSS.
-    options.shape.direction = Some(Direction::LeftToRight);
+    // The block's CSS `direction`, which `dir` sets (`dir="auto"` is
+    // resolved by then). Never first-strong detection: a paragraph that
+    // starts in Hebrew under `dir="ltr"` is still left to right, as in
+    // browsers.
+    options.shape.direction = Some(match style.direction {
+        CssDirection::Ltr => Direction::LeftToRight,
+        CssDirection::Rtl => Direction::RightToLeft,
+    });
+    options.shape.language = lang.map(str::to_owned);
     options.width = width;
     options.align = match style.text_align {
+        TextAlign::Start => Align::Start,
+        TextAlign::End => Align::End,
+        TextAlign::Left => Align::Left,
         TextAlign::Center => Align::Center,
         TextAlign::Right => Align::Right,
         TextAlign::Justify => Align::Justify,
-        _ => Align::Left,
     };
     options.line_height = line_height(style.line_height);
     options.wrap = !matches!(style.white_space, WhiteSpace::Nowrap | WhiteSpace::Pre);
@@ -824,8 +841,7 @@ fn options(style: &ComputedStyle, width: Option<f32>, size: f32) -> LayoutOption
 /// piece of text; `last_space` carries across pieces.
 fn collapse(
     raw: &str,
-    white_space: WhiteSpace,
-    transform: TextTransform,
+    (white_space, transform, turkic): (WhiteSpace, TextTransform, bool),
     last_space: &mut bool,
     prev: &mut Option<char>,
 ) -> String {
@@ -860,13 +876,21 @@ fn collapse(
             Some(c)
         };
         let Some(ch) = ch else { continue };
+        let upper = |out: &mut String| match ch {
+            'i' if turkic => out.push('İ'),
+            _ => out.extend(ch.to_uppercase()),
+        };
         match transform {
-            TextTransform::Uppercase => out.extend(ch.to_uppercase()),
-            TextTransform::Lowercase => out.extend(ch.to_lowercase()),
+            TextTransform::Uppercase => upper(&mut out),
+            TextTransform::Lowercase => match ch {
+                'I' if turkic => out.push('ı'),
+                'İ' if turkic => out.push('i'),
+                _ => out.extend(ch.to_lowercase()),
+            },
             TextTransform::Capitalize
                 if ch.is_alphabetic() && !prev.is_some_and(char::is_alphanumeric) =>
             {
-                out.extend(ch.to_uppercase());
+                upper(&mut out);
             }
             _ => out.push(ch),
         }
@@ -883,7 +907,7 @@ mod tests {
         let (mut last, mut prev) = (true, None);
         pieces
             .iter()
-            .map(|(t, w, x)| collapse(t, *w, *x, &mut last, &mut prev))
+            .map(|(t, w, x)| collapse(t, (*w, *x, false), &mut last, &mut prev))
             .collect()
     }
 

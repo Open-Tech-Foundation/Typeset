@@ -2,8 +2,8 @@
 //! stretching, and alignment on both axes.
 
 use otf_typeset_style::{
-    ComputedStyle, ContentAlign, FlexDirection, FlexWrap, ItemAlign, LengthAuto, Overflow,
-    SelfAlign, Size,
+    ComputedStyle, ContentAlign, Direction, FlexDirection, FlexWrap, ItemAlign, LengthAuto,
+    Overflow, SelfAlign, Size,
 };
 use otf_typeset_tree::Error;
 
@@ -81,16 +81,12 @@ impl<'a, 'b> Ctx<'a, 'b> {
         floor_h: f32,
     ) -> Result<FlexOut, Error> {
         let style = self.style(b.style);
-        let row = matches!(
-            style.flex_direction,
-            FlexDirection::Row | FlexDirection::RowReverse
-        );
-        let reverse = matches!(
-            style.flex_direction,
-            FlexDirection::RowReverse | FlexDirection::ColumnReverse
-        );
+        let Axes {
+            row,
+            main_flip: reverse,
+            cross_flip: wrap_reverse,
+        } = Axes::of(style);
         let wrap = style.flex_wrap != FlexWrap::Nowrap;
-        let wrap_reverse = style.flex_wrap == FlexWrap::WrapReverse;
         let main_avail = if row { Some(width) } else { height };
         let cross_avail = if row { height } else { Some(width) };
         let main_gap = len(
@@ -402,21 +398,32 @@ impl<'a, 'b> Ctx<'a, 'b> {
         height: Option<f32>,
         main_avail: Option<f32>,
     ) -> Result<Item<'b>, Error> {
+        let axes = Axes::of(container);
         let style = self.style(node.style);
-        let margins = if row {
-            [
-                margin(style.margin_left, width),
-                margin(style.margin_right, width),
-                margin(style.margin_top, width),
-                margin(style.margin_bottom, width),
-            ]
+        let (left, right) = (
+            margin(style.margin_left, width),
+            margin(style.margin_right, width),
+        );
+        let (top, bottom) = (
+            margin(style.margin_top, width),
+            margin(style.margin_bottom, width),
+        );
+        // Main start, main end, cross start, cross end: the physical sides
+        // the axes start from.
+        let (inline, block) = if (axes.row && axes.main_flip) || (!axes.row && axes.cross_flip) {
+            ([right, left], [top, bottom])
         } else {
-            [
-                margin(style.margin_top, width),
-                margin(style.margin_bottom, width),
-                margin(style.margin_left, width),
-                margin(style.margin_right, width),
-            ]
+            ([left, right], [top, bottom])
+        };
+        let block = if (!axes.row && axes.main_flip) || (axes.row && axes.cross_flip) {
+            [block[1], block[0]]
+        } else {
+            block
+        };
+        let margins = if axes.row {
+            [inline[0], inline[1], block[0], block[1]]
+        } else {
+            [block[0], block[1], inline[0], inline[1]]
         };
         let (main_size, min_size, max_size) = if row {
             (style.width, style.min_width, style.max_width)
@@ -678,6 +685,37 @@ fn resolve_flexible(items: &mut [Item<'_>], avail: Option<f32>, gap: f32) {
             if freeze {
                 item.frozen = true;
             }
+        }
+    }
+}
+
+/// A flex container's axes (CSS Flexbox §2): whether the main axis is
+/// horizontal, and whether each axis runs against the physical direction
+/// (right to left, or bottom to top).
+#[derive(Clone, Copy)]
+struct Axes {
+    row: bool,
+    main_flip: bool,
+    cross_flip: bool,
+}
+
+impl Axes {
+    fn of(style: &ComputedStyle) -> Self {
+        let row = matches!(
+            style.flex_direction,
+            FlexDirection::Row | FlexDirection::RowReverse
+        );
+        let reverse = matches!(
+            style.flex_direction,
+            FlexDirection::RowReverse | FlexDirection::ColumnReverse
+        );
+        let wrap_reverse = style.flex_wrap == FlexWrap::WrapReverse;
+        // The inline axis runs right to left in `rtl`.
+        let rtl = style.direction == Direction::Rtl;
+        Self {
+            row,
+            main_flip: reverse ^ (row && rtl),
+            cross_flip: wrap_reverse ^ (!row && rtl),
         }
     }
 }

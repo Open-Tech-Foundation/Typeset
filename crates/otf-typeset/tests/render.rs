@@ -440,3 +440,22 @@ fn decorations_take_their_colour_thickness_and_style() {
         assert!(count(&data, RED) > 0, "{style}");
     }
 }
+
+#[test]
+fn right_to_left_documents_start_on_the_right() {
+    // A short line in a wide page: its ink is all on one side.
+    let ink = |dir: &str| {
+        let json = format!(
+            r##"{{"type": "div", "dir": "{dir}", "className": "h-full bg-white p-2 text-black",
+                "children": [{{"type": "p", "children": [{{"type": "#text", "text": "Hi"}}]}},
+                             {{"type": "div", "className": "w-8 h-2 bg-[#ff0000]"}}]}}"##
+        );
+        let data = rgba(&tree(&json), &resources(), ImageOptions::new(200.0, 60.0));
+        let dark =
+            |x0: u32, x1: u32| (x0..x1).any(|x| (0..30).any(|y| pixel(&data, 200, x, y)[0] < 128));
+        let red = |x: u32| pixel(&data, 200, x, 36) == RED;
+        (dark(0, 100), dark(100, 200), red(20), red(180))
+    };
+    assert_eq!(ink("ltr"), (true, false, true, false));
+    assert_eq!(ink("rtl"), (false, true, false, true));
+}
