@@ -26,6 +26,8 @@ Block flow with collapsing margins, inline text set by
 boxes, inline blocks and images on the line), flexbox, grid, tables, and
 `relative`, `absolute` and `fixed` positioning, all `box-sizing:
 border-box` as Tailwind's preflight makes them, in either direction (`dir`).
-One page for now; pagination comes with PDF output.
+`layout_pages` breaks the flow into pages: between lines (orphans and
+widows), table rows and blocks, with `break-*`, repeated `thead`, `tfoot`
+and `fixed` boxes, and page numbers filled in.
 
 Part of [Typeset](https://github.com/Open-Tech-Foundation/Typeset), an [Open Tech Foundation](https://opentechf.org/) project. Licensed under Apache-2.0.

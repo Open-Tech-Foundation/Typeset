@@ -98,5 +98,6 @@ fn decode_one(data: &[u8], total: &mut u64, max_pixels: u64) -> Result<DecodedIm
         height: premul.height,
         pixels,
         file: as_stored.then(|| Arc::from(data)),
+        source: Arc::from(data),
     })
 }

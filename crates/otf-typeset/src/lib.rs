@@ -1,11 +1,12 @@
 //! Lay out a tree of boxes and text, styled with Tailwind classes, into
-//! SVG and images: PNG, JPEG, WebP and AVIF. PDF comes next.
+//! PDF, SVG and images: PNG, JPEG, WebP and AVIF.
 //!
 //! A [`Tree`] comes from JSON or is built in Rust. [`Resources`] holds what
 //! it draws with: fonts, images by key, and the Tailwind theme. Then
-//! `render_image` lays the tree out on one page and gives encoded pixels,
-//! `render_svg` gives the page as an SVG document, and [`render_scenes`]
-//! gives it as a 2D-Engine scene for callers that draw or write it
+//! `render_pdf` lays the tree out on as many pages as it needs and writes a
+//! PDF, `render_image` lays it out on one page and gives encoded pixels,
+//! `render_svg` gives that page as an SVG document, and [`render_scenes`]
+//! gives the pages as 2D-Engine scenes for callers that draw or write them
 //! themselves.
 //!
 //! ```no_run
@@ -23,9 +24,10 @@
 //! ```
 //!
 //! Text, boxes, flexbox, grid, tables, positioning, images, inline SVG,
-//! borders, rounded corners, gradients, opacity and transforms are drawn.
-//! PDF arrives with docs/PLAN.md T5. What is not supported is an
-//! `ERR_TYPESET_UNSUPPORTED` error, never dropped.
+//! borders, rounded corners, gradients, opacity and transforms are drawn;
+//! documents break into pages between lines, blocks and table rows, with
+//! repeating `fixed` boxes and table headers and page numbers. What is not
+//! supported is an `ERR_TYPESET_UNSUPPORTED` error, never dropped.
 //!
 //! # Features
 //!
@@ -39,14 +41,18 @@
 )]
 #![cfg_attr(feature = "svg", doc = "- `svg` (default): [`render_svg`].")]
 #![cfg_attr(not(feature = "svg"), doc = "- `svg` (default): `render_svg`.")]
+#![cfg_attr(feature = "pdf", doc = "- `pdf` (default): [`render_pdf`].")]
+#![cfg_attr(not(feature = "pdf"), doc = "- `pdf` (default): `render_pdf`.")]
 //!
-//! Without either, a tree lays out and paints into a scene through
-//! [`render_scenes`]; an `img` is then an error.
+//! Without them, a tree lays out and paints into scenes through
+//! [`render_scenes`]; an `img` is an error without `raster`.
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "raster")]
 mod images;
 mod paint;
+#[cfg(feature = "pdf")]
+mod pdf;
 #[cfg(feature = "raster")]
 mod raster;
 #[cfg(feature = "svg")]
@@ -57,11 +63,12 @@ use std::sync::Arc;
 
 pub use otf_2d_engine_color::Color;
 pub use otf_2d_engine_scene::Scene;
-pub use otf_typeset_layout::{Face, Fonts, Page};
+pub use otf_typeset_layout::{Face, Fonts, Page, Sides};
 pub use otf_typeset_style::Theme;
 pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
 
-pub use crate::paint::Painted;
+#[cfg(feature = "pdf")]
+pub use crate::pdf::{PdfOptions, render_pdf};
 #[cfg(feature = "raster")]
 pub use crate::raster::{ImageFormat, ImageOptions, render_image};
 #[cfg(feature = "svg")]
@@ -111,45 +118,90 @@ impl Resources {
     }
 }
 
-/// How to lay out and paint a page.
+/// How to lay out and paint pages.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct PageOptions {
-    /// The page width, in CSS px.
+    /// The page width, in CSS px, margins included.
     pub width: f32,
-    /// The page height, in CSS px.
+    /// The page height, in CSS px, margins included.
     pub height: f32,
+    /// Space around the page area, in CSS px. The root element is laid out
+    /// in the area; `fixed` boxes are placed on the whole page, so headers
+    /// and footers can sit in the margins (docs/PLAN.md D6). Default none.
+    pub margins: Sides,
     /// The most pixels all of a tree's images may decode to. Default
     /// 100 million.
     pub max_image_pixels: u64,
+    /// The most pages a document may break into. Default 1,000.
+    pub max_pages: usize,
 }
 
 impl PageOptions {
-    /// A page `width` × `height` CSS px.
+    /// A page `width` × `height` CSS px, with no margins.
     pub fn new(width: f32, height: f32) -> Self {
         Self {
             width,
             height,
+            margins: Sides::default(),
             max_image_pixels: 100_000_000,
+            max_pages: 1_000,
         }
+    }
+
+    /// Sets the margins around the page area.
+    #[must_use]
+    pub fn margins(mut self, margins: Sides) -> Self {
+        self.margins = margins;
+        self
+    }
+
+    /// Sets the most pages a document may break into.
+    #[must_use]
+    pub fn max_pages(mut self, max_pages: usize) -> Self {
+        self.max_pages = max_pages;
+        self
     }
 }
 
-/// Lays `tree` out on one page and paints it: the page as a scene, with the
-/// fonts and images its handles name.
+/// Lays `tree` out and breaks it into pages (docs/PLAN.md §5), painting
+/// each: the pages as scenes, with the fonts and images their handles name.
+/// Handles are shared: a face or image has the same handle on every page.
 ///
 /// # Errors
 ///
 /// As [`otf_typeset_style::compute`] and [`otf_typeset_layout::layout`]:
 /// `ERR_TYPESET_UNSUPPORTED` for classes and layout Typeset does not do,
-/// `ERR_TYPESET_INVALID` for bad values, images that do not decode, text
-/// with no fonts; `ERR_TYPESET_LIMIT` past [`PageOptions::max_image_pixels`].
+/// `ERR_TYPESET_INVALID` for bad values, margins that leave no page area,
+/// images that do not decode, text with no fonts; `ERR_TYPESET_LIMIT` past
+/// [`PageOptions::max_image_pixels`] or [`PageOptions::max_pages`].
 pub fn render_scenes(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
 ) -> Result<Vec<Rendered>, Error> {
-    Ok(vec![render_page(tree, resources, options)?])
+    let laid = lay_out(tree, resources, options, true)?;
+    let mut reg = paint::Registry::default();
+    let mut scenes = Vec::with_capacity(laid.pages.len());
+    for root in &laid.pages {
+        scenes.push(paint::paint_root(
+            &laid.styles,
+            root,
+            &laid.sizes,
+            &mut reg,
+        )?);
+    }
+    let images = laid.images(&reg.images);
+    Ok(scenes
+        .into_iter()
+        .map(|scene| Rendered {
+            scene,
+            width: laid.width,
+            height: laid.height,
+            fonts: reg.fonts.clone(),
+            images: images.clone(),
+        })
+        .collect())
 }
 
 /// A painted page.
@@ -182,23 +234,59 @@ pub struct DecodedImage {
     /// The file it came from, when that is a PNG or JPEG that displays as
     /// stored (no EXIF turn): vector output can embed it unchanged.
     pub file: Option<Arc<[u8]>>,
+    /// The encoded file, for writers that decode it themselves (PDF).
+    #[cfg_attr(not(all(feature = "pdf", feature = "raster")), allow(dead_code))]
+    pub(crate) source: Arc<[u8]>,
 }
 
-impl std::fmt::Debug for Painted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Painted")
-            .field("fonts", &self.fonts.len())
-            .field("images", &self.images)
-            .finish_non_exhaustive()
+/// A tree laid out: its pages, and its images.
+pub(crate) struct Laid {
+    /// The page size, margins included.
+    pub width: f32,
+    pub height: f32,
+    pub styles: Vec<otf_typeset_style::ComputedStyle>,
+    /// The page boxes.
+    pub pages: Vec<otf_typeset_layout::Fragment>,
+    /// Each `img` element's pixel size, by its index in document order.
+    pub sizes: HashMap<usize, (f32, f32)>,
+    #[cfg(feature = "raster")]
+    pub decoded: HashMap<usize, DecodedImage>,
+}
+
+impl Laid {
+    /// The decoded images `nodes` name, in order.
+    pub(crate) fn images(&self, nodes: &[usize]) -> Vec<DecodedImage> {
+        #[cfg(feature = "raster")]
+        return nodes
+            .iter()
+            .filter_map(|node| self.decoded.get(node).cloned())
+            .collect();
+        #[cfg(not(feature = "raster"))]
+        {
+            let _ = nodes;
+            Vec::new()
+        }
     }
 }
 
-fn render_page(
+/// Styles and lays `tree` out: on one page, or broken into pages.
+pub(crate) fn lay_out(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
-) -> Result<Rendered, Error> {
-    let (width, height) = (options.width, options.height);
+    paginate: bool,
+) -> Result<Laid, Error> {
+    let m = options.margins;
+    let (width, height) = (
+        options.width - m.horizontal(),
+        options.height - m.vertical(),
+    );
+    if options.width > 0.0 && options.height > 0.0 && !(width > 0.0 && height > 0.0) {
+        return Err(Error::invalid(format!(
+            "page margins {} {} {} {} leave no page area in {} × {}",
+            m.top, m.right, m.bottom, m.left, options.width, options.height
+        )));
+    }
     let styles = otf_typeset_style::compute(
         tree,
         &resources.theme,
@@ -217,8 +305,22 @@ fn render_page(
     let sizer = |_: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
         Err(Error::unsupported("images need the `raster` feature"))
     };
-    let layout_options = otf_typeset_layout::LayoutOptions::new(width, height).image_size(&sizer);
-    let page = otf_typeset_layout::layout(tree, &styles, &resources.fonts, &layout_options)?;
+    let layout_options = otf_typeset_layout::LayoutOptions::new(width, height)
+        .image_size(&sizer)
+        .margins(m);
+    let (page_w, page_h, styles, pages) = if paginate {
+        let pages = otf_typeset_layout::layout_pages(
+            tree,
+            &styles,
+            &resources.fonts,
+            &layout_options,
+            options.max_pages,
+        )?;
+        (pages.width, pages.height, pages.styles, pages.pages)
+    } else {
+        let page = otf_typeset_layout::layout(tree, &styles, &resources.fonts, &layout_options)?;
+        (page.width, page.height, page.styles, vec![page.root])
+    };
     #[cfg(feature = "raster")]
     let sizes: HashMap<usize, (f32, f32)> = decoded
         .iter()
@@ -226,21 +328,37 @@ fn render_page(
         .collect();
     #[cfg(not(feature = "raster"))]
     let sizes = HashMap::new();
-    let painted = paint::paint(&page, &sizes)?;
-    #[cfg(feature = "raster")]
-    let images = painted
-        .images
-        .iter()
-        .filter_map(|node| decoded.get(node).cloned())
-        .collect();
-    #[cfg(not(feature = "raster"))]
-    let images = Vec::new();
+    Ok(Laid {
+        width: page_w,
+        height: page_h,
+        styles,
+        pages,
+        sizes,
+        #[cfg(feature = "raster")]
+        decoded,
+    })
+}
+
+/// Lays `tree` out on one page and paints it.
+#[cfg(any(feature = "raster", feature = "svg"))]
+fn render_page(
+    tree: &Tree,
+    resources: &Resources,
+    options: &PageOptions,
+) -> Result<Rendered, Error> {
+    let laid = lay_out(tree, resources, options, false)?;
+    let mut reg = paint::Registry::default();
+    let root = laid
+        .pages
+        .first()
+        .ok_or_else(|| Error::invalid("no page"))?;
+    let scene = paint::paint_root(&laid.styles, root, &laid.sizes, &mut reg)?;
     Ok(Rendered {
-        scene: painted.scene,
-        width,
-        height,
-        fonts: painted.fonts,
-        images,
+        scene,
+        width: laid.width,
+        height: laid.height,
+        fonts: reg.fonts.clone(),
+        images: laid.images(&reg.images),
     })
 }
 

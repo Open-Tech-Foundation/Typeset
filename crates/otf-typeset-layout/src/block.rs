@@ -105,6 +105,9 @@ pub(crate) struct Ctx<'a, 'b> {
     pub styles: &'a [ComputedStyle],
     /// Each style's language (`lang`), by the same index.
     pub langs: &'a [Option<String>],
+    /// Elements that are links or have an `id` (their inline boxes are
+    /// kept).
+    pub anchors: &'a std::collections::HashSet<usize>,
     pub fonts: FontCache<'a>,
     pub path: NodePath,
     /// Min- and max-content widths by box id.

@@ -1,6 +1,6 @@
 [package]
 name = "otf-typeset-layout"
-description = "Typeset layout: the box tree, and block, inline, flex, grid and table layout of styled trees with real text shaping."
+description = "Typeset layout: the box tree, and block, inline, flex, grid and table layout of styled trees with real text shaping, and pagination."
 readme = "README.md"
 # Only what a dependent builds against: no tests, goldens, fixtures or fonts.
 include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/NOTICE"]

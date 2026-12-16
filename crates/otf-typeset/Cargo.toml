@@ -1,10 +1,10 @@
 [package]
 name = "otf-typeset"
-description = "Lay out a tree of boxes and text, styled with Tailwind classes, into SVG and PNG, JPEG, WebP or AVIF images. Pure Rust, no unsafe, built for untrusted input."
+description = "Lay out a tree of boxes and text, styled with Tailwind classes, into PDF, SVG and PNG, JPEG, WebP or AVIF images. Pure Rust, no unsafe, built for untrusted input."
 readme = "README.md"
 # Only what a dependent builds against: no tests, goldens, fixtures or fonts.
 include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/NOTICE"]
-keywords = ["typesetting", "layout", "tailwind", "svg", "image"]
+keywords = ["typesetting", "layout", "tailwind", "pdf", "svg"]
 categories = ["text-processing", "rendering"]
 version.workspace = true
 edition.workspace = true
@@ -14,11 +14,13 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
-default = ["raster", "svg"]
+default = ["raster", "svg", "pdf"]
 ## Images: decoding `img` sources and `render_image`.
 raster = ["dep:otf-2d-engine-cpu", "dep:otf-pixels"]
 ## `render_svg`.
 svg = ["dep:otf-2d-engine-svg"]
+## `render_pdf`.
+pdf = ["dep:otf-pdf"]
 
 [dependencies]
 otf-typeset-tree.workspace = true
@@ -31,12 +33,15 @@ otf-2d-engine-color.workspace = true
 otf-2d-engine-scene.workspace = true
 otf-2d-engine-cpu = { workspace = true, optional = true }
 otf-2d-engine-svg = { workspace = true, optional = true }
+otf-pdf = { workspace = true, optional = true, features = ["write"] }
 otf-pixels = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Golden images. Not on crates.io on purpose (docs/PLAN.md §8): a git
 # dependency pinned to a commit, dropped when this crate is published.
 otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "4ae7f6a82f201c0c456cc0737d802f267cabb934" }
+# Reading PDFs back: text, links, bookmarks, metadata.
+otf-pdf = { workspace = true }
 
 [lints]
 workspace = true

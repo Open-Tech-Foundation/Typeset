@@ -1,11 +1,12 @@
-//! Lay out and paint hostile JSON: every outcome is an error or a scene,
-//! without panicking, overflowing the stack or running away, whatever the
-//! classes, styles and nesting.
+//! Lay out, paginate and paint hostile JSON: every outcome is an error, the
+//! scenes or a document, without panicking, overflowing the stack or running
+//! away, whatever the classes, styles and nesting.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use otf_typeset::{
-    Limits, PageOptions, Resources, SvgOptions, Tree, render_scenes, render_svg,
+    Limits, PageOptions, PdfOptions, Resources, Sides, SvgOptions, Tree, render_pdf, render_scenes,
+    render_svg,
 };
 
 const FONT: &[u8] = include_bytes!("../../crates/otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -31,7 +32,12 @@ fuzz_target!(|data: &[u8]| {
     };
     RESOURCES.with(|r| {
         for (w, h) in [(400.0, 300.0), (1.0, 1.0)] {
-            if let Err(e) = render_scenes(&tree, r, &PageOptions::new(w, h)) {
+            // Paginated, with margins; few pages, so a runaway height stops
+            // at the limit quickly.
+            let pages = PageOptions::new(w, h)
+                .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
+                .max_pages(16);
+            if let Err(e) = render_scenes(&tree, r, &pages) {
                 let _ = e.to_string();
             }
             // The SVG writer reads the same scene: whatever it is given, it
@@ -39,6 +45,10 @@ fuzz_target!(|data: &[u8]| {
             if let Err(e) = render_svg(&tree, r, &SvgOptions::new(w, h)) {
                 let _ = e.to_string();
             }
+        }
+        // The PDF writer, with its links, bookmarks and metadata.
+        if let Err(e) = render_pdf(&tree, r, &PdfOptions::new(400.0, 300.0).max_pages(16)) {
+            let _ = e.to_string();
         }
     });
 });

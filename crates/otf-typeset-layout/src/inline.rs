@@ -14,10 +14,10 @@ use otf_typeset_style::{
 use otf_typeset_tree::Error;
 
 use crate::block::{Ctx, Sizing, border, len, padding};
-use crate::boxtree::{BoxKind, InlineItem};
+use crate::boxtree::{BoxKind, InlineItem, Slot};
 use crate::fonts::Stack;
 use crate::fragment::{
-    Content, Fragment, InlineBox, InlinePiece, Rect, SpanDecoration, Text, TextSpan,
+    Content, Fragment, InlineBox, InlinePiece, Placeholder, Rect, SpanDecoration, Text, TextSpan,
 };
 
 const OBJECT: char = '\u{FFFC}';
@@ -133,6 +133,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
     ) -> Result<Para, Error> {
         let cstyle = self.style(container);
         let mut text = String::new();
+        let mut placeholders: Vec<Placeholder> = Vec::new();
         let mut specs: Vec<SpanSpec> = Vec::new();
         let mut elems: Vec<Elem> = Vec::new();
         // Open inline boxes, as indices into `elems`.
@@ -186,7 +187,11 @@ impl<'a, 'b> Ctx<'a, 'b> {
         });
         for item in items {
             match item {
-                InlineItem::Text { text: raw, style } => {
+                InlineItem::Text {
+                    text: raw,
+                    style,
+                    slot,
+                } => {
                     let s = self.style(*style);
                     let piece = collapse(
                         raw,
@@ -199,6 +204,15 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     }
                     let start = text.len();
                     text.push_str(&piece);
+                    if let Some(slot) = slot {
+                        placeholders.push(Placeholder {
+                            number: match slot {
+                                Slot::Number(n) => Some(*n),
+                                Slot::Count => None,
+                            },
+                            range: start..text.len(),
+                        });
+                    }
                     let decorations = decorations_now(&open, &elems, self.styles);
                     let scope = scope_of(&open, &elems);
                     match specs.last_mut() {
@@ -525,7 +539,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
         } else {
             let mut boxes = Vec::new();
             for (i, e) in elems.iter().enumerate() {
-                if !self.painted(e.style) {
+                if !self.painted(e.style) && !self.anchors.contains(&e.node) {
                     continue;
                 }
                 let s = self.style(e.style);
@@ -554,6 +568,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     offset: spec.offset,
                 })
                 .collect();
+            let layout_lines = layout.lines.len();
             Some(Box::new(Text {
                 x: 0.0,
                 y: 0.0,
@@ -568,6 +583,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 },
                 spans: span_info,
                 boxes,
+                lines: 0..layout_lines,
+                placeholders,
             }))
         };
         Ok(Para {

@@ -1,10 +1,23 @@
+<div align="center">
+
 # Typeset
 
-Lay out JSX with Tailwind classes into SVGs and images in pure Rust, built for untrusted input. PDF comes next.
+***JSX and Tailwind to PDF, SVG and images: pure Rust, built for untrusted input***
 
-You describe a page as a tree of elements, with the Tailwind classes you would
-write for a browser; Typeset lays it out the way the browser would and draws
-it. The tree comes as JSON (what a JSX runtime produces) or is built in Rust.
+[crates.io](https://crates.io/crates/otf-typeset) | [Docs](https://docs.rs/otf-typeset) | [Plan](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md)
+
+</div>
+
+<div align="right">
+
+*An [Open Tech Foundation](https://opentechf.org/) project*
+
+</div>
+
+> You describe a page as a tree of elements, with the Tailwind classes you
+> would write for a browser. Typeset lays it out the way the browser would,
+> breaks it into pages, and draws it. The tree comes as JSON (what a JSX
+> runtime produces) or is built in Rust.
 
 ```rust,no_run
 use otf_typeset::{ImageOptions, Resources, SvgOptions, Tree, render_image, render_svg};
@@ -31,32 +44,102 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+`render_pdf` takes the same tree and lays it out on as many pages as it
+needs, with headers and footers, page numbers, links and bookmarks.
+
+> [!NOTE]
+> **Pre-1.0.** The API can change between minor versions; see the
+> [changelog](https://github.com/Open-Tech-Foundation/Typeset/blob/main/CHANGELOG.md).
+
+## Why Typeset
+
+| Need | How Typeset meets it |
+| --- | --- |
+| 🎨 **Write it like the web** | Tailwind 4.3.5 classes, checked class by class against the CSS Tailwind itself generates; layout matches what Chrome and Firefox draw. |
+| 📄 **Real documents, not just cards** | Pagination designed in from the start: lines, table rows and blocks break across pages, with orphans, widows and `break-*`. |
+| 🦀 **Pure Rust** | No browser, no Node, no C libraries; fonts, images, drawing and PDF all come from the Open Tech Foundation's own crates. |
+| 🔒 **Safe on hostile input** | `unsafe` is forbidden; limits on input size, depth, nodes, pages and pixels; every target is fuzzed. |
+| 🚫 **Nothing silently dropped** | An unsupported class or feature is an error that names it and the node, e.g. `ERR_TYPESET_UNSUPPORTED: class "float-left" at div > p[2]`. |
+| 🔁 **Deterministic** | The same input writes the same bytes, in every format. |
+
+## Compared with other libraries
+
+| | **Typeset** | Satori | react-pdf |
+| --- | --- | --- | --- |
+| **Written in** | Rust | JavaScript | JavaScript |
+| **Output** | PDF, SVG, PNG, JPEG, WebP, AVIF | SVG | PDF |
+| **Styling** | Tailwind classes and `style` objects | CSS-in-JS `style` (Tailwind experimental) | `StyleSheet` objects |
+| **Layout** | Block, inline, flex, grid, tables | Flex | Flex |
+| **Pages** | Yes, with repeated table heads and page numbers | No | Yes |
+| **Maturity** | New (0.x) | Mature | Mature |
+
 ## What it does
 
-- **Layout:** block flow, inline text with real shaping, bidi and line
-  breaking, flexbox, grid, tables, and `relative`, `absolute` and `fixed`
-  positioning, in left-to-right and right-to-left (`dir`, `rtl:`).
-- **Style:** Tailwind 4.3.5 classes, checked against the CSS Tailwind itself
-  generates, with breakpoints, theme overrides and `style` objects.
-- **Drawing:** borders (solid, dashed, dotted, double), rounded corners,
-  gradients, opacity, transforms, images with `object-fit`, and inline SVG
-  (every Lucide icon renders).
-- **Output:** PNG, JPEG, WebP or AVIF through
-  [otf-pixels](https://crates.io/crates/otf-pixels); SVG 1.1 with text as
-  outlines, so it needs no font.
-- **Untrusted input:** limits on input size, depth, nodes and pixels; no
-  unsafe code; anything unsupported is an error that names the node, never
-  silently dropped.
+| Area | |
+| --- | --- |
+| 📐 **Layout** | Block flow with collapsing margins; inline text with real shaping, bidi and line breaking; flexbox; grid; tables (both border models, `colspan`); `relative`, `absolute` and `fixed` positioning and `z-index`; left to right and right to left (`dir`, `rtl:`) |
+| 📄 **Pages** | Breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
+| 🎨 **Style** | Tailwind 4.3.5 utilities with variants, breakpoints, arbitrary values and theme overrides (`@theme`); `style` objects for one-off values |
+| 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, gradients, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
+| 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; links to URLs and to `#id` positions; bookmarks from h1–h6; title, author and language |
+| 🖼️ **SVG and images** | SVG 1.1 with text as outlines, so it needs no font; PNG, JPEG, WebP or AVIF through [otf-pixels](https://crates.io/crates/otf-pixels) |
+
+## Built for
+
+[**ES-Runtime**](https://github.com/Open-Tech-Foundation/ES-Runtime), the Open
+Tech Foundation's server JavaScript runtime (planned): a JSX runtime that
+builds the tree, and a `runtime:` module with `renderPdf` and `renderImage`
+that run off the isolate thread.
+
+## Install
+
+```sh
+cargo add otf-typeset
+```
+
+Requires Rust 1.98.1+. Every output is on by default; for a smaller build, use
+`default-features = false` and enable only what you need.
+
+| Feature | Adds |
+| --- | --- |
+| `pdf` | `render_pdf`, through [otf-pdf](https://crates.io/crates/otf-pdf) |
+| `svg` | `render_svg`, through [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg) |
+| `raster` | `render_image` and images in documents, through [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu) and [otf-pixels](https://crates.io/crates/otf-pixels) |
+
+Without any feature, `render_scenes` still gives each page as a 2D-Engine
+scene for callers that draw it themselves. Fonts always come from the caller:
+there are no system fonts and none bundled.
 
 ## Crates
 
-| Crate | What it holds |
-|---|---|
-| [otf-typeset](https://crates.io/crates/otf-typeset) | `render_image`, `render_svg`, `render_scenes`: start here |
-| [otf-typeset-layout](https://crates.io/crates/otf-typeset-layout) | The box tree and layout |
-| [otf-typeset-style](https://crates.io/crates/otf-typeset-style) | Tailwind classes to computed styles |
-| [otf-typeset-tree](https://crates.io/crates/otf-typeset-tree) | The input tree, its JSON reader and limits |
+| Crate | Role |
+| --- | --- |
+| [`otf-typeset`](https://crates.io/crates/otf-typeset) | **Start here.** `render_pdf`, `render_image`, `render_svg`, `render_scenes` |
+| [`otf-typeset-layout`](https://crates.io/crates/otf-typeset-layout) | The box tree, layout and pagination |
+| [`otf-typeset-style`](https://crates.io/crates/otf-typeset-style) | Tailwind classes and `style` objects to computed styles |
+| [`otf-typeset-tree`](https://crates.io/crates/otf-typeset-tree) | The input tree: node types, the JSON reader, limits and errors |
 
-The plan, with what comes next, is in [docs/PLAN.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md).
+## Documentation
 
-Part of the [Open Tech Foundation](https://opentechf.org/). Licensed under Apache-2.0.
+| Doc | Purpose |
+| --- | --- |
+| [PLAN.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md) | Decisions, the input model, supported classes, layout and pagination, tasks |
+| [CHANGELOG.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/CHANGELOG.md) | What changed, per release |
+
+## Develop
+
+```sh
+tsr ci              # fmt, clippy, tests, docs, README checks
+tsr deny            # licences, advisories, duplicate crates
+tsr tailwind:check  # the Tailwind fixture matches the pinned Tailwind release
+tsr svg:check       # SVG output validates and matches the PNG goldens in Chrome
+tsr fuzz            # a short run of every fuzz target (nightly + cargo-fuzz)
+```
+
+Tasks are defined in `tasks.toml` and run with [tsr](https://tsr.opentechf.org).
+Golden images are rewritten with `OTF_BLESS=1 cargo test`; look at every
+changed image before committing it.
+
+## License
+
+Apache-2.0 — see [LICENSE](https://github.com/Open-Tech-Foundation/Typeset/blob/main/LICENSE) and [NOTICE](https://github.com/Open-Tech-Foundation/Typeset/blob/main/NOTICE).

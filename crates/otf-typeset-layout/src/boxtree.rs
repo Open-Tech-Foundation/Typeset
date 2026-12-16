@@ -57,8 +57,13 @@ pub(crate) enum BoxKind {
 /// One piece of inline content.
 #[derive(Debug)]
 pub(crate) enum InlineItem {
-    /// Text in a style (its parent element's).
-    Text { text: String, style: usize },
+    /// Text in a style (its parent element's); a page placeholder's
+    /// digits carry which it is.
+    Text {
+        text: String,
+        style: usize,
+        slot: Option<Slot>,
+    },
     /// An inline element starts.
     Open { style: usize, node: usize },
     /// The innermost open inline element ends.
@@ -69,6 +74,15 @@ pub(crate) enum InlineItem {
     OutOfFlow(BoxNode),
     /// A forced line break (`br`), in its parent's style.
     Break { style: usize },
+}
+
+/// Which page placeholder a piece of text is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    /// The tree's `n`th `<PageNumber/>`, from 0.
+    Number(usize),
+    /// A `<PageCount/>`.
+    Count,
 }
 
 /// An `svg`'s intrinsic size (its ratio, when only that is known): its
@@ -136,6 +150,13 @@ pub(crate) struct Builder<'a> {
     next_id: usize,
     next_style: usize,
     path: NodePath,
+    /// What page placeholders read.
+    numbers: &'a crate::PageNumbers,
+    /// `<PageNumber/>`s met so far.
+    next_number: usize,
+    /// Elements that are links or have an `id`: their inline boxes are
+    /// kept, so their areas are known.
+    pub anchors: std::collections::HashSet<usize>,
 }
 
 /// What one child turns into.
@@ -146,7 +167,11 @@ enum Built {
 }
 
 impl<'a> Builder<'a> {
-    pub(crate) fn new(styles: &Styles, image_size: ImageSize<'a>) -> Self {
+    pub(crate) fn new(
+        styles: &Styles,
+        image_size: ImageSize<'a>,
+        numbers: &'a crate::PageNumbers,
+    ) -> Self {
         Self {
             styles: styles.iter().cloned().collect(),
             langs: (0..styles.len())
@@ -156,6 +181,9 @@ impl<'a> Builder<'a> {
             next_id: 0,
             next_style: 0,
             path: NodePath::new(),
+            numbers,
+            next_number: 0,
+            anchors: std::collections::HashSet::new(),
         }
     }
 
@@ -275,6 +303,11 @@ impl<'a> Builder<'a> {
         segment: Segment,
         parent: Option<usize>,
     ) -> Result<Built, Error> {
+        if let Node::Element(e) = node
+            && (e.href.is_some() || node.id().is_some())
+        {
+            self.anchors.insert(index);
+        }
         let style = self.style(index);
         let display = style.display;
         let out_of_flow = matches!(style.position, Position::Absolute | Position::Fixed);
@@ -534,6 +567,8 @@ impl<'a> Builder<'a> {
         };
         while let Some(n) = stack.pop() {
             match n {
+                // Placeholders count in document order, shown or not.
+                Node::Text(Text::PageNumber) => self.next_number += 1,
                 Node::Text(_) => {}
                 Node::Element(e) => {
                     self.next_style += 1;
@@ -555,15 +590,20 @@ impl<'a> Builder<'a> {
             *count += 1;
             match child {
                 Node::Text(text) => {
-                    let text = match text {
-                        Text::Literal(s) => s.clone(),
-                        // One page: both placeholders read 1.
-                        Text::PageNumber | Text::PageCount => "1".to_owned(),
-                        _ => String::new(),
+                    let (text, slot) = match text {
+                        Text::Literal(s) => (s.clone(), None),
+                        Text::PageNumber => {
+                            let n = self.next_number;
+                            self.next_number += 1;
+                            (self.numbers.number(n).to_string(), Some(Slot::Number(n)))
+                        }
+                        Text::PageCount => (self.numbers.count.to_string(), Some(Slot::Count)),
+                        _ => (String::new(), None),
                     };
                     pieces.push(Piece::Inline(InlineItem::Text {
                         text,
                         style: parent,
+                        slot,
                     }));
                 }
                 _ => {

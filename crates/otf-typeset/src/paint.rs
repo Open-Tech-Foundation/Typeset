@@ -22,9 +22,7 @@ use otf_2d_engine_scene::{
     StrokeStyle,
 };
 use otf_fonts::FaceId;
-use otf_typeset_layout::{
-    Content, Face, Fragment, InlineBox, Page, Rect, Sides, TableBorder, Text,
-};
+use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Rect, Sides, TableBorder, Text};
 use otf_typeset_style::{
     BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, DecorationStyle,
     DecorationThickness, Display, GradientDirection, Interpolation, Length, LinearGradient,
@@ -32,58 +30,51 @@ use otf_typeset_style::{
 };
 use otf_typeset_tree::{Error, LineCap, LineJoin, Paint as TreePaint, Shape, ShapeKind, Vector};
 
-/// A page painted: its scene and the fonts and images it draws, in the order
-/// of their scene handles.
-pub struct Painted {
-    /// The scene, in CSS px.
-    pub scene: Scene,
-    /// The faces glyph runs use: `FontRef::new(i)` is `fonts[i]`.
-    pub fonts: Vec<Face>,
-    /// The images drawn: `ImageRef::new(i)` is the `img` element
-    /// `images[i]` in document order.
-    pub images: Vec<usize>,
-}
-
 fn encode(e: EncodeError) -> Error {
     Error::invalid(format!("painting: {e}"))
 }
 
-struct Painter<'p, 's> {
-    page: &'p Page,
-    sizes: &'p HashMap<usize, (f32, f32)>,
-    sb: SceneBuilder<'s>,
-    fonts: Vec<Face>,
+/// The font and image handles of one or more scenes: pages of one document
+/// share them, so a face or an image has one handle throughout.
+#[derive(Default)]
+pub(crate) struct Registry {
+    /// The faces: `FontRef::new(i)` is `fonts[i]`.
+    pub fonts: Vec<Face>,
     font_refs: HashMap<FaceId, u32>,
-    images: Vec<usize>,
+    /// The `img` elements: `ImageRef::new(i)` is `images[i]`.
+    pub images: Vec<usize>,
     image_refs: HashMap<usize, u32>,
 }
 
-/// Paints `page` into a new scene. `sizes` gives each `img` element's pixel
-/// size by its index in document order.
-pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<Painted, Error> {
+struct Painter<'p, 's> {
+    styles: &'p [ComputedStyle],
+    sizes: &'p HashMap<usize, (f32, f32)>,
+    sb: SceneBuilder<'s>,
+    reg: &'p mut Registry,
+    /// The font handles this scene has recorded.
+    declared: std::collections::HashSet<u32>,
+}
+
+/// Paints the page box `root` into a new scene, its handles from `reg`.
+pub(crate) fn paint_root(
+    styles: &[ComputedStyle],
+    root: &Fragment,
+    sizes: &HashMap<usize, (f32, f32)>,
+    reg: &mut Registry,
+) -> Result<Scene, Error> {
     let mut scene = Scene::with_unit(SceneUnit::Pixel);
-    let (fonts, images) = {
+    {
         let mut painter = Painter {
-            page,
+            styles,
             sizes,
             sb: SceneBuilder::new(&mut scene),
-            fonts: Vec::new(),
-            font_refs: HashMap::new(),
-            images: Vec::new(),
-            image_refs: HashMap::new(),
+            reg,
+            declared: std::collections::HashSet::new(),
         };
-        painter.context(&page.root, Affine::IDENTITY, 0.0, 0.0)?;
-        let Painter {
-            sb, fonts, images, ..
-        } = painter;
-        sb.finish().map_err(encode)?;
-        (fonts, images)
-    };
-    Ok(Painted {
-        scene,
-        fonts,
-        images,
-    })
+        painter.context(root, Affine::IDENTITY, 0.0, 0.0)?;
+        painter.sb.finish().map_err(encode)?;
+    }
+    Ok(scene)
 }
 
 /// The paint an SVG shape draws with.
@@ -242,6 +233,24 @@ fn transformed(style: &ComputedStyle) -> bool {
 
 /// The corner radii of a box `w` × `h`, scaled down together where they
 /// overlap (CSS Backgrounds 3 §5.5).
+/// A box's corner radii and border widths as this piece of it draws them:
+/// none at an edge a page break cut (`box-decoration-break: slice`).
+fn sliced(frag: &Fragment, style: &ComputedStyle, w: f32, h: f32) -> ([f32; 4], Sides) {
+    let mut r = radii(style, w, h);
+    let mut b = frag.border;
+    if frag.cut_before {
+        r[0] = 0.0;
+        r[1] = 0.0;
+        b.top = 0.0;
+    }
+    if frag.cut_after {
+        r[2] = 0.0;
+        r[3] = 0.0;
+        b.bottom = 0.0;
+    }
+    (r, b)
+}
+
 fn radii(style: &ComputedStyle, w: f32, h: f32) -> [f32; 4] {
     let r = |radius: Radius| match radius {
         Radius::Full => f32::INFINITY,
@@ -326,8 +335,7 @@ fn px(length: Length, base: f32) -> f32 {
 impl Painter<'_, '_> {
     fn style(&self, index: usize) -> &ComputedStyle {
         static INITIAL: std::sync::OnceLock<ComputedStyle> = std::sync::OnceLock::new();
-        self.page
-            .styles
+        self.styles
             .get(index)
             .unwrap_or_else(|| INITIAL.get_or_init(ComputedStyle::initial))
     }
@@ -354,13 +362,13 @@ impl Painter<'_, '_> {
             return None;
         }
         let (w, h) = (frag.rect.width, frag.rect.height);
-        let b = &frag.border;
+        let (r, b) = sliced(frag, style, w, h);
         Some(rounded(
             x + b.left,
             y + b.top,
             (w - b.left - b.right).max(0.0),
             (h - b.top - b.bottom).max(0.0),
-            inset_radii(radii(style, w, h), b),
+            inset_radii(r, &b),
         ))
     }
 
@@ -402,9 +410,9 @@ impl Painter<'_, '_> {
                 .push_layer(BlendMode::SrcOver, style.opacity, Affine::IDENTITY, None)
                 .map_err(encode)?;
         }
-        let r = radii(&style, w, h);
+        let (r, b) = sliced(frag, &style, w, h);
         self.background(&style, x, y, w, h, r, frag, inner)?;
-        self.borders(&style, x, y, w, h, r, &frag.border, inner)?;
+        self.borders(&style, x, y, w, h, r, &b, inner)?;
         let clip = self.clip_of(frag, x, y);
         if let Some(clip) = &clip {
             self.sb
@@ -497,9 +505,9 @@ impl Painter<'_, '_> {
         let style = self.style(frag.style).clone();
         let (x, y) = (px0 + frag.rect.x, py0 + frag.rect.y);
         let (w, h) = (frag.rect.width, frag.rect.height);
-        let r = radii(&style, w, h);
+        let (r, b) = sliced(frag, &style, w, h);
         self.background(&style, x, y, w, h, r, frag, outer)?;
-        self.borders(&style, x, y, w, h, r, &frag.border, outer)?;
+        self.borders(&style, x, y, w, h, r, &b, outer)?;
         let clip = self.clip_of(frag, x, y);
         if let Some(clip) = &clip {
             self.sb
@@ -1020,13 +1028,13 @@ impl Painter<'_, '_> {
         if dest.width <= 0.0 || dest.height <= 0.0 || clip.width <= 0.0 || clip.height <= 0.0 {
             return Ok(());
         }
-        let index = match self.image_refs.get(&node) {
+        let index = match self.reg.image_refs.get(&node) {
             Some(i) => *i,
             None => {
-                let i = u32::try_from(self.images.len())
+                let i = u32::try_from(self.reg.images.len())
                     .map_err(|_| Error::invalid("too many images"))?;
-                self.images.push(node);
-                self.image_refs.insert(node, i);
+                self.reg.images.push(node);
+                self.reg.image_refs.insert(node, i);
                 i
             }
         };
@@ -1068,27 +1076,39 @@ impl Painter<'_, '_> {
     }
 
     fn font(&mut self, face: &Face) -> Result<FontRef, Error> {
-        if let Some(i) = self.font_refs.get(&face.id) {
-            return Ok(FontRef::new(*i));
-        }
-        let i = u32::try_from(self.fonts.len()).map_err(|_| Error::invalid("too many fonts"))?;
-        // The scene records which face each handle stands for; renderers
+        let i = match self.reg.font_refs.get(&face.id) {
+            Some(i) => *i,
+            None => {
+                let i = u32::try_from(self.reg.fonts.len())
+                    .map_err(|_| Error::invalid("too many fonts"))?;
+                self.reg.fonts.push(face.clone());
+                self.reg.font_refs.insert(face.id, i);
+                i
+            }
+        };
+        // Each scene records which face each handle stands for; renderers
         // refuse a font that does not match it.
-        let identity = FontIdentity::new(face.font.fingerprint(), face.font.index());
-        self.sb
-            .add_font(FontRef::new(i), identity)
-            .map_err(encode)?;
-        self.fonts.push(face.clone());
-        self.font_refs.insert(face.id, i);
+        if self.declared.insert(i) {
+            let identity = FontIdentity::new(face.font.fingerprint(), face.font.index());
+            self.sb
+                .add_font(FontRef::new(i), identity)
+                .map_err(encode)?;
+        }
         Ok(FontRef::new(i))
     }
 
     fn text(&mut self, text: &Text, x: f32, y: f32, outer: Affine) -> Result<(), Error> {
         let (ox, oy) = (x + text.x, y + text.y);
         for b in &text.boxes {
-            self.inline_box(b, ox, oy, outer)?;
+            self.inline_box(b, ox, oy, &text.lines, outer)?;
         }
-        for line in &text.layout.lines {
+        // Only the lines on this page.
+        let lines = text
+            .layout
+            .lines
+            .get(text.lines.clone())
+            .unwrap_or_default();
+        for line in lines {
             for run in &line.runs {
                 let span = match run.span {
                     Some(i) => text.spans.get(i),
@@ -1294,9 +1314,16 @@ impl Painter<'_, '_> {
     /// sliced as CSS's `box-decoration-break: slice`: the left border and
     /// corners only where the line holds its start edge, the right where
     /// it holds its end.
-    fn inline_box(&mut self, b: &InlineBox, ox: f32, oy: f32, outer: Affine) -> Result<(), Error> {
+    fn inline_box(
+        &mut self,
+        b: &InlineBox,
+        ox: f32,
+        oy: f32,
+        lines: &std::ops::Range<usize>,
+        outer: Affine,
+    ) -> Result<(), Error> {
         let style = self.style(b.style).clone();
-        for piece in &b.pieces {
+        for piece in b.pieces.iter().filter(|p| lines.contains(&p.line)) {
             let top = piece.baseline - b.ascent - b.padding.top - b.border.top;
             let bottom = piece.baseline + b.descent + b.padding.bottom + b.border.bottom;
             let (x, y) = (ox + b.offset.0 + piece.x, oy + b.offset.1 + top);

@@ -19,6 +19,8 @@ pub enum Limit {
     ImagePixels,
     /// The render options' `max_output_pixels`: pixels of a rendered image.
     OutputPixels,
+    /// The render options' `max_pages`: pages a document breaks into.
+    Pages,
 }
 
 impl Limit {
@@ -32,6 +34,7 @@ impl Limit {
             Self::TextBytes => "max_text_bytes",
             Self::ImagePixels => "max_image_pixels",
             Self::OutputPixels => "max_output_pixels",
+            Self::Pages => "max_pages",
         }
     }
 
@@ -45,6 +48,7 @@ impl Limit {
             Self::TextBytes => format!("more than {max} bytes of text"),
             Self::ImagePixels => format!("images decode to more than {max} pixels"),
             Self::OutputPixels => format!("the output is over {max} pixels"),
+            Self::Pages => format!("the document breaks into more than {max} pages"),
         }
     }
 }

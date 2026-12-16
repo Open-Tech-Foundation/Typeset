@@ -559,3 +559,25 @@ fn table_classes_set_layout_and_spacing() {
             .contains("ERR_TYPESET_UNSUPPORTED")
     );
 }
+
+#[test]
+fn orphans_and_widows_are_whole_line_counts() {
+    // 2 by default, inherited, and set by number or string in `style`.
+    let s = styles(
+        r##"{"type":"div","style":{"orphans":3,"widows":"4"},
+            "children":[{"type":"p"}]}"##,
+    );
+    let (div, p) = (s.get(0).unwrap(), s.get(1).unwrap());
+    assert_eq!((div.orphans, div.widows), (3, 4));
+    assert_eq!((p.orphans, p.widows), (3, 4));
+    assert_eq!((one("").orphans, one("").widows), (2, 2));
+    for bad in [r#"0"#, r#"1.5"#, r#""-2""#, r#""two""#] {
+        let e = error(&format!(
+            r##"{{"type":"div","style":{{"orphans":{bad}}}}}"##
+        ));
+        assert!(
+            e.starts_with("ERR_TYPESET_INVALID: style property \"orphans\""),
+            "{bad}: {e}"
+        );
+    }
+}

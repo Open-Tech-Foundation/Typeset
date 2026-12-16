@@ -48,11 +48,28 @@ pub struct Sides {
 }
 
 impl Sides {
-    pub(crate) fn horizontal(&self) -> f32 {
+    /// Sides of these sizes.
+    pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    /// All four sides `size`.
+    pub const fn all(size: f32) -> Self {
+        Self::new(size, size, size, size)
+    }
+
+    /// Left plus right.
+    pub fn horizontal(&self) -> f32 {
         self.left + self.right
     }
 
-    pub(crate) fn vertical(&self) -> f32 {
+    /// Top plus bottom.
+    pub fn vertical(&self) -> f32 {
         self.top + self.bottom
     }
 }
@@ -67,6 +84,9 @@ pub struct Page {
     /// The styles fragments point into: the tree's elements in document
     /// order, then the anonymous boxes layout made.
     pub styles: Vec<ComputedStyle>,
+    /// The page area: the page less its margins, where the root element is
+    /// laid out.
+    pub area: Rect,
     /// The page box: the whole page, holding the root element's fragment and
     /// `fixed` boxes.
     pub root: Fragment,
@@ -94,6 +114,15 @@ pub struct Fragment {
     /// It is positioned (`relative`, `absolute` or `fixed`) and so paints
     /// after its parent's other children.
     pub positioned: bool,
+    /// A `fixed` box: a child of the page box, placed on the whole page and
+    /// repeated on every page.
+    pub fixed: bool,
+    /// The box began on an earlier page: this piece has no top border,
+    /// padding or corners (`box-decoration-break: slice`).
+    pub cut_before: bool,
+    /// The box goes on to a later page: no bottom border, padding or
+    /// corners on this piece.
+    pub cut_after: bool,
 }
 
 impl Fragment {
@@ -107,6 +136,9 @@ impl Fragment {
             content: Content::None,
             children: Vec::new(),
             positioned: false,
+            fixed: false,
+            cut_before: false,
+            cut_after: false,
         }
     }
 
@@ -202,8 +234,14 @@ pub struct Text {
     /// Each span of the layout: its style and fonts. Spans of inline boxes'
     /// edges and atomic inlines are here too, with no stack.
     pub spans: Vec<TextSpan>,
-    /// Inline boxes with backgrounds or borders, to paint behind the text.
+    /// Inline boxes with backgrounds or borders, to paint behind the text,
+    /// and inline elements that are links or have an `id`, for their areas.
     pub boxes: Vec<InlineBox>,
+    /// The lines on this page: all of them, or those a page break left
+    /// here. Lines outside are not drawn.
+    pub lines: std::ops::Range<usize>,
+    /// Where `<PageNumber/>` and `<PageCount/>` are in [`text`](Self::text).
+    pub placeholders: Vec<Placeholder>,
 }
 
 /// One span of a paragraph.
@@ -222,6 +260,16 @@ pub struct TextSpan {
     /// `position: relative` on inline elements moves their text without
     /// moving the line), applied when painting.
     pub offset: (f32, f32),
+}
+
+/// A page placeholder's place in its paragraph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placeholder {
+    /// `Some(n)` for the tree's `n`th `<PageNumber/>` (from 0, in document
+    /// order); `None` for a `<PageCount/>`.
+    pub number: Option<usize>,
+    /// The text it reads, in the paragraph.
+    pub range: std::ops::Range<usize>,
 }
 
 /// A decoration a span draws.

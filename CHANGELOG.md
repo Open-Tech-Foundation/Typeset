@@ -9,6 +9,37 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset:** `render_pdf` and `PdfOptions` (docs/PLAN.md T5): the
+  tree on as many pages as it needs, written through otf-pdf 0.4. Page
+  size, margins (`Sides`) and `max_pages` are options, with `a4` and
+  `letter` presets; fonts go in once with `add_font`, and PNG and upright
+  JPEG images pass through as their files. `a href` becomes a link, to a
+  URL or to the position of the element with that `id` (a jump to an id
+  no page shows is `ERR_TYPESET_INVALID`); h1–h6 become nested bookmarks;
+  `title` and `author` go in the document info, and the root's `lang` is
+  the document language. The same input writes the same bytes. Behind the
+  `pdf` feature, on by default. `PageOptions` gains `margins` and
+  `max_pages`, and `render_scenes` now gives one scene per page.
+  Checked by a 40-page statement (four goldens: `statement-pages`, an
+  overview of every page, and `statement-page-1`, `-2` and `-40`), whose
+  text reads back through otf-pdf in order on every page, and by the
+  invoice and report as PDF. The render fuzz target also paginates and
+  writes PDF.
+- **otf-typeset-layout:** pagination: `layout_pages` and `Pages`. Blocks
+  break between lines with `orphans` and `widows` (2 by default), headings
+  keep with what follows, `break-before`, `break-after` and `break-inside`
+  work, table rows break between rows with `thead` and `tfoot` repeated and
+  a row kept whole unless taller than a page, flex columns break between
+  items and a flex row moves whole. A box cut by a break loses its border,
+  radius and padding at the cut and runs to the page area's foot, as Chrome
+  draws it. `fixed` boxes repeat on every page, placed on the whole sheet;
+  `<PageNumber/>` and `<PageCount/>` are filled in after pagination, and in
+  a `fixed` box show each page's own number. `LayoutOptions::margins`;
+  `Page::area`; `Fragment::{fixed, cut_before, cut_after}`;
+  `Text::{lines, placeholders}`.
+- **otf-typeset-style:** `orphans` and `widows` in `style` objects
+  (inherited, whole numbers from 1).
+- **otf-typeset-tree:** `Limit::Pages` (`max_pages`).
 - **release:** the crates are ready for 0.1.0. Each package holds only its
   sources, README, LICENSE and NOTICE (no tests, goldens, fixtures or
   fonts); descriptions say what 0.1.0 does (SVG and images; PDF next). A
@@ -159,6 +190,15 @@ versioning: [SemVer](https://semver.org/).
   what CSS specifies.
 
 ### Changed
+- **docs:** the top-level README follows the other Open Tech Foundation
+  projects' layout: why Typeset, a comparison with Satori and react-pdf,
+  what it does, install and features, crates, docs and tasks.
+- **otf-typeset:** `render_scenes` gives one scene per page; `Painted` and
+  the one-page `paint` are gone (pages are painted through one font and
+  image registry, shared by every page of a document).
+- **build:** otf-pdf 0.4.0 for `render_pdf`. Its Brotli decoder (through
+  otf-compress) brings `alloc-no-stdlib`, under BSD-3-Clause; `deny.toml`
+  allows that licence for that one crate, as Fonts does.
 - **build:** 2D-Engine 0.3.0 (`draw`, `geom`, `color`, `scene`, `cpu`),
   the golden harness pinned to its release commit. 2D-Engine now reads
   fonts through `otf-fonts-core` 0.7, Typeset's own copy, so a face is

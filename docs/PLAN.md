@@ -145,10 +145,27 @@ script; neither Tailwind nor Node is needed at build or run time.
   page, and a row stays whole unless it is taller than a page.
 - **Flex:** columns break between items; a flex row moves to the next page
   whole.
-- **Explicit breaks** come from the `break-*` classes.
+- **Explicit breaks** come from the `break-*` classes. `break-*-left`,
+  `-right`, `-recto` and `-verso` break to the next page, as `page` does:
+  pages have no sides yet.
 - **Pages:** page size and margins are render options. `fixed` boxes repeat on
   every page (D6), and page placeholders are filled in after all pages are
   known (D7).
+- **How:** the flow is laid out once at the page area's width, then cut into
+  pages at break points: between lines, and between in-flow siblings
+  (blocks, flex column items, grid rows, table rows). A table row, a
+  `thead` or `tfoot`, an inline block, a flex row, an image or a transformed
+  box moves whole; a box taller than a page breaks inside it as a last
+  resort, and cuts through it if nothing else fits. A box cut by a break has
+  no border, radius or padding at the cut, and runs to the foot of the page
+  area, as Chrome draws it (`box-decoration-break: slice`). A margin at a
+  break is dropped.
+- **Placeholders:** `<PageNumber/>` and `<PageCount/>` are laid out with a
+  guess, the flow is paginated, and the pass repeats with the real numbers
+  until they stop changing (at most three passes). In a `fixed` box they
+  take each page's own number.
+- **Limits:** `max_pages`, 1,000 by default, is `ERR_TYPESET_LIMIT` when the
+  flow needs more pages.
 
 ## 6. Output
 
@@ -190,7 +207,10 @@ two apart means a Tailwind update never touches the contract crate.
 
 **Allowed dependencies:** `otf-fonts` 0.7+, `otf-2d-engine-{geom,color,scene,draw}`,
 `otf-2d-engine-cpu` and `otf-pixels` (feature `raster`), `otf-2d-engine-svg`
-(feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
+(feature `svg`), `otf-pdf` 0.4+ with `write` (feature `pdf`). Nothing else at
+run time. `otf-pdf` reads compressed streams with `otf-compress`, whose Brotli
+decoder brings `alloc-no-stdlib` (BSD-3-Clause): `deny.toml` allows that
+licence for that one crate, as Fonts does.
 
 **Where the 2D-Engine crates come from:**
 - `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.3.0; use
@@ -213,7 +233,7 @@ two apart means a Tailwind update never touches the contract crate.
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
-| PDF | A release on 2D-Engine 0.3 and otf-fonts 0.7. `otf-pdf-write` 0.3.0 still depends on 2D-Engine 0.1 and otf-fonts 0.3, so its `Scene` is a different type from the 0.3 scenes Typeset paints, and both generations would be built | T5 |
+| PDF | A release on 2D-Engine 0.3 and otf-fonts 0.7. *Done:* otf-pdf 0.4.0, one copy of each with Typeset's | T5 |
 
 ## 9. Tasks
 
@@ -246,6 +266,13 @@ two apart means a Tailwind update never touches the contract crate.
 - **T5 — Pages and PDF.** Fragmentation, repeating `fixed` boxes and `thead`,
   page placeholders, links, bookmarks, metadata, `render_pdf`. *Check:* 40-page
   statement golden. Every page's text extracts back through otf-pdf in order.
+  *Done:* `render_pdf` writes the statement as 40 letter pages; four
+  goldens (an overview of every page, and pages 1, 2 and 40) render byte
+  for byte; each page's text reads back through otf-pdf in order, with the
+  repeated header, table head and foot, and "Page k of 40". The invoice and
+  report render as one-page PDFs whose pixels match their image output.
+  Links, `#id` jumps, h1–h6 bookmarks, title, author and `lang` are checked
+  by reading the PDF back.
 - **T6 — Hardening.** Fuzzing the whole pipeline, limits under hostile trees,
   committed benches against react-pdf, Satori and Takumi on the same templates.
 - **T7 — Agent corpus.** A committed set of templates written by AI agents

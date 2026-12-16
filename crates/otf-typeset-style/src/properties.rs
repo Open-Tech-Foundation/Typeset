@@ -170,6 +170,17 @@ fn line_clamp(text: &str) -> Result<LineClamp, String> {
     }
 }
 
+/// `orphans` and `widows`: a positive whole number of lines.
+fn line_count(name: &'static str) -> impl Fn(&str) -> Result<u32, String> {
+    move |text| match values::number(text.trim()) {
+        Some(n) if n >= 1.0 && n.fract() == 0.0 && n <= 10_000.0 => Ok(n as u32),
+        _ => Err(format!(
+            "\"{}\" is not a line count for {name}",
+            text.trim()
+        )),
+    }
+}
+
 fn decoration(text: &str) -> Result<Decoration, String> {
     let mut decoration = Decoration::default();
     for word in values::words(text) {
@@ -305,6 +316,8 @@ properties! {
     BreakBefore { field: break_before, ty: BreakBetween, css: "break-before", initial: BreakBetween::Auto, inherited: false, parse: keyword_of(BREAK_BETWEEN, "break-before") },
     BreakAfter { field: break_after, ty: BreakBetween, css: "break-after", initial: BreakBetween::Auto, inherited: false, parse: keyword_of(BREAK_BETWEEN, "break-after") },
     BreakInside { field: break_inside, ty: BreakInside, css: "break-inside", initial: BreakInside::Auto, inherited: false, parse: keyword_of(BREAK_INSIDE, "break-inside") },
+    Orphans { field: orphans, ty: u32, css: "orphans", initial: 2, inherited: true, parse: line_count("orphans") },
+    Widows { field: widows, ty: u32, css: "widows", initial: 2, inherited: true, parse: line_count("widows") },
 }
 
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
@@ -444,6 +457,8 @@ pub(crate) fn unitless(name: &str) -> bool {
             | "flex"
             | "font-weight"
             | "line-clamp"
+            | "orphans"
+            | "widows"
             | "scale"
     )
 }
