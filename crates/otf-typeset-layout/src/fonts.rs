@@ -228,6 +228,11 @@ impl<'f> FontCache<'f> {
         }
     }
 
+    /// Whether there is no face at all to set text in.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.fonts.collection().faces().next().is_none()
+    }
+
     /// The stack for `style`'s fonts, covering `text` where any face can.
     pub(crate) fn stack(&mut self, style: &ComputedStyle, text: &str) -> Result<Rc<Stack>, Error> {
         let key = style_key(style);

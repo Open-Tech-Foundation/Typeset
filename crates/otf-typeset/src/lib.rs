@@ -305,6 +305,15 @@ impl Laid {
     }
 }
 
+/// Without `raster`, images cannot be read.
+#[cfg(not(feature = "raster"))]
+pub(crate) fn no_raster_sizer(
+    _: usize,
+    _: &otf_typeset_tree::ImageSource,
+) -> Result<(f32, f32), Error> {
+    Err(Error::unsupported("images need the `raster` feature"))
+}
+
 /// Styles and lays `tree` out: on one page, or broken into pages.
 /// `raster` is the scale and pixel limit of image output, checked first.
 pub(crate) fn lay_out(
@@ -329,9 +338,7 @@ pub(crate) fn lay_out(
             .ok_or_else(|| Error::invalid("image: not decoded"))
     };
     #[cfg(not(feature = "raster"))]
-    let sizer = |_: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
-        Err(Error::unsupported("images need the `raster` feature"))
-    };
+    let sizer = no_raster_sizer;
     let layout_options = otf_typeset_layout::LayoutOptions::new(width, height)
         .image_size(&sizer)
         .margins(m);

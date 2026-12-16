@@ -37,15 +37,15 @@ fuzz_target!(|data: &[u8]| {
             let pages = PageOptions::new((w, h))
                 .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
                 .max_pages(16);
-            // `validate` finds first what rendering stops at, and finds
-            // nothing only when rendering gets to layout.
+            // `validate` finds first what rendering stops at; when it finds
+            // nothing, only the page limit can stop rendering.
             let found = validate(&tree, r, &pages);
             match render_scenes(&tree, r, &pages) {
-                Err(e) => {
-                    if let Some(first) = found.first() {
-                        assert_eq!(e.to_string(), first.to_string());
-                    }
-                }
+                Err(e) => match found.first() {
+                    Some(first) => assert_eq!(e.to_string(), first.to_string()),
+                    // Past every check, only what needs the layout fails.
+                    None => assert_eq!(e.limit(), Some(otf_typeset::Limit::Pages), "{e}"),
+                },
                 Ok(_) => assert!(found.is_empty(), "rendered, but {}", found[0]),
             }
             // The SVG writer reads the same scene: whatever it is given, it

@@ -17,6 +17,7 @@ Classes are Tailwind CSS 4.3.5's, with its default theme; they give the CSS Tail
 - [Style properties](#style-properties)
 - [Page sizes](#page-sizes)
 - [Limits](#limits)
+- [Checked only when rendering](#checked-only-when-rendering)
 - [Not supported, and what to do instead](#not-supported-and-what-to-do-instead)
 
 ## Nodes
@@ -371,6 +372,13 @@ Going over one is `ERR_TYPESET_LIMIT`, naming it. Each can be set.
 | `max_image_pixels` | 100,000,000 | `PageOptions` | pixels of all images, decoded (each key counts once) |
 | `max_pages` | 1,000 | `PageOptions` | pages a document breaks into |
 | `max_output_pixels` | 64,000,000 | `ImageOptions` | pixels of a rendered image, after scaling |
+
+## Checked only when rendering
+
+`validate` reports every other problem. These two need the layout itself:
+
+- more pages than `max_pages` (`ERR_TYPESET_LIMIT`);
+- an `#id` link whose target lands on no page, such as a `hidden` element (`ERR_TYPESET_INVALID`).
 
 ## Not supported, and what to do instead
 

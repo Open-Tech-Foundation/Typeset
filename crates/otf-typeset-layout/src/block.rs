@@ -196,6 +196,27 @@ fn clamp(value: f32, min: Option<f32>, max: Option<f32>, floor: f32) -> f32 {
 }
 
 impl<'a, 'b> Ctx<'a, 'b> {
+    /// A context with nothing laid out yet.
+    pub(crate) fn new(
+        styles: &'a [ComputedStyle],
+        langs: &'a [Option<String>],
+        anchors: &'a std::collections::HashSet<usize>,
+        fonts: &'a crate::Fonts,
+    ) -> Self {
+        Self {
+            styles,
+            langs,
+            anchors,
+            fonts: FontCache::new(fonts),
+            path: NodePath::new(),
+            intrinsic: HashMap::new(),
+            pending: vec![Vec::new()],
+            laid: HashMap::new(),
+            next_placeholder: 0,
+            decorations: Vec::new(),
+        }
+    }
+
     pub(crate) fn style(&self, index: usize) -> &'a ComputedStyle {
         self.styles.get(index).unwrap_or_else(|| initial_style())
     }

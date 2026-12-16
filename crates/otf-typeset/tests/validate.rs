@@ -286,14 +286,16 @@ fn validate_and_render_agree_on_the_fuzz_corpus() {
                     assert_eq!(Diagnostic::from(&e), *first, "{}", input.display());
                 }
                 None => {
-                    // The checks before layout pass when rendering too.
-                    let area = (w - w / 20.0, h - h / 5.0);
-                    otf_typeset_style::compute(
-                        &t,
-                        &r.theme,
-                        otf_typeset_style::Media::new(area.0, area.1),
-                    )
-                    .unwrap_or_else(|e| panic!("{}: validate passed, but {e}", input.display()));
+                    // Rendering gets past every check: only what needs
+                    // the layout is left, here the page limit.
+                    if let Err(e) = render_scenes(&t, &r, &pages) {
+                        assert_eq!(
+                            e.limit(),
+                            Some(otf_typeset::Limit::Pages),
+                            "{}: validate passed, but {e}",
+                            input.display()
+                        );
+                    }
                 }
             }
         }
@@ -303,40 +305,130 @@ fn validate_and_render_agree_on_the_fuzz_corpus() {
             assert_eq!(e.to_string(), first.to_string(), "{}", input.display());
         }
     }
+    eprintln!("{checked} trees, {refused} refused");
     assert!(
         checked > 0 && refused > 0,
         "{checked} trees, {refused} refused"
     );
 }
 
-/// What only layout or drawing refuses passes `validate`, and the render
-/// error carries its hint all the same.
+/// What layout decides from the tree and its styles (inline alignment,
+/// table structure and borders, a paragraph's language and direction,
+/// blending, fonts) is reported by `validate` too, with its hint, and is
+/// the error rendering stops at.
 #[test]
-fn layout_errors_carry_hints_too() {
+fn layout_checks_are_validated() {
     let r = resources();
     let page = PageOptions::new((400.0, 300.0));
-    for (json, subject_in_hint) in [
+    let span = |attrs: &str| {
+        format!(
+            r##"{{"type": "p", "lang": "en", "children": [{{"type": "span", {attrs} "children": [{{"type": "#text", "text": "a"}}]}}]}}"##
+        )
+    };
+    let cases: Vec<(String, &str, &str)> = vec![
+        (span(r#""className": "align-top","#), "p > span[1]", "align-middle"),
         (
-            r##"{"type": "p", "children": [{"type": "span", "className": "align-top", "children": [{"type": "#text", "text": "a"}]}]}"##,
+            r##"{"type": "p", "children": [{"type": "span", "className": "inline-block h-4 w-4 align-bottom"}]}"##.into(),
+            "p > span[1]",
             "align-middle",
         ),
         (
-            r##"{"type": "p", "lang": "en", "children": [{"type": "span", "lang": "fr", "children": [{"type": "#text", "text": "a"}]}]}"##,
-            "block",
+            r##"{"type": "p", "children": [{"type": "span", "className": "align-super", "children": [{"type": "span", "className": "align-middle", "children": [{"type": "#text", "text": "x"}]}]}]}"##.into(),
+            "p > span[1] > span[1]",
+            "outermost",
         ),
+        (span(r#""className": "align-text-top","#), "p > span[1]", "align-super"),
+        (span(r#""lang": "fr","#), "p > span[1]", "on a block"),
+        (span(r#""dir": "rtl","#), "p > span[1]", "on a block"),
         (
-            r##"{"type": "table", "children": [{"type": "#text", "text": "a"}]}"##,
+            r##"{"type": "table", "children": [{"type": "#text", "text": "a"}]}"##.into(),
+            "table > #text[1]",
             "anonymous",
         ),
         (
-            r##"{"type": "div", "className": "mix-blend-multiply h-4 bg-red-500"}"##,
+            r##"{"type": "table", "className": "border-collapse", "children": [{"type": "tr", "children": [{"type": "td", "className": "border border-dashed"}]}]}"##.into(),
+            "table",
+            "border-separate",
+        ),
+        (
+            r##"{"type": "div", "className": "mix-blend-multiply h-4 bg-red-500"}"##.into(),
+            "div",
             "normal blending",
         ),
-    ] {
+    ];
+    for (json, path, in_hint) in &cases {
         let t = tree(json);
-        assert_eq!(validate(&t, &r, &page), [], "{json}");
+        let found = validate(&t, &r, &page);
+        assert_eq!(found.len(), 1, "{json}: {found:#?}");
+        assert_eq!(found[0].path.as_deref(), Some(*path), "{json}");
+        let hint = found[0]
+            .hint
+            .as_deref()
+            .unwrap_or_else(|| panic!("no hint: {json}"));
+        assert!(hint.contains(in_hint), "{json}: {hint}");
         let e = render_scenes(&t, &r, &page).unwrap_err();
-        let hint = e.hint().unwrap_or_else(|| panic!("no hint: {e}"));
-        assert!(hint.contains(subject_in_hint), "{json}: {hint}");
+        assert_eq!(e.to_string(), found[0].to_string(), "{json}");
+        let e = render_pdf(&t, &r, &PdfOptions::new((400.0, 300.0))).unwrap_err();
+        assert_eq!(e.to_string(), found[0].to_string(), "{json}");
     }
+    // All of them in one tree: every one reported, in document order.
+    let all = format!(
+        r##"{{"type": "div", "children": [{}]}}"##,
+        cases
+            .iter()
+            .map(|(j, ..)| j.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let found = validate(&tree(&all), &r, &page);
+    assert_eq!(found.len(), cases.len(), "{found:#?}");
+    assert_eq!(
+        render_scenes(&tree(&all), &r, &page)
+            .unwrap_err()
+            .to_string(),
+        found[0].to_string()
+    );
+}
+
+/// Text with no font to set it in: one diagnostic for the document, not
+/// one per paragraph.
+#[test]
+fn no_fonts_is_validated_once() {
+    let mut r = otf_typeset::Resources::new();
+    r.fonts.set_bundled(false);
+    let page = PageOptions::new((400.0, 300.0));
+    let t = tree(
+        r##"{"type": "div", "children": [{"type": "p", "children": [{"type": "#text", "text": "a"}]},
+            {"type": "p", "children": [{"type": "#text", "text": "b"}]}]}"##,
+    );
+    let found = validate(&t, &r, &page);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0].message.starts_with("no fonts"));
+    assert_eq!(found[0].path, None);
+    assert_eq!(
+        render_scenes(&t, &r, &page).unwrap_err().to_string(),
+        found[0].to_string()
+    );
+    // Boxes with no text need no font.
+    let t = tree(
+        r##"{"type": "div", "className": "h-4 bg-red-500", "children": [{"type": "#text", "text": "  "}]}"##,
+    );
+    assert_eq!(validate(&t, &r, &page), []);
+    assert!(render_scenes(&t, &r, &page).is_ok());
+}
+
+/// Only what needs the layout is left to rendering: more pages than
+/// `max_pages`, and a link to an id that lands on no page.
+#[test]
+fn only_layout_results_are_render_only() {
+    let r = resources();
+    let tall = r##"{"type": "div", "className": "h-[2000px]"}"##;
+    let options = PdfOptions::new((400.0, 300.0)).max_pages(2);
+    assert_eq!(validate(&tree(tall), &r, &options), []);
+    let e = render_pdf(&tree(tall), &r, &options).unwrap_err();
+    assert_eq!(e.limit(), Some(otf_typeset::Limit::Pages));
+    let hidden = r##"{"type": "div", "children": [{"type": "a", "href": "#x", "children": [{"type": "#text", "text": "go"}]},
+        {"type": "div", "id": "x", "className": "hidden"}]}"##;
+    assert_eq!(validate(&tree(hidden), &r, PdfOptions::letter()), []);
+    assert!(render_pdf(&tree(hidden), &r, &PdfOptions::letter()).is_err());
 }

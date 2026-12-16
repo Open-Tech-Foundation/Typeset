@@ -180,6 +180,19 @@ impl<'a, 'b> Ctx<'a, 'b> {
             && (matches!(b.kind, BoxKind::Table(_)) || style.display == Display::TableCell)
     }
 
+    /// For a collapsing table: resolves its borders as layout will, for
+    /// the styles it refuses there (dashed and dotted lines).
+    pub(crate) fn check_collapsed(&self, table: &'b BoxNode) -> Result<(), Error> {
+        let BoxKind::Table(parts) = &table.kind else {
+            return Ok(());
+        };
+        if self.style(table.style).border_collapse != BorderCollapse::Collapse {
+            return Ok(());
+        }
+        let (rows, groups, ncols) = self.rows(parts);
+        self.resolve_lines(table, &rows, &groups, ncols).map(|_| ())
+    }
+
     /// Rows in display order (the first header group first, the first
     /// footer group last) and their groups.
     fn rows(&self, parts: &'b [BoxNode]) -> (Vec<Row<'b>>, Vec<Group<'b>>, usize) {

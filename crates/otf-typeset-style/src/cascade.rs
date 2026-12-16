@@ -123,13 +123,24 @@ pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error
 /// # Ok::<(), otf_typeset_tree::Error>(())
 /// ```
 pub fn check(tree: &Tree, theme: &Theme, media: Media) -> Vec<Error> {
+    compute_checked(tree, theme, media).1
+}
+
+/// [`check`], with the styles computed without what failed: each class or
+/// property at fault left out. `None` when nothing can be computed (the
+/// theme's own page style is bad). For checking what comes after styling
+/// as well, in one pass.
+pub fn compute_checked(tree: &Tree, theme: &Theme, media: Media) -> (Option<Styles>, Vec<Error>) {
     let mut problems = Vec::new();
     // Collecting, the run records each problem and goes on without the
     // class or property at fault; it only stops where nothing can follow.
-    if let Err(e) = run(tree, theme, media, Some(&mut problems)) {
-        problems.push(e);
+    match run(tree, theme, media, Some(&mut problems)) {
+        Ok(styles) => (Some(styles), problems),
+        Err(e) => {
+            problems.push(e);
+            (None, problems)
+        }
     }
-    problems
 }
 
 /// [`compute`], or with `problems` [`check`]: the same steps either way, so

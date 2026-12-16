@@ -212,18 +212,21 @@ pub(crate) fn json_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// Every problem rendering `tree` would stop at before layout, in the
-/// order rendering meets them: the options (scale, page size, output
-/// pixels, margins), then the tree in document order (within an element:
-/// its SVG attributes, its classes as written, its `style` properties),
-/// then its images.
+/// Every problem rendering `tree` would stop at that the tree, its styles,
+/// the images and the fonts decide, in the order rendering meets them: the
+/// options (scale, page size, output pixels, margins), then the tree in
+/// document order (within an element: its SVG attributes, its classes as
+/// written, its `style` properties), then its images, then what layout
+/// checks before measuring (table structure and collapsed borders, an
+/// inline element's `lang` and `dir`, `vertical-align` on inline boxes,
+/// `mix-blend-*`, SVG paint and paths, text with no font).
 ///
-/// Empty means rendering gets to layout; layout can still refuse some
-/// things only it sees, such as an inline `lang` that differs from its
-/// paragraph's (those errors carry hints too). Otherwise the first
-/// diagnostic is the error [`render_image`](crate::render_image),
-/// [`render_svg`](crate::render_svg) or [`render_pdf`](crate::render_pdf)
-/// returns with the same options.
+/// The first diagnostic is the error
+/// [`render_image`](crate::render_image), [`render_svg`](crate::render_svg)
+/// or [`render_pdf`](crate::render_pdf) returns with the same options.
+/// Empty means rendering can fail only on what needs the layout: more
+/// pages than `max_pages`, or an `#id` link whose target lands on no
+/// page.
 ///
 /// ```
 /// use otf_typeset::{PageOptions, PageSize, Resources, validate};
@@ -341,18 +344,49 @@ pub(crate) fn before_layout(
         return Ok(None);
     }
     let media = Media::new(area.0, area.1);
-    // Checking needs no styles: only rendering goes on to layout.
+    let checking = problems.is_some();
+    // Checking computes the styles without what failed, to check layout's
+    // part as well.
     let styles = match &mut problems {
         Some(p) => {
-            p.extend(otf_typeset_style::check(tree, &resources.theme, media));
-            None
+            let (styles, found) = otf_typeset_style::compute_checked(tree, &resources.theme, media);
+            p.extend(found);
+            styles
         }
         None => Some(otf_typeset_style::compute(tree, &resources.theme, media)?),
     };
     #[cfg(feature = "raster")]
-    let decoded = crate::images::decode(tree, resources, options.max_image_pixels, problems)?;
+    let decoded = crate::images::decode(
+        tree,
+        resources,
+        options.max_image_pixels,
+        problems.as_deref_mut(),
+    )?;
     #[cfg(not(feature = "raster"))]
-    let decoded = HashMap::new();
+    let decoded: HashMap<usize, DecodedImage> = HashMap::new();
+    if checking {
+        // What layout decides before measuring: rendering checks it in
+        // `otf_typeset_layout::layout`, in the same order.
+        if let (Some(styles), Some(p)) = (&styles, problems) {
+            #[cfg(feature = "raster")]
+            let sizer =
+                |node: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
+                    // An image that failed to decode is reported already.
+                    Ok(decoded
+                        .get(&node)
+                        .map_or((1.0, 1.0), |d| (d.width as f32, d.height as f32)))
+                };
+            #[cfg(not(feature = "raster"))]
+            let sizer = crate::no_raster_sizer;
+            p.extend(otf_typeset_layout::check(
+                tree,
+                styles,
+                &resources.fonts,
+                &sizer,
+            ));
+        }
+        return Ok(None);
+    }
     Ok(styles.map(|styles| Ready {
         area,
         styles,

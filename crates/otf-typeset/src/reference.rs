@@ -229,6 +229,7 @@ impl Supported {
             "Style properties",
             "Page sizes",
             "Limits",
+            "Checked only when rendering",
             "Not supported, and what to do instead",
         ] {
             let anchor: String = heading
@@ -404,6 +405,14 @@ impl Supported {
                 l.what
             );
         }
+        let _ = writeln!(
+            o,
+            "\n## Checked only when rendering\n\n\
+             `validate` reports every other problem. These two need the layout itself:\n\n\
+             - more pages than `max_pages` (`ERR_TYPESET_LIMIT`);\n\
+             - an `#id` link whose target lands on no page, such as a `hidden` element \
+             (`ERR_TYPESET_INVALID`)."
+        );
         let _ = writeln!(
             o,
             "\n## Not supported, and what to do instead\n\n\

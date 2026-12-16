@@ -59,6 +59,17 @@ versioning: [SemVer](https://semver.org/).
   node `path`, the `subject` at fault (class, property, tag or
   attribute), `message`, `hint` and `limit`, and `to_json` /
   `list_to_json`. `ValidateOptions` comes from any options type.
+- **otf-typeset, otf-typeset-layout:** `validate` also reports what
+  layout checks before measuring: misplaced table content and dashed or
+  dotted collapsed borders, an inline element's `lang` or `dir` that
+  differs from its paragraph's, `align-top`, `align-bottom`,
+  `align-text-top`/`-bottom` on text and nested `align-middle` on inline
+  boxes, `mix-blend-*`, SVG paint and paths, images without the `raster`
+  feature, and text with no font. Layout makes the same checks first,
+  through `otf_typeset_layout::check`'s code, so render errors stay the
+  first diagnostic. Only more pages than `max_pages` and an `#id` link to
+  no page are left to rendering. `otf_typeset_style::compute_checked`
+  computes styles without what failed, for checking past it.
 - **otf-typeset-tree, otf-typeset-style:** a hint table for every known
   gap: tags and attributes (`otf_typeset_tree::gaps`), classes, variants,
   `style` properties and what only layout refuses
@@ -86,6 +97,10 @@ versioning: [SemVer](https://semver.org/).
   `compute` would stop at; `reference::check_class` for one class.
 
 ### Changed
+- **otf-typeset-layout:** `mix-blend-*` other than `normal` is refused on
+  every element with a box, inline ones included, when the box tree is
+  built; inline boxes ignored it before. Text with no font is one error
+  for the document, with no node path.
 - **otf-typeset-tree:** errors' hints move from the message into
   `hint()`: `property "class" on <p> (use "className")` is now
   `property "class" on <p>`, with the hint "Use `className`.", and so for

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use otf_2d_engine_draw::parse_path;
 use otf_typeset_style::{
-    ComputedStyle, Direction, Display, Position, Styles, VerticalAlign, svg_paint,
+    BlendMode, ComputedStyle, Direction, Display, Position, Styles, VerticalAlign, svg_paint,
 };
 use otf_typeset_tree::{
     Error, ImageSource, Node, NodePath, Paint, Segment, Shape, ShapeKind, Text, Tree, Vector,
@@ -157,6 +157,9 @@ pub(crate) struct Builder<'a> {
     /// Elements that are links or have an `id`: their inline boxes are
     /// kept, so their areas are known.
     pub anchors: std::collections::HashSet<usize>,
+    /// When checking: the problems met, each skipped so building goes on.
+    /// `None` stops at the first.
+    pub problems: Option<Vec<Error>>,
 }
 
 /// What one child turns into.
@@ -184,6 +187,25 @@ impl<'a> Builder<'a> {
             numbers,
             next_number: 0,
             anchors: std::collections::HashSet::new(),
+            problems: None,
+        }
+    }
+
+    /// A problem, at the current node unless it names its own: kept when
+    /// checking, so the caller goes on without what failed; returned
+    /// otherwise.
+    fn report(&mut self, error: Error) -> Result<(), Error> {
+        let error = if error.path().is_some() {
+            error
+        } else {
+            error.at(&self.path)
+        };
+        match &mut self.problems {
+            Some(problems) => {
+                problems.push(error);
+                Ok(())
+            }
+            None => Err(error),
         }
     }
 
@@ -322,6 +344,15 @@ impl<'a> Builder<'a> {
             self.skip_children(node);
             return Ok(Built::None);
         }
+        if style.mix_blend_mode != BlendMode::Normal && style.opacity > 0.0 {
+            self.report(
+                Error::unsupported(
+                    "mix-blend-mode other than normal (2D-Engine composites source-over only)",
+                )
+                .with_subject("mix-blend-mode")
+                .with_hint(otf_typeset_style::gaps::layout_hint("mix-blend-mode")),
+            )?;
+        }
         let id = self.id();
         let make = |kind, out_of_flow| BoxNode {
             id,
@@ -333,7 +364,13 @@ impl<'a> Builder<'a> {
         };
         let kind = match node {
             Node::Image(image) => {
-                let (width, height) = (self.image_size)(index, &image.src)?;
+                let (width, height) = match (self.image_size)(index, &image.src) {
+                    Ok(size) => size,
+                    Err(e) => {
+                        self.report(e)?;
+                        (0.0, 0.0)
+                    }
+                };
                 BoxKind::Image {
                     node: index,
                     width,
@@ -377,18 +414,22 @@ impl<'a> Builder<'a> {
                     {
                         // The line box's top and bottom come out of
                         // layout_spans after every span is placed.
-                        return Err(Error::unsupported(
-                            "vertical-align: top or bottom (align-top, align-bottom)",
-                        )
-                        .with_hint(otf_typeset_style::gaps::layout_hint("align-top")));
+                        self.report(
+                            Error::unsupported(
+                                "vertical-align: top or bottom (align-top, align-bottom)",
+                            )
+                            .with_hint(otf_typeset_style::gaps::layout_hint("align-top")),
+                        )?;
                     }
                     if blocks {
                         // A block inside an inline element: the element
                         // becomes a block, a simplification of CSS's split.
                         self.flow(items, index)
                     } else {
-                        if let Some(parent) = parent {
-                            self.same_paragraph(index, parent)?;
+                        if let Some(parent) = parent
+                            && let Err(e) = self.same_paragraph(index, parent)
+                        {
+                            self.report(e)?;
                         }
                         let mut all = vec![InlineItem::Open {
                             style: index,
@@ -413,10 +454,10 @@ impl<'a> Builder<'a> {
         if atomic && matches!(vertical_align, VerticalAlign::Top | VerticalAlign::Bottom) {
             // The line box's top and bottom come out of layout_spans, after
             // the atom's place on the baseline is fixed.
-            return Err(Error::unsupported(
-                "vertical-align: top or bottom (align-top, align-bottom)",
-            )
-            .with_hint(otf_typeset_style::gaps::layout_hint("align-top")));
+            self.report(
+                Error::unsupported("vertical-align: top or bottom (align-top, align-bottom)")
+                    .with_hint(otf_typeset_style::gaps::layout_hint("align-top")),
+            )?;
         }
         Ok(match (display, &b.kind) {
             (Display::InlineBlock | Display::Inline, _) => {
@@ -467,7 +508,9 @@ impl<'a> Builder<'a> {
                 if blank {
                     continue;
                 }
-                return Err(misplaced("text", &self.path));
+                let e = misplaced("text", &self.path);
+                self.report(e)?;
+                continue;
             }
             let col_span = match child {
                 Node::Element(e) => e.col_span.unwrap_or(1).max(1),
@@ -490,12 +533,15 @@ impl<'a> Builder<'a> {
                     };
                     if !fits || b.out_of_flow {
                         let what = format!("<{}> with display {display:?}", child.name());
-                        return Err(misplaced(&what, &self.path));
+                        let e = misplaced(&what, &self.path);
+                        self.report(e)?;
+                        continue;
                     }
                     out.push((b, col_span));
                 }
                 Built::Inline(_) => {
-                    return Err(misplaced(&format!("inline <{}>", child.name()), &self.path));
+                    let e = misplaced(&format!("inline <{}>", child.name()), &self.path);
+                    self.report(e)?;
                 }
             }
         }
@@ -504,7 +550,7 @@ impl<'a> Builder<'a> {
 
     /// Reads every paint value and path in an `svg` now, so a bad one fails
     /// with the path of the shape it is on, not when painting.
-    fn check_vector(&self, vector: &Vector) -> Result<(), Error> {
+    fn check_vector(&mut self, vector: &Vector) -> Result<(), Error> {
         let paint = |p: &Paint| -> Result<(), Error> {
             for (name, value) in [("fill", &p.fill), ("stroke", &p.stroke)] {
                 if let Some(text) = value {
@@ -515,18 +561,24 @@ impl<'a> Builder<'a> {
             }
             Ok(())
         };
-        paint(&vector.paint).map_err(|e| e.at(&self.path))?;
+        if let Err(e) = paint(&vector.paint) {
+            self.report(e)?;
+        }
         // Each shape with its path, children numbered among same-named
         // siblings, as validation numbers them.
         let mut stack: Vec<(&Shape, NodePath)> = Vec::new();
         push_shapes(&mut stack, &vector.children, &self.path);
         while let Some((shape, path)) = stack.pop() {
-            paint(&shape.paint).map_err(|e| e.at(&path))?;
+            if let Err(e) = paint(&shape.paint) {
+                self.report(e.at(&path))?;
+            }
             match &shape.kind {
                 ShapeKind::Path { d } => {
-                    parse_path(d).map_err(|why| {
-                        Error::invalid(format!("svg path \"{}\": {why}", short(d))).at(&path)
-                    })?;
+                    if let Err(why) = parse_path(d) {
+                        self.report(
+                            Error::invalid(format!("svg path \"{}\": {why}", short(d))).at(&path),
+                        )?;
+                    }
                 }
                 ShapeKind::Group { children } => push_shapes(&mut stack, children, &path),
                 _ => {}

@@ -128,13 +128,20 @@ script; neither Tailwind nor Node is needed at build or run time.
   `otf-typeset-tree`, classes, variants, `style` properties and what only
   layout refuses in `otf-typeset-style`. Errors carry the hint, render
   errors included.
-- `validate` runs the checks rendering makes before layout, in the same
-  order, but collects every problem instead of stopping: the first
-  diagnostic is always the error a render returns, an empty list means
-  rendering reaches layout. A test replays the fuzz corpus to keep them
-  in step, and the render fuzz target asserts it. Layout's own refusals
-  (an inline `lang`, `align-top` on an inline box, misplaced table
-  content, `mix-blend-*`) still come only from rendering.
+- `validate` runs every check the tree, its computed styles, the images
+  and the fonts decide, in the order rendering makes them, but collects
+  every problem instead of stopping: options, styles, images, then what
+  layout checks before measuring (table structure and collapsed borders,
+  an inline element's `lang` and `dir`, `vertical-align` on inline boxes,
+  `mix-blend-*`, SVG paint and paths, text with no font). The first
+  diagnostic is always the error a render returns. A test replays the
+  fuzz corpus to keep them in step, and the render fuzz target asserts it.
+- Only what needs the layout itself is left to rendering:
+  - more pages than `max_pages`;
+  - an `#id` link whose target lands on no page (a `hidden` element, say).
+
+  When `validate` finds nothing, rendering fails only for these (or when
+  an output writer does).
 - `docs/SUPPORTED.md`, `docs/supported.json` and `docs/tree.schema.json`
   are generated from the engine's tables, the class list by probing the
   class parser itself; `tsr ci` fails when they are stale, and `tsr
