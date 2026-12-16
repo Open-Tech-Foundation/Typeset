@@ -387,6 +387,8 @@ const ROOTS: &[&str] = &[
     "opacity",
     "z",
     "decoration",
+    "fill",
+    "stroke",
     "rotate",
     "scale-x",
     "scale-y",
@@ -1672,6 +1674,46 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 vec![(Target::Element, Effect::GradientColor(stop, color))],
                 sort(&[&name], count),
             )
+        }
+        "fill" => {
+            if neg {
+                return Ok(None);
+            }
+            if matches!(value, Value::Named(n) if n == "none") && modifier.is_none() {
+                return Ok(Some(one(Fill(values::Color::transparent()), &["fill"], 1)?));
+            }
+            let Some(color) = class.color(value, modifier)? else {
+                return Ok(None);
+            };
+            one(Fill(color), &["fill"], 1)?
+        }
+        "stroke" => {
+            if neg {
+                return Ok(None);
+            }
+            if modifier.is_none() {
+                let width = match value {
+                    Value::Named(n) if n == "none" => {
+                        return Ok(Some(one(
+                            Stroke(values::Color::transparent()),
+                            &["stroke"],
+                            1,
+                        )?));
+                    }
+                    Value::Named(n) => whole(n).map(|n| Length::Px(n as f32)),
+                    Value::Arbitrary(text) if values::color(text).is_err() => {
+                        Some(class.parse(values::stroke_width(text))?)
+                    }
+                    _ => None,
+                };
+                if let Some(width) = width {
+                    return Ok(Some(one(StrokeWidth(width), &["stroke-width"], 1)?));
+                }
+            }
+            let Some(color) = class.color(value, modifier)? else {
+                return Ok(None);
+            };
+            one(Stroke(color), &["stroke"], 1)?
         }
         "decoration" => {
             if neg {

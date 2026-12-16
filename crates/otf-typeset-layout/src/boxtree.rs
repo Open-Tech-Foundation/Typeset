@@ -2,8 +2,10 @@
 //! as CSS's display types make them, with anonymous blocks where inline and
 //! block content mix.
 
+use std::sync::Arc;
+
 use otf_typeset_style::{ComputedStyle, Direction, Display, Position, Styles, VerticalAlign};
-use otf_typeset_tree::{Error, ImageSource, Node, NodePath, Segment, Text, Tree};
+use otf_typeset_tree::{Error, ImageSource, Node, NodePath, Segment, Text, Tree, Vector};
 
 /// A box.
 #[derive(Debug)]
@@ -29,11 +31,13 @@ pub(crate) enum BoxKind {
     Inline(Vec<InlineItem>),
     /// A flex container and its items.
     Flex(Vec<BoxNode>),
-    /// An image, with its intrinsic size in CSS px.
+    /// An image or inline `svg`, with its intrinsic size in CSS px.
     Image {
         node: usize,
         width: f32,
         height: f32,
+        /// The `svg`, for a vector.
+        vector: Option<Arc<Vector>>,
     },
 }
 
@@ -52,6 +56,27 @@ pub(crate) enum InlineItem {
     OutOfFlow(BoxNode),
     /// A forced line break (`br`), in its parent's style.
     Break { style: usize },
+}
+
+/// An `svg`'s intrinsic size (its ratio, when only that is known): its
+/// `width` and `height`, the `viewBox`'s ratio for a missing one, and
+/// 300 × 150 without either, as in browsers. (With only a `viewBox`, its
+/// style is `width: 100%`, from otf-typeset-style.)
+fn vector_size(vector: &Vector) -> (f32, f32) {
+    let ratio = vector
+        .view_box
+        .map(|vb| vb.width / vb.height)
+        .filter(|r| r.is_finite() && *r > 0.0);
+    let (w, h) = match (vector.width, vector.height, ratio) {
+        (Some(w), Some(h), _) => (w, h),
+        (Some(w), None, Some(r)) => (w, w / r),
+        (None, Some(h), Some(r)) => (h * r, h),
+        (None, None, Some(_)) => vector
+            .view_box
+            .map_or((300.0, 150.0), |vb| (vb.width, vb.height)),
+        (w, h, None) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
+    };
+    (w as f32, h as f32)
 }
 
 /// The intrinsic size of an image, in CSS px.
@@ -228,12 +253,17 @@ impl<'a> Builder<'a> {
                     node: index,
                     width,
                     height,
+                    vector: None,
                 }
             }
-            Node::Vector(_) => {
-                return Err(Error::unsupported(
-                    "inline svg (it arrives with docs/PLAN.md T4)",
-                ));
+            Node::Vector(vector) => {
+                let (width, height) = vector_size(vector);
+                BoxKind::Image {
+                    node: index,
+                    width,
+                    height,
+                    vector: Some(Arc::new(vector.clone())),
+                }
             }
             Node::Text(_) => return Ok(Built::None),
             Node::Element(element) => match display {

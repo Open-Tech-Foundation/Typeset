@@ -89,8 +89,8 @@ jobs:
       - uses: ./.github/actions/setup-tsr
       - run: tsr fuzz
 
-  # The committed Tailwind fixture and generated.rs must be what the pinned
-  # Tailwind release gives. Only this job needs Node.
+  # The committed Tailwind and Lucide fixtures (and generated.rs) must be
+  # what the pinned releases give. Only this job needs Node.
   tailwind:
     name: tailwind fixture
     runs-on: ubuntu-latest
@@ -101,3 +101,4 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/setup-tsr
       - run: tsr tailwind:check
+      - run: tsr lucide:check

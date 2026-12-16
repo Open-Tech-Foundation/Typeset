@@ -4,6 +4,7 @@
 //! Every box is `box-sizing: border-box`, as Tailwind's preflight sets.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use otf_typeset_style::{
     ComputedStyle, Direction, Length, LengthAuto, ObjectFit, Overflow, Position, Size,
@@ -327,6 +328,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 node,
                 width,
                 height,
+                ..
             } => Some((*node, *width, *height)),
             _ => None,
         };
@@ -405,13 +407,20 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 node,
                 width: iw,
                 height: ih,
+                vector,
             } => {
                 let h = known_h.unwrap_or(floor_h) - floor_h;
                 let clip = Rect::new(origin.0, origin.1, content_w, h.max(0.0));
-                frag.content = Content::Image {
-                    node: *node,
-                    dest: fit(style.object_fit, clip, *iw, *ih),
-                    clip,
+                frag.content = match vector {
+                    Some(vector) => Content::Vector {
+                        vector: Arc::clone(vector),
+                        clip,
+                    },
+                    None => Content::Image {
+                        node: *node,
+                        dest: fit(style.object_fit, clip, *iw, *ih),
+                        clip,
+                    },
                 };
                 h
             }

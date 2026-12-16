@@ -727,6 +727,11 @@ impl Shape {
         Self::new(ShapeKind::Circle { cx, cy, r })
     }
 
+    /// An `ellipse`.
+    pub fn ellipse(cx: f64, cy: f64, rx: f64, ry: f64) -> Self {
+        Self::new(ShapeKind::Ellipse { cx, cy, rx, ry })
+    }
+
     /// A `line`.
     pub fn line(x1: f64, y1: f64, x2: f64, y2: f64) -> Self {
         Self::new(ShapeKind::Line { x1, y1, x2, y2 })
@@ -785,6 +790,17 @@ pub enum ShapeKind {
         /// `r`.
         r: f64,
     },
+    /// `ellipse`.
+    Ellipse {
+        /// `cx`.
+        cx: f64,
+        /// `cy`.
+        cy: f64,
+        /// `rx`.
+        rx: f64,
+        /// `ry`.
+        ry: f64,
+    },
     /// `line`.
     Line {
         /// `x1`.
@@ -820,6 +836,7 @@ impl ShapeKind {
             Self::Path { .. } => "path",
             Self::Rect { .. } => "rect",
             Self::Circle { .. } => "circle",
+            Self::Ellipse { .. } => "ellipse",
             Self::Line { .. } => "line",
             Self::Polyline { .. } => "polyline",
             Self::Polygon { .. } => "polygon",
@@ -831,7 +848,7 @@ impl ShapeKind {
     pub(crate) fn is_name(name: &str) -> bool {
         matches!(
             name,
-            "path" | "rect" | "circle" | "line" | "polyline" | "polygon" | "g"
+            "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "g"
         )
     }
 }
@@ -935,10 +952,13 @@ mod tests {
         };
         let names: Vec<_> = children.iter().map(Shape::name).collect();
         assert_eq!(names, ["rect", "circle", "line", "path"]);
-        for name in ["path", "rect", "circle", "line", "polyline", "polygon", "g"] {
+        for name in [
+            "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "g",
+        ] {
             assert!(ShapeKind::is_name(name));
         }
-        assert!(!ShapeKind::is_name("ellipse"));
+        assert!(!ShapeKind::is_name("text"));
+        assert_eq!(Shape::ellipse(1.0, 2.0, 3.0, 4.0).kind.name(), "ellipse");
         let poly = ShapeKind::Polygon { points: vec![] };
         assert_eq!(poly.name(), "polygon");
         assert_eq!(ShapeKind::Polyline { points: vec![] }.name(), "polyline");

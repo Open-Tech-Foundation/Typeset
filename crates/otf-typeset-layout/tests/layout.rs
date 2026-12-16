@@ -441,13 +441,47 @@ fn unsupported_layout_is_an_error_with_a_path() {
     }
     let e = try_lay(r#"{"type": "table", "children": []}"#, 400.0, 300.0).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
-    let svg =
-        r#"{"type": "div", "children": [{"type": "svg", "viewBox": "0 0 24 24", "children": []}]}"#;
-    let e = try_lay(svg, 400.0, 300.0).unwrap_err();
-    assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
-    assert!(
-        e.to_string().contains("svg > ") || e.to_string().contains("svg"),
-        "{e}"
+}
+
+#[test]
+fn inline_svg_sizes_like_a_browser() {
+    let svg = |attrs: &str, class: &str| {
+        let json = format!(
+            r#"{{"type": "div", "className": "w-[200px]", "children": [{{"type": "svg", {attrs} "className": "{class}"}}]}}"#
+        );
+        rect(&lay(&json), 1)
+    };
+    // Its attributes, or the viewBox ratio for a missing one.
+    close(
+        svg(r#""width": 24, "height": 24, "viewBox": "0 0 24 24","#, ""),
+        (0.0, 0.0, 24.0, 24.0),
+    );
+    close(
+        svg(r#""width": 48, "viewBox": "0 0 24 12","#, ""),
+        (0.0, 0.0, 48.0, 24.0),
+    );
+    close(
+        svg(r#""height": 30, "viewBox": "0 0 20 10","#, ""),
+        (0.0, 0.0, 60.0, 30.0),
+    );
+    // Only a viewBox: as wide as the line.
+    close(svg(r#""viewBox": "0 0 4 1","#, ""), (0.0, 0.0, 200.0, 50.0));
+    // Neither: 300 × 150, as in browsers.
+    close(svg("", ""), (0.0, 0.0, 300.0, 150.0));
+    // Classes beat the attributes.
+    close(
+        svg(
+            r#""width": 24, "height": 24, "viewBox": "0 0 24 24","#,
+            "size-4",
+        ),
+        (0.0, 0.0, 16.0, 16.0),
+    );
+    close(
+        svg(
+            r#""width": 24, "height": 24, "viewBox": "0 0 24 24","#,
+            "w-10 h-auto",
+        ),
+        (0.0, 0.0, 40.0, 40.0),
     );
 }
 

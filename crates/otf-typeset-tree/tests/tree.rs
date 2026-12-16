@@ -223,9 +223,15 @@ fn errors_name_the_node_by_path() {
     // Shapes have paths too.
     assert_eq!(
         error(
+            r##"{ "type": "svg", "children": [{ "type": "g", "children": [{ "type": "text" }] }] }"##
+        ),
+        r##"ERR_TYPESET_UNSUPPORTED: SVG element "text" at svg > g[1] > text[1]"##
+    );
+    assert_eq!(
+        error(
             r##"{ "type": "svg", "children": [{ "type": "g", "children": [{ "type": "ellipse" }] }] }"##
         ),
-        r##"ERR_TYPESET_UNSUPPORTED: SVG element "ellipse" at svg > g[1] > ellipse[1]"##
+        r##"ERR_TYPESET_INVALID: <ellipse> needs "rx" at svg > g[1] > ellipse[1]"##
     );
 }
 

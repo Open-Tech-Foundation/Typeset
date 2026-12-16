@@ -12,22 +12,22 @@
 use std::collections::HashMap;
 
 use otf_2d_engine_color::{BlendMode, Color as EngineColor};
-use otf_2d_engine_draw::Ink;
+use otf_2d_engine_draw::{Ink, parse_path};
 use otf_2d_engine_geom::{
     Affine, Path, PathBuilder, PathEl, Point, Rect as GeomRect, RectRadii, Vec2,
 };
 use otf_2d_engine_scene::{
     Cap, ColorStop, Dash, EncodeError, Extend, FillRule, FontRef, Glyph, GlyphOptions, ImageRef,
-    Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
+    Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
 };
 use otf_fonts::FaceId;
 use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Page, Rect, Sides, Text};
 use otf_typeset_style::{
     BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, DecorationStyle,
     DecorationThickness, Display, GradientDirection, Interpolation, Length, LinearGradient,
-    Overflow, Radius, ZIndex,
+    Overflow, Radius, ZIndex, svg_paint,
 };
-use otf_typeset_tree::Error;
+use otf_typeset_tree::{Error, LineCap, LineJoin, Paint as TreePaint, Shape, ShapeKind, Vector};
 
 /// A page painted: its scene and the fonts and images it draws, in the order
 /// of their scene handles.
@@ -81,6 +81,126 @@ pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<P
         fonts,
         images,
     })
+}
+
+/// The paint an SVG shape draws with.
+#[derive(Clone)]
+struct SvgPaint {
+    fill: Color,
+    stroke: Color,
+    width: f32,
+    cap: LineCap,
+    join: LineJoin,
+}
+
+impl SvgPaint {
+    /// This paint under a shape's or group's own attributes.
+    fn with(&self, own: &TreePaint) -> Result<Self, Error> {
+        let color = |name: &str, text: &Option<String>, inherited: &Color| match text {
+            Some(text) => svg_paint(text)
+                .map_err(|why| Error::invalid(format!("svg {name} \"{text}\": {why}"))),
+            None => Ok(inherited.clone()),
+        };
+        Ok(Self {
+            fill: color("fill", &own.fill, &self.fill)?,
+            stroke: color("stroke", &own.stroke, &self.stroke)?,
+            width: own.stroke_width.map_or(self.width, |w| w as f32),
+            cap: own.stroke_linecap.unwrap_or(self.cap),
+            join: own.stroke_linejoin.unwrap_or(self.join),
+        })
+    }
+}
+
+/// A shape's outline in user units, and whether it takes a fill: all but
+/// `line` do, an open `path` or `polyline` as if closed (SVG 2 §13.2).
+fn shape_path(kind: &ShapeKind) -> Result<(Path, bool), Error> {
+    let mut b = PathBuilder::new();
+    let closed = match kind {
+        ShapeKind::Path { d } => {
+            let path = parse_path(d)
+                .map_err(|e| Error::invalid(format!("svg path \"{}\": {e}", short(d))))?;
+            return Ok((path, true));
+        }
+        ShapeKind::Rect {
+            x,
+            y,
+            width,
+            height,
+            rx,
+            ry,
+        } => {
+            // SVG 2 §10.2: a missing radius takes the other's value, and
+            // each is at most half the side.
+            let rx = rx.or(*ry).unwrap_or(0.0).min(width / 2.0);
+            let ry = ry.or(Some(rx)).unwrap_or(0.0).min(height / 2.0);
+            if *width <= 0.0 || *height <= 0.0 {
+                return Ok((b.build(), true));
+            }
+            if rx > 0.0 && ry > 0.0 {
+                let d = format!(
+                    "M{} {y}H{}A{rx} {ry} 0 0 1 {} {}V{}A{rx} {ry} 0 0 1 {} {}H{}A{rx} {ry} 0 0 1 {x} {}V{}A{rx} {ry} 0 0 1 {} {y}Z",
+                    x + rx,
+                    x + width - rx,
+                    x + width,
+                    y + ry,
+                    y + height - ry,
+                    x + width - rx,
+                    y + height,
+                    x + rx,
+                    y + height - ry,
+                    y + ry,
+                    x + rx,
+                );
+                let path = parse_path(&d).map_err(|e| Error::invalid(format!("svg rect: {e}")))?;
+                return Ok((path, true));
+            }
+            b.rect(GeomRect::new(*x, *y, x + width, y + height));
+            true
+        }
+        ShapeKind::Circle { cx, cy, r } => {
+            if *r > 0.0 {
+                b.circle(Point::new(*cx, *cy), *r);
+            }
+            true
+        }
+        ShapeKind::Ellipse { cx, cy, rx, ry } => {
+            if *rx > 0.0 && *ry > 0.0 {
+                b.ellipse(Point::new(*cx, *cy), Vec2::new(*rx, *ry));
+            }
+            true
+        }
+        ShapeKind::Line { x1, y1, x2, y2 } => {
+            b.move_to(Point::new(*x1, *y1));
+            b.line_to(Point::new(*x2, *y2));
+            false
+        }
+        ShapeKind::Polyline { points } | ShapeKind::Polygon { points } => {
+            for (i, [px, py]) in points.iter().enumerate() {
+                if i == 0 {
+                    b.move_to(Point::new(*px, *py));
+                } else {
+                    b.line_to(Point::new(*px, *py));
+                }
+            }
+            if matches!(kind, ShapeKind::Polygon { .. }) && !points.is_empty() {
+                b.close();
+            }
+            true
+        }
+        ShapeKind::Group { .. } => true,
+        other => {
+            return Err(Error::unsupported(format!("svg <{}>", other.name())));
+        }
+    };
+    Ok((b.build(), closed))
+}
+
+/// The start of `text`, for error messages.
+fn short(text: &str) -> String {
+    match text.char_indices().nth(40) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_owned(),
+    }
 }
 
 /// A text decoration's line: from `x0` to `x1`, its top edge at `top`.
@@ -400,6 +520,9 @@ impl Painter<'_, '_> {
         r: [f32; 4],
         outer: Affine,
     ) -> Result<(), Error> {
+        if let Content::Vector { vector, clip } = &frag.content {
+            self.vector(vector, *clip, x, y, style, outer)?;
+        }
         if let Content::Image { node, dest, clip } = &frag.content {
             self.image(
                 *node,
@@ -738,6 +861,94 @@ impl Painter<'_, '_> {
                     &p.build(),
                 )
                 .map_err(encode)?;
+        }
+        self.sb.pop_layer().map_err(encode)
+    }
+
+    /// An inline `svg`: its `viewBox` scaled into the content box, centred
+    /// (`xMidYMid meet`), clipped to it (`svg { overflow: hidden }`), each
+    /// shape filled and then stroked (SVG 2 §13.1) with the paint it has or
+    /// inherits: from the shape, its groups, then the `svg`'s CSS.
+    fn vector(
+        &mut self,
+        vector: &Vector,
+        clip: Rect,
+        x: f32,
+        y: f32,
+        style: &ComputedStyle,
+        outer: Affine,
+    ) -> Result<(), Error> {
+        if clip.width <= 0.0 || clip.height <= 0.0 {
+            return Ok(());
+        }
+        let (cx, cy) = (f64::from(x + clip.x), f64::from(y + clip.y));
+        let (cw, ch) = (f64::from(clip.width), f64::from(clip.height));
+        let user = match vector.view_box {
+            Some(vb) => {
+                let s = (cw / vb.width).min(ch / vb.height);
+                Affine::translate(Vec2::new(-vb.x, -vb.y))
+                    .then(Affine::scale(s))
+                    .then(Affine::translate(Vec2::new(
+                        cx + (cw - vb.width * s) / 2.0,
+                        cy + (ch - vb.height * s) / 2.0,
+                    )))
+            }
+            None => Affine::translate(Vec2::new(cx, cy)),
+        }
+        .then(outer);
+        let area = rounded(x + clip.x, y + clip.y, clip.width, clip.height, [0.0; 4]);
+        self.sb
+            .push_layer(BlendMode::SrcOver, 1.0, outer, Some(&area))
+            .map_err(encode)?;
+        let base = SvgPaint {
+            fill: style.fill.clone(),
+            stroke: style.stroke.clone(),
+            width: px(style.stroke_width, 1.0),
+            cap: vector.paint.stroke_linecap.unwrap_or(LineCap::Butt),
+            join: vector.paint.stroke_linejoin.unwrap_or(LineJoin::Miter),
+        };
+        let mut stack: Vec<(&Shape, SvgPaint)> = vector
+            .children
+            .iter()
+            .rev()
+            .map(|s| (s, base.clone()))
+            .collect();
+        while let Some((shape, inherited)) = stack.pop() {
+            let paint = inherited.with(&shape.paint)?;
+            if let ShapeKind::Group { children } = &shape.kind {
+                stack.extend(children.iter().rev().map(|s| (s, paint.clone())));
+                continue;
+            }
+            let (path, fillable) = shape_path(&shape.kind)?;
+            if fillable
+                && let Some(color) = ink(&paint.fill, &style.color)
+                && color.a > 0.0
+            {
+                self.sb
+                    .fill(FillRule::NonZero, user, &solid(color), &path)
+                    .map_err(encode)?;
+            }
+            if let Some(color) = ink(&paint.stroke, &style.color)
+                && color.a > 0.0
+                && paint.width > 0.0
+            {
+                let mut stroke = StrokeStyle::new(paint.width);
+                let cap = match paint.cap {
+                    LineCap::Butt => Cap::Butt,
+                    LineCap::Round => Cap::Round,
+                    LineCap::Square => Cap::Square,
+                };
+                stroke.start_cap = cap;
+                stroke.end_cap = cap;
+                stroke.join = match paint.join {
+                    LineJoin::Miter => Join::Miter { limit: 4.0 },
+                    LineJoin::Round => Join::Round,
+                    LineJoin::Bevel => Join::Bevel,
+                };
+                self.sb
+                    .stroke(&stroke, user, &solid(color), &path)
+                    .map_err(encode)?;
+            }
         }
         self.sb.pop_layer().map_err(encode)
     }

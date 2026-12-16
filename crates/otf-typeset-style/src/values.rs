@@ -883,6 +883,28 @@ pub(crate) fn line_height(text: &str) -> Result<LineHeight, String> {
 
 /// A colour: anything `otf-2d-engine-draw` parses, `currentcolor`,
 /// `inherit`, or `color-mix(in oklab, <colour> <percentage>, transparent)`.
+/// Reads SVG's `fill` or `stroke`: `none` (as transparent) or a CSS colour,
+/// `currentColor` included.
+///
+/// # Errors
+///
+/// Why the text is neither.
+pub fn svg_paint(text: &str) -> Result<Color, String> {
+    if text.trim() == "none" {
+        return Ok(Color::transparent());
+    }
+    color(text)
+}
+
+/// `stroke-width`: a length, or a bare number of px (user units).
+pub(crate) fn stroke_width(text: &str) -> Result<Length, String> {
+    match number(text.trim()) {
+        Some(n) if n < 0.0 => Err(format!("\"{text}\" must not be negative")),
+        Some(n) => Ok(Length::Px(n)),
+        None => non_negative(text),
+    }
+}
+
 pub(crate) fn color(text: &str) -> Result<Color, String> {
     let text = text.trim();
     match text.to_ascii_lowercase().as_str() {

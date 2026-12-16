@@ -11,7 +11,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 # The test font (OFL) and golden images stay in the repository.
-exclude = ["tests/fonts", "tests/golden"]
+exclude = ["tests/fonts", "tests/golden", "tests/fixtures"]
 
 [features]
 default = ["raster"]

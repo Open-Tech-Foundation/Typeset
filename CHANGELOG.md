@@ -9,6 +9,23 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset:** inline SVG (docs/PLAN.md T4). An `svg` is a replaced
+  box like `img`: its `width` and `height` attributes, or its `viewBox`
+  ratio (filling the line with only a `viewBox`, 300 × 150 with neither),
+  size it, and its `viewBox` maps into the content box
+  (`xMidYMid meet`), clipped to it. Shapes fill (non-zero) and then stroke
+  with what they inherit from their groups and the `svg`, stroke widths in
+  user units. Every icon of Lucide 1.92.0 renders, checked by a test over
+  a generated fixture (`tsr lucide`, `tsr lucide:check`; Lucide is ISC,
+  its licence beside the fixture).
+- **otf-typeset-style:** `fill-*` and `stroke-*` (colours, `none`,
+  `current`, widths `stroke-0` up and `stroke-[…]`), and the `fill`,
+  `stroke` and `stroke-width` properties, inherited. An `svg`'s
+  `fill`, `stroke`, `stroke-width`, `width` and `height` attributes apply
+  under every class. `svg_paint` reads an SVG paint. Checked against the
+  Tailwind fixture.
+- **otf-typeset-tree:** `ellipse` in `svg` (`ShapeKind::Ellipse`,
+  `Shape::ellipse`), which 20 Lucide icons use.
 - **otf-typeset-tree:** `dir` (`Dir::Ltr`, `Rtl`, `Auto`) and `lang` (a
   BCP 47 tag, checked for shape by `is_language_tag`) on every element, in
   JSON and as builder methods, and `Tree::lang`, the root's language (the

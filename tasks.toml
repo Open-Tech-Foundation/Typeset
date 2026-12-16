@@ -60,6 +60,16 @@ run = "./scripts/tailwind.sh"
 deps = ["tailwind"]
 run = "git diff --exit-code -- crates/otf-typeset-style/tests/fixtures crates/otf-typeset-style/src/generated.rs"
 
+# Regenerates otf-typeset's Lucide icon fixture from the pinned lucide-static
+# (scripts/lucide/package.json). Needs Node; building and testing do not.
+[tasks.lucide]
+run = "./scripts/lucide.sh"
+
+# Fails if the committed Lucide fixture is not what the pinned release gives.
+[tasks."lucide:check"]
+deps = ["lucide"]
+run = "git diff --exit-code -- crates/otf-typeset/tests/fixtures"
+
 # A short run per target: a regression gate, not a discovery campaign. Needs
 # cargo-fuzz and nightly.
 [tasks.fuzz]

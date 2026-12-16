@@ -315,6 +315,12 @@ fn check_shape(shape: &Shape) -> Result<(), Error> {
             finite("cy", *cy)?;
             non_negative("r", *r)?;
         }
+        ShapeKind::Ellipse { cx, cy, rx, ry } => {
+            finite("cx", *cx)?;
+            finite("cy", *cy)?;
+            non_negative("rx", *rx)?;
+            non_negative("ry", *ry)?;
+        }
         ShapeKind::Line { x1, y1, x2, y2 } => {
             for (name, value) in [("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2)] {
                 finite(name, *value)?;

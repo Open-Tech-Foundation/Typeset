@@ -476,6 +476,12 @@ fn open_shape(value: Value) -> Result<Opened, Error> {
             cy: fields.number("cy")?.unwrap_or(0.0),
             r: fields.required_number("r", "circle")?,
         },
+        "ellipse" => ShapeKind::Ellipse {
+            cx: fields.number("cx")?.unwrap_or(0.0),
+            cy: fields.number("cy")?.unwrap_or(0.0),
+            rx: fields.required_number("rx", "ellipse")?,
+            ry: fields.required_number("ry", "ellipse")?,
+        },
         "line" => ShapeKind::Line {
             x1: fields.number("x1")?.unwrap_or(0.0),
             y1: fields.number("y1")?.unwrap_or(0.0),

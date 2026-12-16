@@ -18,7 +18,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use otf_typeset_tree::{Dir, Element, Error, Node, NodePath, Segment, StyleValue, Tag, Text, Tree};
+use otf_typeset_tree::{
+    Dir, Element, Error, Node, NodePath, Segment, StyleValue, Tag, Text, Tree, Vector,
+};
 
 use crate::properties::{self, ComputedStyle, Declaration};
 use crate::theme::Theme;
@@ -313,6 +315,14 @@ impl Cascade<'_> {
             .into_iter()
             .map(Op::Set)
             .collect();
+        if let Node::Vector(vector) = node {
+            ops.extend(
+                presentation(vector)
+                    .map_err(|e| e.at(path))?
+                    .into_iter()
+                    .map(Op::Set),
+            );
+        }
         // HTML's `[dir=rtl] { direction: rtl }`, under the author's styles.
         if props.dir.is_some() {
             ops.push(Op::Set(Declaration::Direction(if rtl {
@@ -588,6 +598,37 @@ fn inherit_value(declaration: Declaration, parent: &ComputedStyle) -> Declaratio
     } else {
         declaration
     }
+}
+
+/// An `svg`'s presentation attributes, as CSS under every class (SVG 2
+/// §6.8): `fill`, `stroke`, `stroke-width`, `width` and `height`.
+fn presentation(vector: &Vector) -> Result<Vec<Declaration>, Error> {
+    use Declaration as D;
+    let mut out = Vec::new();
+    let paint = |name: &str, text: &str| {
+        values::svg_paint(text)
+            .map_err(|why| Error::invalid(format!("svg {name} \"{text}\": {why}")))
+    };
+    if let Some(fill) = &vector.paint.fill {
+        out.push(D::Fill(paint("fill", fill)?));
+    }
+    if let Some(stroke) = &vector.paint.stroke {
+        out.push(D::Stroke(paint("stroke", stroke)?));
+    }
+    if let Some(width) = vector.paint.stroke_width {
+        out.push(D::StrokeWidth(Length::Px(width as f32)));
+    }
+    if let Some(width) = vector.width {
+        out.push(D::Width(Size::Length(Length::Px(width as f32))));
+    } else if vector.height.is_none() && vector.view_box.is_some() {
+        // Only a ratio: `width: auto` fills the line, as for an `svg` in a
+        // browser, and the height follows the ratio.
+        out.push(D::Width(Size::Length(Length::Percent(100.0))));
+    }
+    if let Some(height) = vector.height {
+        out.push(D::Height(Size::Length(Length::Px(height as f32))));
+    }
+    Ok(out)
 }
 
 /// A tag's default styles: the browser's, then Tailwind's preflight.

@@ -50,8 +50,8 @@ write UI.
 ```
 
 - **Node kinds:** container (any tag), text, image (`img`), vector
-  (`svg` with `path`, `rect`, `circle`, `line`, `polyline`, `polygon` and `g`,
-  styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
+  (`svg` with `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`,
+  `polygon` and `g`, styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
   icon sets such as Lucide, which agents use constantly.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
   tfoot tr th td a img strong em b i u s small sub sup br hr code pre`. Any other tag
@@ -91,6 +91,8 @@ write UI.
   `leading-* tracking-*`, `underline line-through`,
   `uppercase lowercase capitalize`, `truncate line-clamp-*`, `whitespace-*`,
   `break-words`.
+- **SVG:** `fill-*`, `stroke-*` (colour and width); an `svg`'s
+  presentation attributes sit under every class, as in browsers.
 - **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `from/via/to-*`),
   `opacity-*`, `shadow-*`, `rotate-* scale-* translate-*`,
   `mix-blend-*`, `object-contain/cover`.

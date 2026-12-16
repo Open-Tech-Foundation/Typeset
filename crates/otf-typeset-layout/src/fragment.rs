@@ -1,9 +1,11 @@
 //! What layout produces: a tree of positioned boxes, text and images.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use otf_fonts::Layout;
 use otf_typeset_style::ComputedStyle;
+use otf_typeset_tree::Vector;
 
 use crate::fonts::Stack;
 
@@ -131,6 +133,14 @@ pub enum Content {
         /// box; may reach outside the content box with `object-cover`.
         dest: Rect,
         /// The content box, which clips `dest`.
+        clip: Rect,
+    },
+    /// An inline `svg`: its shapes, mapped from the `viewBox` into `clip`
+    /// (`preserveAspectRatio="xMidYMid meet"`) and clipped to it.
+    Vector {
+        /// The `svg`.
+        vector: Arc<Vector>,
+        /// The content box, relative to the fragment's border box.
         clip: Rect,
     },
     /// Where an absolutely positioned box would have been: used while

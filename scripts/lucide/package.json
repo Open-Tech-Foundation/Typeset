@@ -1,0 +1,12 @@
+{
+  "name": "otf-typeset-lucide-fixture",
+  "private": true,
+  "description": "Dev-only: generates the Lucide icon fixture for otf-typeset's tests.",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "devDependencies": {
+    "lucide-static": "1.92.0"
+  }
+}
