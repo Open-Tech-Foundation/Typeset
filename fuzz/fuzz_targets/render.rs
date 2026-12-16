@@ -34,7 +34,7 @@ fuzz_target!(|data: &[u8]| {
         for (w, h) in [(400.0, 300.0), (1.0, 1.0)] {
             // Paginated, with margins; few pages, so a runaway height stops
             // at the limit quickly.
-            let pages = PageOptions::new(w, h)
+            let pages = PageOptions::new((w, h))
                 .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
                 .max_pages(16);
             if let Err(e) = render_scenes(&tree, r, &pages) {
@@ -42,12 +42,12 @@ fuzz_target!(|data: &[u8]| {
             }
             // The SVG writer reads the same scene: whatever it is given, it
             // writes a document or fails cleanly.
-            if let Err(e) = render_svg(&tree, r, &SvgOptions::new(w, h)) {
+            if let Err(e) = render_svg(&tree, r, &SvgOptions::new((w, h))) {
                 let _ = e.to_string();
             }
         }
         // The PDF writer, with its links, bookmarks and metadata.
-        if let Err(e) = render_pdf(&tree, r, &PdfOptions::new(400.0, 300.0).max_pages(16)) {
+        if let Err(e) = render_pdf(&tree, r, &PdfOptions::new((400.0, 300.0)).max_pages(16)) {
             let _ = e.to_string();
         }
     });

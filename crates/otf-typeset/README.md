@@ -19,9 +19,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
            "children": [{"type": "#text", "text": "Hello, Typeset"}]}]}"##)?;
 
     // A 1200 × 630 social card, as PNG and as SVG.
-    let png = render_image(&card, &resources, &ImageOptions::new(1200.0, 630.0))?;
+    let png = render_image(&card, &resources, &ImageOptions::new((1200.0, 630.0)))?;
     std::fs::write("card.png", png)?;
-    let svg = render_svg(&card, &resources, &SvgOptions::new(1200.0, 630.0))?;
+    let svg = render_svg(&card, &resources, &SvgOptions::new((1200.0, 630.0)))?;
     std::fs::write("card.svg", svg)?;
     Ok(())
 }

@@ -44,10 +44,11 @@ pub struct PdfOptions {
 }
 
 impl PdfOptions {
-    /// Pages `width` × `height` CSS px (1/96 inch), with no margins.
-    pub fn new(width: f32, height: f32) -> Self {
+    /// Pages of `size` (a [`PageSize`](crate::PageSize), or a
+    /// `(width, height)` pair in CSS px), with no margins.
+    pub fn new(size: impl Into<crate::PageSize>) -> Self {
         Self {
-            page: PageOptions::new(width, height),
+            page: PageOptions::new(size),
             title: None,
             author: None,
             subject: None,
@@ -55,14 +56,30 @@ impl PdfOptions {
         }
     }
 
-    /// A4 pages, 210 × 297 mm.
-    pub fn a4() -> Self {
-        Self::new(210.0 * 96.0 / 25.4, 297.0 * 96.0 / 25.4)
+    /// Turns the page so its longer side is horizontal, as CSS's
+    /// `landscape`. Already landscape, it stays as it is.
+    #[must_use]
+    pub fn landscape(mut self) -> Self {
+        self.page = self.page.landscape();
+        self
     }
 
-    /// US Letter pages, 8.5 × 11 inches.
+    /// Turns the page so its longer side is vertical, as CSS's `portrait`.
+    /// Already portrait, it stays as it is.
+    #[must_use]
+    pub fn portrait(mut self) -> Self {
+        self.page = self.page.portrait();
+        self
+    }
+
+    /// A4 pages, 210 × 297 mm: `PdfOptions::new(PageSize::A4)`.
+    pub fn a4() -> Self {
+        Self::new(crate::PageSize::A4)
+    }
+
+    /// US Letter pages, 8.5 × 11 inches: `PdfOptions::new(PageSize::Letter)`.
     pub fn letter() -> Self {
-        Self::new(816.0, 1056.0)
+        Self::new(crate::PageSize::Letter)
     }
 
     /// Sets the margins around the page area.

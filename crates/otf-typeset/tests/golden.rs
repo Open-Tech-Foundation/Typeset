@@ -5,7 +5,9 @@
 
 use otf_2d_engine_testing::golden::{GoldenCase, GoldenSuite};
 use otf_2d_engine_testing::image::Image as Golden;
-use otf_typeset::{ImageFormat, ImageOptions, SvgOptions, Tree, render_image, render_svg};
+use otf_typeset::{
+    ImageFormat, ImageOptions, PageSize, SvgOptions, Tree, render_image, render_svg,
+};
 
 mod documents;
 
@@ -13,7 +15,7 @@ use documents::*;
 
 fn render(json: &str, width: f32, height: f32) -> Result<Golden, String> {
     let tree = Tree::from_json(json.as_bytes()).map_err(|e| e.to_string())?;
-    let options = ImageOptions::new(width, height).format(ImageFormat::Rgba);
+    let options = ImageOptions::new((width, height)).format(ImageFormat::Rgba);
     let rgba = render_image(&tree, &resources(), &options).map_err(|e| e.to_string())?;
     Golden::from_rgba8(width.ceil() as u32, height.ceil() as u32, rgba)
         .map_err(|e| format!("{e:?}"))
@@ -51,7 +53,7 @@ fn svg_goldens() {
     let resources = resources();
     for (name, json, width, height) in cases() {
         let tree = Tree::from_json(json.as_bytes()).unwrap();
-        let options = SvgOptions::new(width, height);
+        let options = SvgOptions::new((width, height));
         let svg = render_svg(&tree, &resources, &options).unwrap();
         assert_eq!(
             svg,
@@ -111,4 +113,26 @@ fn svg_rasters_match_the_goldens() {
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// A3 turned landscape: 420 × 297 mm, 1587.4 × 1122.5 CSS px, drawn on
+/// 1588 × 1123 pixels.
+#[test]
+fn landscape_a3_golden() {
+    fn run(_: bool) -> Result<Golden, String> {
+        let options = ImageOptions::new(PageSize::A3)
+            .landscape()
+            .format(ImageFormat::Rgba);
+        let (w, h) = (options.page.width, options.page.height);
+        if !(w > h && (w - 1587.4).abs() < 0.1 && (h - 1122.5).abs() < 0.1) {
+            return Err(format!("A3 landscape is {w} × {h}"));
+        }
+        let tree = Tree::from_json(landscape_board().as_bytes()).map_err(|e| e.to_string())?;
+        let rgba = render_image(&tree, &resources(), &options).map_err(|e| e.to_string())?;
+        Golden::from_rgba8(w.ceil() as u32, h.ceil() as u32, rgba).map_err(|e| format!("{e:?}"))
+    }
+    let mut suite = GoldenSuite::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"));
+    suite.failure_dir(concat!(env!("CARGO_TARGET_TMPDIR"), "/golden-failures"));
+    suite.register(GoldenCase::new("a3-landscape", run));
+    suite.run_or_panic();
 }

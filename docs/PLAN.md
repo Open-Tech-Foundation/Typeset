@@ -168,7 +168,12 @@ script; neither Tailwind nor Node is needed at build or run time.
   pages alternate from there. A blank page holds the `fixed` boxes and
   nothing else, and counts for `<PageNumber/>`, `<PageCount/>` and
   `max_pages`.
-- **Pages:** page size and margins are render options. `fixed` boxes repeat on
+- **Pages:** page size and margins are render options. Sizes are the CSS
+  Paged Media 3 §7.1 keywords (A5, A4, A3, B5, B4, JIS-B5, JIS-B4, letter,
+  legal, ledger, upright as the spec gives them) or a width and height in
+  px, pt, mm or inches; `landscape()` and `portrait()` turn them, as
+  `size: A4 landscape` does, and turning twice is turning once. A side
+  that is zero, negative or not finite is `ERR_TYPESET_INVALID`. `fixed` boxes repeat on
   every page (D6), and page placeholders are filled in after all pages are
   known (D7).
 - **How:** the flow is laid out once at the page area's width, then cut into

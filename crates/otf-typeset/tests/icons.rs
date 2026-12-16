@@ -27,7 +27,7 @@ fn draw(icon: &str, size: f32, classes: &str) -> Vec<u8> {
     render_image(
         &tree,
         &Resources::new(),
-        &ImageOptions::new(size, size).format(ImageFormat::Rgba),
+        &ImageOptions::new((size, size)).format(ImageFormat::Rgba),
     )
     .unwrap()
 }
@@ -132,7 +132,8 @@ fn shapes_fill_and_stroke_as_svg_says() {
         ),
     ] {
         let tree = Tree::from_json(json.as_bytes()).unwrap();
-        let e = render_image(&tree, &Resources::new(), &ImageOptions::new(10.0, 10.0)).unwrap_err();
+        let e =
+            render_image(&tree, &Resources::new(), &ImageOptions::new((10.0, 10.0))).unwrap_err();
         assert_eq!(e.code(), otf_typeset::ErrorCode::Invalid, "{json}: {e}");
         assert!(e.to_string().contains(at), "{e}");
         assert!(e.path().is_some(), "{e}");
@@ -140,7 +141,7 @@ fn shapes_fill_and_stroke_as_svg_says() {
     let e = render_image(
         &Tree::from_json(br#"{"type": "svg", "children": [{"type": "path", "d": "M0 0h1"}, {"type": "path", "d": "M 0 0 Q"}]}"#).unwrap(),
         &Resources::new(),
-        &ImageOptions::new(10.0, 10.0),
+        &ImageOptions::new((10.0, 10.0)),
     )
     .unwrap_err();
     assert!(e.to_string().ends_with(" at svg > path[2]"), "{e}");

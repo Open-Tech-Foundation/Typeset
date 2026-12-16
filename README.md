@@ -36,9 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
            "children": [{"type": "#text", "text": "Hello, Typeset"}]}]}"##)?;
 
     // A 1200 × 630 social card, as PNG and as SVG.
-    let png = render_image(&card, &resources, &ImageOptions::new(1200.0, 630.0))?;
+    let png = render_image(&card, &resources, &ImageOptions::new((1200.0, 630.0)))?;
     std::fs::write("card.png", png)?;
-    let svg = render_svg(&card, &resources, &SvgOptions::new(1200.0, 630.0))?;
+    let svg = render_svg(&card, &resources, &SvgOptions::new((1200.0, 630.0)))?;
     std::fs::write("card.svg", svg)?;
     Ok(())
 }
@@ -81,7 +81,7 @@ it comes from; — means that documentation does not cover it.
 | Area | |
 | --- | --- |
 | 📐 **Layout** | Block flow with collapsing margins; inline text with real shaping, bidi and line breaking; flexbox; grid; tables (both border models, `colspan`); `relative`, `absolute` and `fixed` positioning and `z-index`; left to right and right to left (`dir`, `rtl:`) |
-| 📄 **Pages** | Breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
+| 📄 **Pages** | A3 to ledger in the CSS page-size keywords, or any size in px, pt, mm or inches, portrait or landscape; breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
 | 🎨 **Style** | Tailwind 4.3.5 utilities with variants, breakpoints, arbitrary values and theme overrides (`@theme`); `style` objects for one-off values |
 | 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, linear and radial gradients, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
 | 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; `https:`, `mailto:` and `tel:` links and `#id` jumps; bookmarks from h1–h6; title, author, subject, keywords and language |

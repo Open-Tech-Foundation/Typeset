@@ -53,15 +53,32 @@ pub struct ImageOptions {
 }
 
 impl ImageOptions {
-    /// A PNG of a page `width` × `height` CSS px, at scale 1, on white.
-    pub fn new(width: f32, height: f32) -> Self {
+    /// A PNG of a page of `size` (a [`PageSize`](crate::PageSize), or a
+    /// `(width, height)` pair in CSS px), at scale 1, on white.
+    pub fn new(size: impl Into<crate::PageSize>) -> Self {
         Self {
-            page: PageOptions::new(width, height),
+            page: PageOptions::new(size),
             format: ImageFormat::Png,
             scale: 1.0,
             background: Some(Color::WHITE),
             max_output_pixels: 64_000_000,
         }
+    }
+
+    /// Turns the page so its longer side is horizontal, as CSS's
+    /// `landscape`. Already landscape, it stays as it is.
+    #[must_use]
+    pub fn landscape(mut self) -> Self {
+        self.page = self.page.landscape();
+        self
+    }
+
+    /// Turns the page so its longer side is vertical, as CSS's `portrait`.
+    /// Already portrait, it stays as it is.
+    #[must_use]
+    pub fn portrait(mut self) -> Self {
+        self.page = self.page.portrait();
+        self
     }
 
     /// Sets the format.

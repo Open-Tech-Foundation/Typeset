@@ -94,7 +94,7 @@ fn png_and_upright_jpeg_files_go_in_as_they_came() {
         let file = picture(format, None);
         let mut r = resources();
         r.add_image("pic", file.clone());
-        let out = svg(IMG, &r, &SvgOptions::new(100.0, 50.0));
+        let out = svg(IMG, &r, &SvgOptions::new((100.0, 50.0)));
         let uris = data_uris(&out);
         let media = if format == Format::Png {
             "image/png"
@@ -114,7 +114,7 @@ fn other_images_go_in_as_png() {
     let scenes = render_scenes(
         &Tree::from_json(IMG.as_bytes()).unwrap(),
         &r,
-        &otf_typeset::PageOptions::new(100.0, 50.0),
+        &otf_typeset::PageOptions::new((100.0, 50.0)),
     )
     .unwrap();
     // Turned a quarter: 4 × 6, and no file to pass through.
@@ -126,7 +126,7 @@ fn other_images_go_in_as_png() {
     for file in [picture(Format::WebP, None), turned] {
         let mut r = resources();
         r.add_image("pic", file.clone());
-        let out = svg(IMG, &r, &SvgOptions::new(100.0, 50.0));
+        let out = svg(IMG, &r, &SvgOptions::new((100.0, 50.0)));
         let uris = data_uris(&out);
         assert_eq!(uris.len(), 1);
         assert_eq!(uris[0].0, "image/png");
@@ -139,7 +139,7 @@ fn text_is_outlines_and_the_page_is_the_svg_size() {
     let out = svg(
         r##"{"type": "p", "className": "text-2xl text-slate-900", "children": [{"type": "#text", "text": "Hello"}]}"##,
         &resources(),
-        &SvgOptions::new(320.0, 80.5),
+        &SvgOptions::new((320.0, 80.5)),
     );
     assert!(out.starts_with("<?xml"), "{}", &out[..80]);
     assert!(
@@ -154,7 +154,7 @@ fn text_is_outlines_and_the_page_is_the_svg_size() {
     let empty = svg(
         r#"{"type": "div"}"#,
         &resources(),
-        &SvgOptions::new(10.0, 10.0),
+        &SvgOptions::new((10.0, 10.0)),
     );
     assert!(
         !empty.contains("<path") && !empty.contains("<rect"),
@@ -168,7 +168,7 @@ fn ids_take_the_prefix_and_a_bad_prefix_is_an_error() {
     let out = svg(
         json,
         &resources(),
-        &SvgOptions::new(100.0, 40.0).id_prefix("card-"),
+        &SvgOptions::new((100.0, 40.0)).id_prefix("card-"),
     );
     assert!(
         out.contains(r#"id="card-g"#) || out.contains(r#"id="card-c"#),
@@ -178,7 +178,7 @@ fn ids_take_the_prefix_and_a_bad_prefix_is_an_error() {
     let e = render_svg(
         &Tree::from_json(json.as_bytes()).unwrap(),
         &resources(),
-        &SvgOptions::new(100.0, 40.0).id_prefix("1 bad"),
+        &SvgOptions::new((100.0, 40.0)).id_prefix("1 bad"),
     )
     .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid, "{e}");
@@ -189,7 +189,7 @@ fn ids_take_the_prefix_and_a_bad_prefix_is_an_error() {
 fn a_bad_page_size_is_an_error() {
     let tree = Tree::from_json(br#"{"type": "div"}"#).unwrap();
     for (w, h) in [(0.0, 10.0), (10.0, f32::NAN), (-1.0, 5.0)] {
-        let e = render_svg(&tree, &resources(), &SvgOptions::new(w, h)).unwrap_err();
+        let e = render_svg(&tree, &resources(), &SvgOptions::new((w, h))).unwrap_err();
         assert_eq!(e.code(), ErrorCode::Invalid, "{w} × {h}: {e}");
     }
 }

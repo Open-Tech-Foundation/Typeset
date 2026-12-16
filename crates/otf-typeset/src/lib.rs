@@ -18,7 +18,7 @@
 //!     "className": "flex h-full items-center justify-center bg-slate-900",
 //!     "children": [{"type": "h1", "className": "text-6xl font-bold text-white",
 //!         "children": [{"type": "#text", "text": "Hello"}]}]}"##)?;
-//! let png = render_image(&tree, &resources, &ImageOptions::new(1200.0, 630.0))?;
+//! let png = render_image(&tree, &resources, &ImageOptions::new((1200.0, 630.0)))?;
 //! std::fs::write("card.png", png)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -54,6 +54,7 @@
 
 #[cfg(feature = "raster")]
 mod images;
+mod page;
 mod paint;
 #[cfg(feature = "pdf")]
 mod pdf;
@@ -70,6 +71,8 @@ pub use otf_2d_engine_scene::Scene;
 pub use otf_typeset_layout::{Face, Fonts, Page, Sides};
 pub use otf_typeset_style::Theme;
 pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
+
+pub use crate::page::{PageSize, Unit};
 
 #[cfg(feature = "pdf")]
 pub use crate::pdf::{PdfOptions, render_pdf};
@@ -142,8 +145,10 @@ pub struct PageOptions {
 }
 
 impl PageOptions {
-    /// A page `width` × `height` CSS px, with no margins.
-    pub fn new(width: f32, height: f32) -> Self {
+    /// A page of `size`, with no margins: a [`PageSize`], or a
+    /// `(width, height)` pair in CSS px.
+    pub fn new(size: impl Into<PageSize>) -> Self {
+        let (width, height) = size.into().px();
         Self {
             width,
             height,
@@ -164,6 +169,22 @@ impl PageOptions {
     #[must_use]
     pub fn max_pages(mut self, max_pages: usize) -> Self {
         self.max_pages = max_pages;
+        self
+    }
+
+    /// Turns the page so its longer side is horizontal, as CSS's
+    /// `landscape`. Already landscape, it stays as it is.
+    #[must_use]
+    pub fn landscape(mut self) -> Self {
+        (self.width, self.height) = page::turned(self.width, self.height, true);
+        self
+    }
+
+    /// Turns the page so its longer side is vertical, as CSS's `portrait`.
+    /// Already portrait, it stays as it is.
+    #[must_use]
+    pub fn portrait(mut self) -> Self {
+        (self.width, self.height) = page::turned(self.width, self.height, false);
         self
     }
 }
@@ -280,6 +301,7 @@ pub(crate) fn lay_out(
     options: &PageOptions,
     paginate: bool,
 ) -> Result<Laid, Error> {
+    page::check(options.width, options.height)?;
     let m = options.margins;
     let (width, height) = (
         options.width - m.horizontal(),

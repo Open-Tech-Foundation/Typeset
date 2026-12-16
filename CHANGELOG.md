@@ -9,6 +9,16 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset:** `PageSize`, with the CSS Paged Media 3 §7.1 keywords
+  (`A5`, `A4`, `A3`, `B5`, `B4`, `JisB5`, `JisB4`, `Letter`, `Legal`,
+  `Ledger`) at their spec sizes, and `PageSize::custom(width, height,
+  unit)` in `Unit::Px`, `Pt`, `Mm` or `In`; a `(width, height)` pair is a
+  size in CSS px. `PdfOptions`, `ImageOptions`, `SvgOptions` and
+  `PageOptions` gain `landscape()` and `portrait()`, both idempotent.
+  `PdfOptions::a4()` and `letter()` stay as shortcuts. A page side that
+  is zero, negative or not finite is `ERR_TYPESET_INVALID` from every
+  render function (only `render_image` checked it before). New golden:
+  `a3-landscape`.
 - **otf-typeset-tree:** the tags `section`, `article`, `header`, `footer`,
   `nav`, `main`, `aside`, `figure`, `figcaption`, `blockquote`, `address`
   and `mark`. `a href` also takes `mailto:` and `tel:` URLs, checked for
@@ -37,6 +47,12 @@ versioning: [SemVer](https://semver.org/).
   font, even for a `font-family` that names "Noto Sans".
   `Fonts::set_bundled` turns them off. New goldens: `radial-gradients`
   and `article`; no existing golden changed.
+
+### Changed
+- **otf-typeset:** `PdfOptions::new`, `ImageOptions::new`,
+  `SvgOptions::new` and `PageOptions::new` take one size: a `PageSize`, or
+  a `(width, height)` pair in CSS px. `new(1200.0, 630.0)` becomes
+  `new((1200.0, 630.0))`.
 
 ### Fixed
 - **otf-typeset-style:** a gradient with no `in` now blends in Oklab, as
