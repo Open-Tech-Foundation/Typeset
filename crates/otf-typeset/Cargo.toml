@@ -46,6 +46,8 @@ otf-pixels = { workspace = true, optional = true }
 otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "4ae7f6a82f201c0c456cc0737d802f267cabb934" }
 # Reading PDFs back: text, links, bookmarks, metadata.
 otf-pdf = { workspace = true }
+# Reading diagnostics' JSON back.
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

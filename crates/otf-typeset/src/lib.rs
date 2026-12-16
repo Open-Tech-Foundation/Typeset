@@ -60,8 +60,10 @@ mod paint;
 mod pdf;
 #[cfg(feature = "raster")]
 mod raster;
+pub mod reference;
 #[cfg(feature = "svg")]
 mod svg;
+mod validate;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -73,6 +75,15 @@ pub use otf_typeset_style::Theme;
 pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
 
 pub use crate::page::{PageSize, Unit};
+
+/// [`PageOptions::max_image_pixels`]'s default: pixels of all images,
+/// decoded.
+pub(crate) const DEFAULT_MAX_IMAGE_PIXELS: u64 = 100_000_000;
+/// [`PageOptions::max_pages`]'s default.
+pub(crate) const DEFAULT_MAX_PAGES: usize = 1_000;
+/// `ImageOptions::max_output_pixels`'s default: pixels of a rendered image.
+pub(crate) const DEFAULT_MAX_OUTPUT_PIXELS: u64 = 64_000_000;
+pub use crate::validate::{Diagnostic, ValidateOptions, validate, validate_json};
 
 #[cfg(feature = "pdf")]
 pub use crate::pdf::{PdfOptions, render_pdf};
@@ -153,8 +164,8 @@ impl PageOptions {
             width,
             height,
             margins: Sides::default(),
-            max_image_pixels: 100_000_000,
-            max_pages: 1_000,
+            max_image_pixels: DEFAULT_MAX_IMAGE_PIXELS,
+            max_pages: DEFAULT_MAX_PAGES,
         }
     }
 
@@ -205,7 +216,7 @@ pub fn render_scenes(
     resources: &Resources,
     options: &PageOptions,
 ) -> Result<Vec<Rendered>, Error> {
-    let laid = lay_out(tree, resources, options, true)?;
+    let laid = lay_out(tree, resources, options, true, None)?;
     let mut reg = paint::Registry::default();
     let mut scenes = Vec::with_capacity(laid.pages.len());
     for root in &laid.pages {
@@ -295,31 +306,21 @@ impl Laid {
 }
 
 /// Styles and lays `tree` out: on one page, or broken into pages.
+/// `raster` is the scale and pixel limit of image output, checked first.
 pub(crate) fn lay_out(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
     paginate: bool,
+    raster: Option<(f32, u64)>,
 ) -> Result<Laid, Error> {
-    page::check(options.width, options.height)?;
     let m = options.margins;
-    let (width, height) = (
-        options.width - m.horizontal(),
-        options.height - m.vertical(),
-    );
-    if options.width > 0.0 && options.height > 0.0 && !(width > 0.0 && height > 0.0) {
-        return Err(Error::invalid(format!(
-            "page margins {} {} {} {} leave no page area in {} × {}",
-            m.top, m.right, m.bottom, m.left, options.width, options.height
-        )));
-    }
-    let styles = otf_typeset_style::compute(
-        tree,
-        &resources.theme,
-        otf_typeset_style::Media::new(width, height),
-    )?;
+    let ready = validate::before_layout(tree, resources, options, raster, None)?
+        .ok_or_else(|| Error::invalid("page: nothing to lay out"))?;
+    let (width, height) = ready.area;
+    let styles = ready.styles;
     #[cfg(feature = "raster")]
-    let decoded = images::decode(tree, resources, options.max_image_pixels)?;
+    let decoded = ready.decoded;
     #[cfg(feature = "raster")]
     let sizer = |node: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
         decoded
@@ -371,8 +372,9 @@ fn render_page(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
+    raster: Option<(f32, u64)>,
 ) -> Result<Rendered, Error> {
-    let laid = lay_out(tree, resources, options, false)?;
+    let laid = lay_out(tree, resources, options, false, raster)?;
     let mut reg = paint::Registry::default();
     let root = laid
         .pages

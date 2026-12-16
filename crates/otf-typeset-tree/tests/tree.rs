@@ -218,7 +218,7 @@ fn errors_name_the_node_by_path() {
         error(
             r##"{ "type": "div", "id": "invoice", "children": [{ "type": "p", "class": "x" }] }"##
         ),
-        r##"ERR_TYPESET_UNSUPPORTED: property "class" on <p> (use "className") at div#invoice > p[1]"##
+        r##"ERR_TYPESET_UNSUPPORTED: property "class" on <p> at div#invoice > p[1]. Hint: Use `className`."##
     );
     // Shapes have paths too.
     assert_eq!(
@@ -239,7 +239,7 @@ fn errors_name_the_node_by_path() {
 fn the_first_error_in_document_order_wins() {
     assert_eq!(
         error(r##"{ "type": "div", "children": [{ "type": "dialog" }, { "type": "menu" }] }"##),
-        r##"ERR_TYPESET_UNSUPPORTED: tag "dialog" at div > dialog[1]"##
+        r##"ERR_TYPESET_UNSUPPORTED: tag "dialog" at div > dialog[1]. Hint: Send only the content to draw: a tree of `div`, `p`, `span` and the other supported tags. Styles go in `className` or `style`."##
     );
 }
 
@@ -838,27 +838,34 @@ fn table_parts_not_yet_supported_are_errors() {
     for (json, message) in [
         (
             r#"{"type": "table", "children": [{"type": "caption"}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: tag \"caption\" (table captions are not supported yet) at table > caption[1]",
+            "ERR_TYPESET_UNSUPPORTED: tag \"caption\" at table > caption[1]",
         ),
         (
             r#"{"type": "table", "children": [{"type": "colgroup", "children": [{"type": "col"}]}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: tag \"colgroup\" (table columns are not supported yet) at table > colgroup[1]",
+            "ERR_TYPESET_UNSUPPORTED: tag \"colgroup\" at table > colgroup[1]",
         ),
         (
             r#"{"type": "table", "children": [{"type": "col"}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: tag \"col\" (table columns are not supported yet) at table > col[1]",
+            "ERR_TYPESET_UNSUPPORTED: tag \"col\" at table > col[1]",
         ),
         (
             r#"{"type": "tr", "children": [{"type": "td", "rowSpan": 2}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: property \"rowSpan\" on <td> (row spans are not supported yet) at tr > td[1]",
+            "ERR_TYPESET_UNSUPPORTED: property \"rowSpan\" on <td> at tr > td[1]",
         ),
         (
             r#"{"type": "th", "rowspan": 2}"#,
-            "ERR_TYPESET_UNSUPPORTED: property \"rowspan\" on <th> (row spans are not supported yet) at th",
+            "ERR_TYPESET_UNSUPPORTED: property \"rowspan\" on <th> at th",
         ),
     ] {
         let e = Tree::from_json(json.as_bytes()).unwrap_err();
-        assert_eq!(e.to_string(), message);
+        let hint = e.hint().unwrap_or_else(|| panic!("no hint: {e}"));
+        assert!(hint.contains("not supported yet"), "{hint}");
+        assert_eq!(e.to_string(), format!("{message}. Hint: {hint}"));
+        assert!(
+            e.subject()
+                .is_some_and(|s| message.contains(&format!("\"{s}\""))),
+            "{e}"
+        );
     }
 }
 

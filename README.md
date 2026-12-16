@@ -131,6 +131,7 @@ Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 
 | Doc | Purpose |
 | --- | --- |
+| [SUPPORTED.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/SUPPORTED.md) | Every tag, class, variant, `style` property, page size and limit, and what to use instead of what is not supported; generated from the engine. Also as [JSON](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/supported.json), with a [JSON Schema](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/tree.schema.json) for the input tree |
 | [PLAN.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md) | Decisions, the input model, supported classes, layout and pagination, tasks |
 | [CHANGELOG.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/CHANGELOG.md) | What changed, per release |
 
@@ -140,6 +141,7 @@ Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 tsr ci              # fmt, clippy, tests, docs, README checks
 tsr deny            # licences, advisories, duplicate crates
 tsr tailwind:check  # the Tailwind fixture matches the pinned Tailwind release
+tsr reference       # regenerate docs/SUPPORTED.md, supported.json, tree.schema.json
 tsr svg:check       # SVG output validates and matches the PNG goldens in Chrome
 tsr fuzz            # a short run of every fuzz target (nightly + cargo-fuzz)
 ```

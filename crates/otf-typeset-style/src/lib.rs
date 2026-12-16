@@ -26,6 +26,8 @@
 mod cascade;
 #[cfg(test)]
 mod fixture;
+pub mod gaps;
+pub mod reference;
 #[rustfmt::skip]
 mod generated;
 mod properties;
@@ -33,7 +35,7 @@ mod theme;
 mod utilities;
 mod values;
 
-pub use cascade::{Media, Styles, compute};
+pub use cascade::{Media, Styles, check, compute};
 pub use properties::{ComputedStyle, Declaration, Property};
 pub use theme::Theme;
 pub use values::*;

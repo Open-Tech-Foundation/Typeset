@@ -1,0 +1,695 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/tree.schema.json",
+  "title": "Typeset input tree",
+  "description": "The tree otf-typeset renders: what JSX compiles to, as JSON. Generated from otf-typeset-tree's tables.",
+  "$ref": "#/$defs/node",
+  "$defs": {
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/pageNumber"
+        },
+        {
+          "$ref": "#/$defs/pageCount"
+        },
+        {
+          "$ref": "#/$defs/image"
+        },
+        {
+          "$ref": "#/$defs/svg"
+        },
+        {
+          "$ref": "#/$defs/element"
+        },
+        {
+          "$ref": "#/$defs/link"
+        },
+        {
+          "$ref": "#/$defs/cell"
+        }
+      ]
+    },
+    "text": {
+      "description": "Text. Runs of white space collapse as CSS's `white-space: normal` unless a class says otherwise.",
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": {
+          "const": "#text"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "pageNumber": {
+      "description": "The number of the page it lands on, filled in after pagination.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "PageNumber"
+        }
+      },
+      "additionalProperties": false
+    },
+    "pageCount": {
+      "description": "The number of pages, filled in after pagination.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "PageCount"
+        }
+      },
+      "additionalProperties": false
+    },
+    "image": {
+      "description": "An image: `src` is a key the caller registered with its bytes.",
+      "type": "object",
+      "required": ["type", "src"],
+      "properties": {
+        "type": {
+          "const": "img"
+        },
+        "className": {
+          "$ref": "#/$defs/className"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "lang": {
+          "$ref": "#/$defs/lang"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "src": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "svg": {
+      "description": "Inline SVG.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "svg"
+        },
+        "className": {
+          "$ref": "#/$defs/className"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "lang": {
+          "$ref": "#/$defs/lang"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "viewBox": {
+          "type": "string",
+          "description": "Four numbers: min-x, min-y, width, height."
+        },
+        "width": {
+          "$ref": "#/$defs/number"
+        },
+        "height": {
+          "$ref": "#/$defs/number"
+        },
+        "xmlns": {
+          "const": "http://www.w3.org/2000/svg"
+        },
+        "children": {
+          "$ref": "#/$defs/shapes"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "element": {
+      "description": "A container; its tag picks default styles only.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["div", "p", "span", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "strong", "em", "b", "i", "u", "s", "small", "sub", "sup", "br", "hr", "code", "pre", "section", "article", "header", "footer", "nav", "main", "aside", "figure", "figcaption", "blockquote", "address", "mark"]
+        },
+        "className": {
+          "$ref": "#/$defs/className"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "lang": {
+          "$ref": "#/$defs/lang"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "children": {
+          "$ref": "#/$defs/children"
+        }
+      },
+      "additionalProperties": false
+    },
+    "link": {
+      "description": "A link: `https://`, `mailto:`, `tel:` or `#id` of an element in the tree.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["a"]
+        },
+        "className": {
+          "$ref": "#/$defs/className"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "lang": {
+          "$ref": "#/$defs/lang"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "href": {
+          "type": "string"
+        },
+        "children": {
+          "$ref": "#/$defs/children"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cell": {
+      "description": "A table cell.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["th", "td"]
+        },
+        "className": {
+          "$ref": "#/$defs/className"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "lang": {
+          "$ref": "#/$defs/lang"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "colSpan": {
+          "$ref": "#/$defs/span"
+        },
+        "colspan": {
+          "$ref": "#/$defs/span"
+        },
+        "children": {
+          "$ref": "#/$defs/children"
+        }
+      },
+      "additionalProperties": false
+    },
+    "children": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "shapes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/shape"
+      }
+    },
+    "shape": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "$ref": "#/$defs/rect"
+        },
+        {
+          "$ref": "#/$defs/circle"
+        },
+        {
+          "$ref": "#/$defs/ellipse"
+        },
+        {
+          "$ref": "#/$defs/line"
+        },
+        {
+          "$ref": "#/$defs/polyline"
+        },
+        {
+          "$ref": "#/$defs/polygon"
+        },
+        {
+          "$ref": "#/$defs/g"
+        }
+      ]
+    },
+    "g": {
+      "description": "A group of shapes, sharing paint.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "g"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "children": {
+          "$ref": "#/$defs/shapes"
+        }
+      },
+      "additionalProperties": false
+    },
+    "className": {
+      "type": "string",
+      "description": "Tailwind classes, separated by spaces: see docs/SUPPORTED.md."
+    },
+    "id": {
+      "type": "string"
+    },
+    "dir": {
+      "enum": ["ltr", "rtl", "auto"]
+    },
+    "lang": {
+      "type": "string",
+      "description": "A BCP 47 language tag, such as `en` or `pt-BR`.",
+      "pattern": "^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$"
+    },
+    "style": {
+      "description": "CSS properties in camelCase (`paddingLeft`); bare numbers are px where CSS takes lengths: see docs/SUPPORTED.md.",
+      "type": "object",
+      "additionalProperties": {
+        "type": ["number", "string"]
+      }
+    },
+    "number": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*[-+]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][-+]?[0-9]+)?\\s*$"
+        }
+      ]
+    },
+    "span": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "paintValue": {
+      "type": "string",
+      "description": "A CSS colour, `none` or `currentColor`."
+    },
+    "lineCap": {
+      "enum": ["butt", "round", "square"]
+    },
+    "lineJoin": {
+      "enum": ["miter", "round", "bevel"]
+    },
+    "path": {
+      "description": "SVG `<path>`.",
+      "type": "object",
+      "required": ["type", "d"],
+      "properties": {
+        "type": {
+          "const": "path"
+        },
+        "d": {
+          "type": "string"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rect": {
+      "description": "SVG `<rect>`.",
+      "type": "object",
+      "required": ["type", "width", "height"],
+      "properties": {
+        "type": {
+          "const": "rect"
+        },
+        "width": {
+          "$ref": "#/$defs/number"
+        },
+        "height": {
+          "$ref": "#/$defs/number"
+        },
+        "x": {
+          "$ref": "#/$defs/number"
+        },
+        "y": {
+          "$ref": "#/$defs/number"
+        },
+        "rx": {
+          "$ref": "#/$defs/number"
+        },
+        "ry": {
+          "$ref": "#/$defs/number"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "circle": {
+      "description": "SVG `<circle>`.",
+      "type": "object",
+      "required": ["type", "r"],
+      "properties": {
+        "type": {
+          "const": "circle"
+        },
+        "r": {
+          "$ref": "#/$defs/number"
+        },
+        "cx": {
+          "$ref": "#/$defs/number"
+        },
+        "cy": {
+          "$ref": "#/$defs/number"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ellipse": {
+      "description": "SVG `<ellipse>`.",
+      "type": "object",
+      "required": ["type", "rx", "ry"],
+      "properties": {
+        "type": {
+          "const": "ellipse"
+        },
+        "rx": {
+          "$ref": "#/$defs/number"
+        },
+        "ry": {
+          "$ref": "#/$defs/number"
+        },
+        "cx": {
+          "$ref": "#/$defs/number"
+        },
+        "cy": {
+          "$ref": "#/$defs/number"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "line": {
+      "description": "SVG `<line>`.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "line"
+        },
+        "x1": {
+          "$ref": "#/$defs/number"
+        },
+        "y1": {
+          "$ref": "#/$defs/number"
+        },
+        "x2": {
+          "$ref": "#/$defs/number"
+        },
+        "y2": {
+          "$ref": "#/$defs/number"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "polyline": {
+      "description": "SVG `<polyline>`.",
+      "type": "object",
+      "required": ["type", "points"],
+      "properties": {
+        "type": {
+          "const": "polyline"
+        },
+        "points": {
+          "type": "string"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "polygon": {
+      "description": "SVG `<polygon>`.",
+      "type": "object",
+      "required": ["type", "points"],
+      "properties": {
+        "type": {
+          "const": "polygon"
+        },
+        "points": {
+          "type": "string"
+        },
+        "fill": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "stroke": {
+          "$ref": "#/$defs/paintValue"
+        },
+        "strokeWidth": {
+          "$ref": "#/$defs/number"
+        },
+        "stroke-width": {
+          "$ref": "#/$defs/number"
+        },
+        "strokeLinecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "stroke-linecap": {
+          "$ref": "#/$defs/lineCap"
+        },
+        "strokeLinejoin": {
+          "$ref": "#/$defs/lineJoin"
+        },
+        "stroke-linejoin": {
+          "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

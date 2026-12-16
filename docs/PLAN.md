@@ -34,7 +34,7 @@ write UI.
 | D1 | Input is a data tree of four node kinds; tag names only pick default styles. |
 | D2 | Styling is Tailwind v4 utilities in `className`, plus a `style` object for one-off values. No CSS file. |
 | D3 | A `theme` option extends or overrides the default theme (colours, fonts, spacing, breakpoints), like Tailwind's `@theme`. |
-| D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. |
+| D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. Known gaps carry a hint, a supported alternative where there is one; `validate` lists every problem before layout at once, and `docs/SUPPORTED.md` is generated from the same tables. |
 | D5 | Layout: block, inline, flex, simple grid, tables, absolute/fixed. Fragmentation is designed in from the start, not added later. |
 | D6 | `fixed` boxes repeat on every page and are placed on the whole sheet, margins included, so headers and footers sit in the margins. This departs from CSS, where they are placed inside the page area; it is documented. |
 | D7 | Page numbers are placeholders (`<PageNumber/>`, `<PageCount/>`) filled in after pagination. No callbacks into the caller. |
@@ -122,6 +122,24 @@ write UI.
 **Checked against Tailwind:** a committed fixture maps each supported class to
 the CSS that Tailwind v4 generates for it. The fixture is produced by a dev-only
 script; neither Tailwind nor Node is needed at build or run time.
+
+**Hints, validation and the reference:**
+- Every known gap is in a table with a hint: tags and attributes in
+  `otf-typeset-tree`, classes, variants, `style` properties and what only
+  layout refuses in `otf-typeset-style`. Errors carry the hint, render
+  errors included.
+- `validate` runs the checks rendering makes before layout, in the same
+  order, but collects every problem instead of stopping: the first
+  diagnostic is always the error a render returns, an empty list means
+  rendering reaches layout. A test replays the fuzz corpus to keep them
+  in step, and the render fuzz target asserts it. Layout's own refusals
+  (an inline `lang`, `align-top` on an inline box, misplaced table
+  content, `mix-blend-*`) still come only from rendering.
+- `docs/SUPPORTED.md`, `docs/supported.json` and `docs/tree.schema.json`
+  are generated from the engine's tables, the class list by probing the
+  class parser itself; `tsr ci` fails when they are stale, and `tsr
+  reference:tailwind` fails if they list a class Tailwind does not
+  generate.
 
 ## 5. Layout and pagination
 

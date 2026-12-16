@@ -72,7 +72,7 @@ pub fn render_svg(
     options: &SvgOptions,
 ) -> Result<String, Error> {
     let page = &options.page;
-    let rendered = render_page(tree, resources, page)?;
+    let rendered = render_page(tree, resources, page, None)?;
     let fonts: Vec<_> = rendered
         .fonts
         .iter()

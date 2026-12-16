@@ -60,6 +60,17 @@ run = "./scripts/tailwind.sh"
 deps = ["tailwind"]
 run = "git diff --exit-code -- crates/otf-typeset-style/tests/fixtures crates/otf-typeset-style/src/generated.rs"
 
+# Fails if docs/supported.json lists a class the pinned Tailwind does not
+# generate: the reference must not promise what a browser would not draw.
+[tasks."reference:tailwind"]
+deps = ["tailwind"]
+run = "node scripts/tailwind/check-reference.mjs"
+
+# Regenerates docs/SUPPORTED.md, docs/supported.json and docs/tree.schema.json
+# from the engine's tables. `tsr ci` fails when they are out of date.
+[tasks.reference]
+run = "OTF_BLESS=1 cargo test -q -p otf-typeset --test reference"
+
 # Regenerates otf-typeset's Lucide icon fixture from the pinned lucide-static
 # (scripts/lucide/package.json). Needs Node; building and testing do not.
 [tasks.lucide]

@@ -113,4 +113,5 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/setup-tsr
       - run: tsr tailwind:check
+      - run: tsr reference:tailwind
       - run: tsr lucide:check

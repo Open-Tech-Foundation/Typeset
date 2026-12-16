@@ -244,6 +244,9 @@ impl<'a> Builder<'a> {
                  language until otf-fonts takes one per span)",
                 own.as_deref().unwrap_or("none"),
                 theirs.map_or("no language".to_owned(), |l| format!("\"{l}\"")),
+            ))
+            .with_hint(otf_typeset_style::gaps::layout_hint(
+                "lang on an inline element",
             )));
         }
         let (own, theirs) = (self.style(index).direction, self.style(parent).direction);
@@ -257,6 +260,9 @@ impl<'a> Builder<'a> {
                  supported; set dir on a block)",
                 name(own),
                 name(theirs),
+            ))
+            .with_hint(otf_typeset_style::gaps::layout_hint(
+                "dir on an inline element",
             )));
         }
         Ok(())
@@ -373,7 +379,8 @@ impl<'a> Builder<'a> {
                         // layout_spans after every span is placed.
                         return Err(Error::unsupported(
                             "vertical-align: top or bottom (align-top, align-bottom)",
-                        ));
+                        )
+                        .with_hint(otf_typeset_style::gaps::layout_hint("align-top")));
                     }
                     if blocks {
                         // A block inside an inline element: the element
@@ -408,7 +415,8 @@ impl<'a> Builder<'a> {
             // the atom's place on the baseline is fixed.
             return Err(Error::unsupported(
                 "vertical-align: top or bottom (align-top, align-bottom)",
-            ));
+            )
+            .with_hint(otf_typeset_style::gaps::layout_hint("align-top")));
         }
         Ok(match (display, &b.kind) {
             (Display::InlineBlock | Display::Inline, _) => {
@@ -447,6 +455,9 @@ impl<'a> Builder<'a> {
                     "{what} directly in {holder} (Typeset makes no anonymous table boxes)"
                 ))
                 .at(&path)
+                .with_hint(otf_typeset_style::gaps::layout_hint(
+                    "misplaced table content",
+                ))
             };
             if let Node::Text(text) = child {
                 let blank = match text {

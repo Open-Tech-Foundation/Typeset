@@ -318,7 +318,7 @@ fn value_of(text: &str) -> Option<Value> {
 }
 
 /// Every root a functional utility has, longest match first by construction.
-const ROOTS: &[&str] = &[
+pub(crate) const ROOTS: &[&str] = &[
     "inset-x",
     "inset-y",
     "inset",
@@ -429,6 +429,70 @@ const ROOTS: &[&str] = &[
     "self",
     "content",
     "overflow",
+];
+
+/// The classes that stand alone, as `statics` matches them; a test keeps
+/// the two in step.
+pub(crate) const STATIC_CLASSES: &[&str] = &[
+    "block",
+    "flex",
+    "grid",
+    "inline",
+    "inline-block",
+    "hidden",
+    "table",
+    "table-header-group",
+    "table-row-group",
+    "table-footer-group",
+    "table-row",
+    "table-cell",
+    "static",
+    "relative",
+    "absolute",
+    "fixed",
+    "overflow-hidden",
+    "overflow-visible",
+    "flex-row",
+    "flex-row-reverse",
+    "flex-col",
+    "flex-col-reverse",
+    "flex-wrap",
+    "flex-wrap-reverse",
+    "flex-nowrap",
+    "italic",
+    "border-collapse",
+    "border-separate",
+    "table-auto",
+    "table-fixed",
+    "not-italic",
+    "text-left",
+    "text-start",
+    "text-end",
+    "text-center",
+    "text-right",
+    "text-justify",
+    "underline",
+    "line-through",
+    "no-underline",
+    "uppercase",
+    "lowercase",
+    "capitalize",
+    "normal-case",
+    "align-baseline",
+    "align-top",
+    "align-middle",
+    "align-bottom",
+    "align-text-top",
+    "align-text-bottom",
+    "align-sub",
+    "align-super",
+    "break-words",
+    "break-all",
+    "break-keep",
+    "break-normal",
+    "truncate",
+    "grow",
+    "shrink",
 ];
 
 /// Splits `-mt-2/50` into its parts, or `None` if no root matches.
@@ -590,8 +654,24 @@ fn child(d: D) -> (Target, Effect) {
     (Target::Children, Effect::Set(d))
 }
 
-/// Parses one class.
+/// The variants Typeset has.
+pub(crate) const VARIANTS: [&str; 8] = ["sm", "md", "lg", "xl", "2xl", "print", "rtl", "ltr"];
+
+/// Parses one class. An error names the class and, where the gap table has
+/// one, carries a hint.
 pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
+    parse_class(raw, theme).map_err(|e| {
+        let segments = split_outside_brackets(raw, ':');
+        let (utility, variants) = segments
+            .split_last()
+            .map_or((raw, &[][..]), |(u, v)| (*u, v));
+        let utility = utility.trim_start_matches('!').trim_end_matches('!');
+        e.with_subject(raw)
+            .with_hint(crate::gaps::class_hint(raw, variants, utility))
+    })
+}
+
+fn parse_class(raw: &str, theme: &Theme) -> Result<Utility, Error> {
     let class = Class { raw, theme };
     if raw.starts_with('!') || raw.ends_with('!') {
         return Err(Error::unsupported(format!(
@@ -1022,11 +1102,14 @@ fn spacing_like(
 }
 
 /// `w-*`, `h-*` and their relatives.
+/// A size: keywords, the container scale where `containers` (Tailwind's
+/// widths: `w`, `min-w`, `max-w`, `basis`), arbitrary values and spacing.
 fn size_value(
     class: &Class<'_>,
     parts: &Parts<'_>,
     axis_vw: bool,
     allow_none: bool,
+    containers: bool,
 ) -> Result<Option<Size>, Error> {
     if parts.negative {
         return Ok(None);
@@ -1050,7 +1133,7 @@ fn size_value(
         if keyword.is_some() {
             return Ok(keyword);
         }
-        if let Some(container) = class.theme.lookup("container", name) {
+        if containers && let Some(container) = class.theme.lookup("container", name) {
             return Ok(Some(Size::Length(
                 class.parse(values::non_negative(container))?,
             )));
@@ -1183,7 +1266,23 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
         }
         "w" | "min-w" | "max-w" | "h" | "min-h" | "max-h" | "size" | "basis" => {
             let horizontal = matches!(root, "w" | "min-w" | "max-w" | "size" | "basis");
-            let Some(size) = size_value(class, parts, horizontal, root.starts_with("max-"))? else {
+            let containers = matches!(root, "w" | "min-w" | "max-w" | "basis");
+            // Tailwind gives `basis` no content keywords and `screen`, and
+            // `size` no `screen`.
+            if let Value::Named(n) = value
+                && ((root == "basis" && matches!(n.as_str(), "min" | "max" | "fit" | "screen"))
+                    || (root == "size" && n == "screen"))
+            {
+                return Ok(None);
+            }
+            let Some(size) = size_value(
+                class,
+                parts,
+                horizontal,
+                root.starts_with("max-"),
+                containers,
+            )?
+            else {
                 return Ok(None);
             };
             match root {
@@ -1491,7 +1590,13 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
             }
             match value {
                 Value::Named(n) => {
-                    if let Some(family) = class.theme.lookup("font", n) {
+                    // `--font-weight-*` and `--font-*--…` are other
+                    // namespaces, as in Tailwind: `font-weight-bold` is no
+                    // family.
+                    let family = (!n.starts_with("weight-") && !n.contains("--"))
+                        .then(|| class.theme.lookup("font", n))
+                        .flatten();
+                    if let Some(family) = family {
                         one(
                             FontFamily(class.parse(values::font_family(family))?),
                             &["font-family"],
@@ -2064,18 +2169,71 @@ mod tests {
         assert!(parse("-p-4", &Theme::new()).is_err());
     }
 
+    /// Classes Tailwind 4.3.5 does not generate, though their parts look
+    /// like ones it does: the container scale is for widths only, `basis`
+    /// takes no content keywords, and `--font-weight-*` is not a family.
+    #[test]
+    fn near_misses_tailwind_does_not_generate_are_refused() {
+        let theme = Theme::new();
+        for class in [
+            "h-md",
+            "min-h-md",
+            "max-h-xl",
+            "size-md",
+            "h-3xs",
+            "basis-fit",
+            "basis-min",
+            "basis-max",
+            "basis-screen",
+            "size-screen",
+            "font-weight-bold",
+            "inset-md",
+        ] {
+            assert!(parse(class, &theme).is_err(), "{class}");
+        }
+        for class in [
+            "w-md",
+            "min-w-3xs",
+            "max-w-7xl",
+            "basis-md",
+            "h-screen",
+            "w-screen",
+            "size-full",
+            "h-fit",
+            "font-bold",
+            "font-sans",
+        ] {
+            assert!(parse(class, &theme).is_ok(), "{class}");
+        }
+    }
+
     #[test]
     fn errors_name_the_class() {
         let theme = Theme::new();
         let e = parse("float-left", &theme).unwrap_err();
-        assert_eq!(
-            e.to_string(),
-            "ERR_TYPESET_UNSUPPORTED: class \"float-left\""
+        assert_eq!(e.message(), "class \"float-left\"");
+        assert_eq!(e.subject(), Some("float-left"));
+        assert!(e.hint().is_some_and(|h| h.contains("`flex`")), "{e}");
+        assert!(
+            e.to_string()
+                .starts_with("ERR_TYPESET_UNSUPPORTED: class \"float-left\". Hint: ")
         );
         let e = parse("hover:p-2", &theme).unwrap_err();
         assert!(e.message().starts_with("variant \"hover:\""), "{e}");
+        assert!(
+            e.hint().is_some_and(|h| h.contains("not interactive")),
+            "{e}"
+        );
+        // A variant's hint wins over the utility's.
+        let e = parse("dark:shadow-md", &theme).unwrap_err();
+        assert!(e.hint().is_some_and(|h| h.contains("colour scheme")), "{e}");
+        let e = parse("md:shadow-md", &theme).unwrap_err();
+        assert!(e.hint().is_some_and(|h| h.contains("Shadows")), "{e}");
         let e = parse("p-4!", &theme).unwrap_err();
         assert!(e.message().contains("important"), "{e}");
+        assert!(e.hint().is_some_and(|h| h.contains("`!`")), "{e}");
+        // A class no gap covers has no hint.
+        assert_eq!(parse("bg-brand", &theme).unwrap_err().hint(), None);
         let e = parse("w-[foo]", &theme).unwrap_err();
         assert_eq!(e.code(), otf_typeset_tree::ErrorCode::Unsupported);
         assert!(e.message().starts_with("class \"w-[foo]\": "), "{e}");

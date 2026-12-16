@@ -48,13 +48,63 @@ versioning: [SemVer](https://semver.org/).
   `Fonts::set_bundled` turns them off. New goldens: `radial-gradients`
   and `article`; no existing golden changed.
 
+- **otf-typeset:** `validate(tree, resources, options)` lists every
+  problem rendering would stop at before layout, in document order:
+  option checks (scale, page size, output pixels, margins), each class
+  (in the order written), `style` property, SVG attribute and breakpoint,
+  then each image. It runs the same checks as rendering, in the same
+  order, so its first diagnostic is the error `render_*` returns, and an
+  empty list means rendering gets to layout. `validate_json` also gives
+  the reader's error for JSON. A `Diagnostic` has a stable `code`, the
+  node `path`, the `subject` at fault (class, property, tag or
+  attribute), `message`, `hint` and `limit`, and `to_json` /
+  `list_to_json`. `ValidateOptions` comes from any options type.
+- **otf-typeset-tree, otf-typeset-style:** a hint table for every known
+  gap: tags and attributes (`otf_typeset_tree::gaps`), classes, variants,
+  `style` properties and what only layout refuses
+  (`otf_typeset_style::gaps`), such as floats → `flex`, `shadow-*` → not
+  yet supported, `col-start-*` → place in source order,
+  `box-decoration-clone` → not supported, `hover:` → not interactive.
+  Every `Error` gains `subject()` and `hint()`, and displays the hint
+  (`… at div > p[2]. Hint: …`): render errors carry them too, layout and
+  paint refusals included. Every class Tailwind 4.3.5 has and Typeset
+  refuses has a hint.
+- **otf-typeset:** `reference::supported()`, what Typeset supports as data
+  (tags, classes by group, variants, `style` properties, page sizes,
+  limits and gaps with hints), built by asking the class parser itself.
+  `docs/SUPPORTED.md` (written for people and AI agents),
+  `docs/supported.json` (for build-time checks) and
+  `docs/tree.schema.json` are generated from it; `tsr reference` writes
+  them, and `tsr ci` fails when they are out of date. `tsr
+  reference:tailwind` (in CI) checks every class the reference lists is
+  one Tailwind generates.
+- **otf-typeset-tree:** `json_schema()`, a JSON Schema (2020-12) for the
+  input tree built from the tag and shape tables; a test reads every
+  property it declares back through the reader. `SHAPE_NAMES` lists the
+  SVG elements.
+- **otf-typeset-style:** `check(tree, theme, media)`, every problem
+  `compute` would stop at; `reference::check_class` for one class.
+
 ### Changed
+- **otf-typeset-tree:** errors' hints move from the message into
+  `hint()`: `property "class" on <p> (use "className")` is now
+  `property "class" on <p>`, with the hint "Use `className`.", and so for
+  `caption`, `col`, `colgroup` and `rowSpan`.
+- **otf-typeset:** image errors name the `img` by its path. A bad page
+  size in `render_image` gives the same message as the other render
+  functions.
 - **otf-typeset:** `PdfOptions::new`, `ImageOptions::new`,
   `SvgOptions::new` and `PageOptions::new` take one size: a `PageSize`, or
   a `(width, height)` pair in CSS px. `new(1200.0, 630.0)` becomes
   `new((1200.0, 630.0))`.
 
 ### Fixed
+- **otf-typeset-style:** classes Tailwind 4.3.5 does not generate are
+  refused, as D4 says: `h-*`, `min-h-*`, `max-h-*` and `size-*` with the
+  container scale (`h-md`; it is for widths only), `basis-min`,
+  `basis-max`, `basis-fit`, `basis-screen`, `size-screen`, and
+  `font-weight-*` (which set the font family to a weight). The generated
+  reference's check against Tailwind found them.
 - **otf-typeset-style:** a gradient with no `in` now blends in Oklab, as
   CSS Images 4 says, unless every colour is sRGB-interpolating (hex,
   named, `rgb()`, `hsl()`, `hwb()`, `transparent`, `currentcolor`; CSS

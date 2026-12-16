@@ -822,6 +822,7 @@ dependencies = [
  "otf-typeset-layout",
  "otf-typeset-style",
  "otf-typeset-tree",
+ "serde_json",
 ]
 
 [[package]]

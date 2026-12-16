@@ -958,7 +958,11 @@ fn an_inline_element_cannot_change_the_paragraph_language_or_direction() {
         e.to_string().contains(r#"lang "fr" on an inline element"#),
         "{e}"
     );
-    assert!(e.to_string().ends_with("at p > span[1]"), "{e}");
+    assert_eq!(
+        e.path().map(ToString::to_string).as_deref(),
+        Some("p > span[1]")
+    );
+    assert!(e.hint().is_some_and(|h| h.contains("on a block")), "{e}");
     // The same language, and a block child with its own, are fine.
     lay(&span(r#""lang": "en","#));
     lay(&format!(
@@ -970,6 +974,7 @@ fn an_inline_element_cannot_change_the_paragraph_language_or_direction() {
     let e = try_lay(&span(r#""dir": "rtl","#)).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported);
     assert!(e.to_string().contains("bidi isolation"), "{e}");
+    assert!(e.hint().is_some_and(|h| h.contains("on a block")), "{e}");
     lay(&span(r#""dir": "ltr","#));
     // `auto` resolving to the paragraph's direction is fine, too.
     lay(&span(r#""dir": "auto","#));

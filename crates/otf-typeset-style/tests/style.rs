@@ -253,9 +253,12 @@ fn theme_overrides_reach_classes_and_fonts() {
 #[test]
 fn unsupported_input_fails_loudly_with_its_path() {
     let json = r##"{"type":"div","id":"invoice","children":[{"type":"p"},{"type":"p","className":"flex float-left"}]}"##;
-    assert_eq!(
-        error(json),
-        "ERR_TYPESET_UNSUPPORTED: class \"float-left\" at div#invoice > p[2]"
+    let e = error(json);
+    assert!(
+        e.starts_with(
+            "ERR_TYPESET_UNSUPPORTED: class \"float-left\" at div#invoice > p[2]. Hint: "
+        ),
+        "{e}"
     );
     let e = error(r##"{"type":"div","className":"hover:p-2"}"##);
     assert!(e.contains("variant \"hover:\""), "{e}");
@@ -270,7 +273,7 @@ fn unsupported_input_fails_loudly_with_its_path() {
     let e = error(r##"{"type":"div","style":{"cursor":"pointer"}}"##);
     assert_eq!(
         e,
-        "ERR_TYPESET_UNSUPPORTED: style property \"cursor\" at div"
+        "ERR_TYPESET_UNSUPPORTED: style property \"cursor\" at div. Hint: It has no effect on a page: remove it."
     );
     // zIndex is supported, in the style object as in classes.
     let s = styles(r##"{"type":"div","style":{"zIndex":"-2"}}"##);
@@ -604,7 +607,8 @@ fn box_decoration_slices_and_refuses_to_clone() {
         assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
         let text = e.to_string();
         assert!(text.contains("box-decoration-break: clone"), "{text}");
-        assert!(text.ends_with(" at div > span[1]"), "{text}");
+        assert!(text.contains(" at div > span[1]. Hint: "), "{text}");
+        assert!(e.hint().is_some_and(|h| h.contains("slice")), "{text}");
     }
     let e = error(r##"{"type":"div","style":{"boxDecorationBreak":"both"}}"##);
     assert!(

@@ -151,7 +151,7 @@ pub fn render_pdf(
     resources: &Resources,
     options: &PdfOptions,
 ) -> Result<Vec<u8>, Error> {
-    let laid = lay_out(tree, resources, &options.page, true)?;
+    let laid = lay_out(tree, resources, &options.page, true, None)?;
     let mut reg = paint::Registry::default();
     let mut scenes = Vec::with_capacity(laid.pages.len());
     for root in &laid.pages {

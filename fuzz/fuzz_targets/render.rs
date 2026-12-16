@@ -6,7 +6,7 @@
 use libfuzzer_sys::fuzz_target;
 use otf_typeset::{
     Limits, PageOptions, PdfOptions, Resources, Sides, SvgOptions, Tree, render_pdf, render_scenes,
-    render_svg,
+    render_svg, validate,
 };
 
 const FONT: &[u8] = include_bytes!("../../crates/otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -37,8 +37,16 @@ fuzz_target!(|data: &[u8]| {
             let pages = PageOptions::new((w, h))
                 .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
                 .max_pages(16);
-            if let Err(e) = render_scenes(&tree, r, &pages) {
-                let _ = e.to_string();
+            // `validate` finds first what rendering stops at, and finds
+            // nothing only when rendering gets to layout.
+            let found = validate(&tree, r, &pages);
+            match render_scenes(&tree, r, &pages) {
+                Err(e) => {
+                    if let Some(first) = found.first() {
+                        assert_eq!(e.to_string(), first.to_string());
+                    }
+                }
+                Ok(_) => assert!(found.is_empty(), "rendered, but {}", found[0]),
             }
             // The SVG writer reads the same scene: whatever it is given, it
             // writes a document or fails cleanly.

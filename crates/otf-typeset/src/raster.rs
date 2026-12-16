@@ -4,7 +4,7 @@
 use otf_2d_engine_cpu::{CpuRenderer, ImageView, PixelFormat, Pixmap, RenderParams};
 use otf_2d_engine_geom::Affine;
 use otf_pixels::{ChannelOrder, EncodeOptions, Format, Image};
-use otf_typeset_tree::{Error, Limit, Tree};
+use otf_typeset_tree::{Error, Tree};
 
 use crate::{Color, PageOptions, Resources, render_page};
 
@@ -61,7 +61,7 @@ impl ImageOptions {
             format: ImageFormat::Png,
             scale: 1.0,
             background: Some(Color::WHITE),
-            max_output_pixels: 64_000_000,
+            max_output_pixels: crate::DEFAULT_MAX_OUTPUT_PIXELS,
         }
     }
 
@@ -146,28 +146,17 @@ pub(crate) fn render_pixels(
     options: &ImageOptions,
 ) -> Result<(Pixmap, u32, u32), Error> {
     let scale = options.scale;
-    if !(scale.is_finite() && scale > 0.0) {
-        return Err(Error::invalid(format!("scale {scale}")));
-    }
     let page = &options.page;
-    if !(page.width.is_finite() && page.height.is_finite() && page.width > 0.0 && page.height > 0.0)
-    {
-        return Err(Error::invalid(format!(
-            "page size {} × {}",
-            page.width, page.height
-        )));
-    }
-    let width = (f64::from(page.width) * f64::from(scale)).ceil();
-    let height = (f64::from(page.height) * f64::from(scale)).ceil();
-    let max = options.max_output_pixels as f64;
-    if width * height > max || width > f64::from(u32::MAX) || height > f64::from(u32::MAX) {
-        return Err(Error::limit_exceeded(
-            Limit::OutputPixels,
-            usize::try_from(options.max_output_pixels).unwrap_or(usize::MAX),
-        ));
-    }
-    let (width, height) = (width as u32, height as u32);
-    let rendered = render_page(tree, resources, page)?;
+    // Scale, page size and output pixels are checked with the rest, in
+    // `validate::before_layout`.
+    let rendered = render_page(
+        tree,
+        resources,
+        page,
+        Some((scale, options.max_output_pixels)),
+    )?;
+    let width = (f64::from(page.width) * f64::from(scale)).ceil() as u32;
+    let height = (f64::from(page.height) * f64::from(scale)).ceil() as u32;
 
     // The renderer reads the same `Font`s the shaper did: no second parse.
     let fonts: Vec<_> = rendered

@@ -350,7 +350,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
         if styled.any(|e| matches!(e.style, BorderStyle::Dashed | BorderStyle::Dotted)) {
             return Err(Error::unsupported(
                 "dashed or dotted borders in a collapsing table (border-collapse: collapse)",
-            ));
+            )
+            .with_hint(otf_typeset_style::gaps::layout_hint(
+                "dashed or dotted collapsed borders",
+            )));
         }
         Ok(lines)
     }

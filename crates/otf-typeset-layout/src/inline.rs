@@ -61,7 +61,8 @@ impl Shift {
             Self::Px(px) => Ok(Self::Px(px + by)),
             Self::Middle => Err(Error::unsupported(
                 "vertical-align inside an align-middle inline box",
-            )),
+            )
+            .with_hint(otf_typeset_style::gaps::layout_hint("nested align-middle"))),
         }
     }
 
@@ -629,9 +630,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
             VerticalAlign::Middle => {
                 return match parent.shift {
                     Shift::Px(0.0) => Ok(Shift::Middle),
-                    _ => Err(Error::unsupported(
-                        "align-middle inside a shifted inline box",
-                    )),
+                    _ => Err(
+                        Error::unsupported("align-middle inside a shifted inline box")
+                            .with_hint(otf_typeset_style::gaps::layout_hint("nested align-middle")),
+                    ),
                 };
             }
             VerticalAlign::Sub => -(parent_size / 5.0 + 1.0),
@@ -656,7 +658,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     return Err(Error::unsupported(
                         "align-text-top and align-text-bottom on inline text \
                          (images and inline blocks can take them)",
-                    ));
+                    )
+                    .with_hint(otf_typeset_style::gaps::layout_hint("align-text-top")));
                 };
                 let stack = self
                     .fonts

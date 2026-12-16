@@ -102,11 +102,50 @@ impl Styles {
 /// does not have, and `ERR_TYPESET_INVALID` for a value it cannot read, each
 /// with the node's path.
 pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error> {
+    run(tree, theme, media, None)
+}
+
+/// Every problem [`compute`] would stop at, in the order it meets them:
+/// document order, and within an element its SVG attributes, its classes
+/// as written, then its `style` properties. [`compute`]'s error, if it has
+/// one, is the first. Empty when `compute` succeeds.
+///
+/// ```
+/// use otf_typeset_style::{Media, Theme, check};
+/// use otf_typeset_tree::Tree;
+///
+/// let tree = Tree::from_json(br##"{"type": "div", "className": "float-left p-4 shadow-md",
+///     "children": [{"type": "p", "style": {"cursor": "pointer"}}]}"##)?;
+/// let problems = check(&tree, &Theme::new(), Media::new(794.0, 1123.0));
+/// let subjects: Vec<_> = problems.iter().filter_map(|e| e.subject()).collect();
+/// assert_eq!(subjects, ["float-left", "shadow-md", "cursor"]);
+/// assert!(problems.iter().all(|e| e.hint().is_some()));
+/// # Ok::<(), otf_typeset_tree::Error>(())
+/// ```
+pub fn check(tree: &Tree, theme: &Theme, media: Media) -> Vec<Error> {
+    let mut problems = Vec::new();
+    // Collecting, the run records each problem and goes on without the
+    // class or property at fault; it only stops where nothing can follow.
+    if let Err(e) = run(tree, theme, media, Some(&mut problems)) {
+        problems.push(e);
+    }
+    problems
+}
+
+/// [`compute`], or with `problems` [`check`]: the same steps either way, so
+/// the first problem collected is the error `compute` returns.
+fn run(
+    tree: &Tree,
+    theme: &Theme,
+    media: Media,
+    problems: Option<&mut Vec<Error>>,
+) -> Result<Styles, Error> {
     let mut cascade = Cascade {
         theme,
         media,
         classes: HashMap::new(),
         breakpoints: HashMap::new(),
+        problems,
     };
     let page = page_style(theme)?;
     let mut styles = Vec::new();
@@ -296,9 +335,23 @@ struct Cascade<'a> {
     classes: HashMap<String, Utility>,
     /// Breakpoint widths, by name.
     breakpoints: HashMap<&'static str, f32>,
+    /// Where problems go when checking; `None` stops at the first.
+    problems: Option<&'a mut Vec<Error>>,
 }
 
 impl Cascade<'_> {
+    /// A problem: kept when checking, so the caller goes on without what
+    /// failed; returned otherwise.
+    fn report(&mut self, error: Error) -> Result<(), Error> {
+        match &mut self.problems {
+            Some(problems) => {
+                problems.push(error);
+                Ok(())
+            }
+            None => Err(error),
+        }
+    }
+
     /// A node's style and the rules it sets on its children; text has none.
     fn node(
         &mut self,
@@ -316,12 +369,10 @@ impl Cascade<'_> {
             .map(Op::Set)
             .collect();
         if let Node::Vector(vector) = node {
-            ops.extend(
-                presentation(vector)
-                    .map_err(|e| e.at(path))?
-                    .into_iter()
-                    .map(Op::Set),
-            );
+            match presentation(vector) {
+                Ok(declarations) => ops.extend(declarations.into_iter().map(Op::Set)),
+                Err(e) => self.report(e.at(path))?,
+            }
         }
         // HTML's `[dir=rtl] { direction: rtl }`, under the author's styles.
         if props.dir.is_some() {
@@ -332,13 +383,13 @@ impl Cascade<'_> {
             })));
         }
         ops.extend(inherited_ops.iter().cloned());
-        let (own, child_ops) = self
-            .classes(&props.class_name, rtl)
-            .map_err(|e| e.at(path))?;
+        let (own, child_ops) = self.classes(&props.class_name, rtl, path)?;
         ops.extend(own);
         for (key, value) in &props.style {
-            let declarations = style_declarations(key, value).map_err(|e| e.at(path))?;
-            ops.extend(declarations.into_iter().map(Op::Set));
+            match style_declarations(key, value) {
+                Ok(declarations) => ops.extend(declarations.into_iter().map(Op::Set)),
+                Err(e) => self.report(e.at(path))?,
+            }
         }
         // Logical properties follow the element's own `direction`: from
         // `dir`, a `style` object's `direction`, or its parent.
@@ -360,37 +411,65 @@ impl Cascade<'_> {
         Ok((Some(style), child_ops))
     }
 
-    /// The ops a `className` gives the element and its children.
-    fn classes(&mut self, class_name: &str, rtl: bool) -> Result<(Vec<Op>, Vec<Op>), Error> {
-        let mut names: Vec<&str> = class_name.split_ascii_whitespace().collect();
-        names.sort_unstable();
-        names.dedup();
-        for name in &names {
-            if !self.classes.contains_key(*name) {
-                let utility = utilities::parse(name, self.theme)?;
-                self.classes.insert((*name).to_owned(), utility);
+    /// The ops a `className` gives the element and its children. Classes
+    /// are read in the order written, so problems are too; they apply in
+    /// Tailwind's order.
+    fn classes(
+        &mut self,
+        class_name: &str,
+        rtl: bool,
+        path: &NodePath,
+    ) -> Result<(Vec<Op>, Vec<Op>), Error> {
+        let mut names: Vec<&str> = Vec::new();
+        for name in class_name.split_ascii_whitespace() {
+            if !names.contains(&name) {
+                names.push(name);
             }
         }
-        let mut active = Vec::new();
+        let mut parsed = Vec::with_capacity(names.len());
         for name in names {
-            let Some(utility) = self.classes.get(name) else {
+            if !self.classes.contains_key(name) {
+                match utilities::parse(name, self.theme) {
+                    Ok(utility) => {
+                        self.classes.insert(name.to_owned(), utility);
+                    }
+                    Err(e) => {
+                        self.report(e.at(path))?;
+                        continue;
+                    }
+                }
+            }
+            parsed.push(name);
+        }
+        let mut active = Vec::new();
+        for name in parsed {
+            let Some(variants) = self.classes.get(name).map(|u| u.variants.clone()) else {
                 continue;
             };
             let mut applies = true;
-            for variant in &utility.variants {
-                match *variant {
+            for variant in variants {
+                match variant {
                     Variant::Breakpoint(breakpoint) => {
-                        applies &= self.media.width
-                            >= breakpoint_width(&mut self.breakpoints, self.theme, breakpoint)?;
+                        match breakpoint_width(&mut self.breakpoints, self.theme, breakpoint) {
+                            Ok(width) => applies &= self.media.width >= width,
+                            Err(e) => {
+                                self.report(e.with_subject(name).at(path))?;
+                                applies = false;
+                            }
+                        }
                     }
                     Variant::Dir(want_rtl) => applies &= want_rtl == rtl,
                     Variant::Print => {}
                 }
             }
             if applies {
-                active.push((name, utility));
+                active.push(name);
             }
         }
+        let mut active: Vec<(&str, &Utility)> = active
+            .into_iter()
+            .filter_map(|name| self.classes.get(name).map(|u| (name, u)))
+            .collect();
         active.sort_by(|a, b| utilities::compare((a.0, &a.1.sort), (b.0, &b.1.sort)));
         let mut own = Vec::new();
         let mut children = Vec::new();
@@ -407,7 +486,7 @@ impl Cascade<'_> {
 }
 
 /// A breakpoint's width in px, from the theme, cached.
-fn breakpoint_width(
+pub(crate) fn breakpoint_width(
     cache: &mut HashMap<&'static str, f32>,
     theme: &Theme,
     name: &'static str,
@@ -443,13 +522,16 @@ fn style_declarations(key: &str, value: &StyleValue) -> Result<Vec<Declaration>,
         StyleValue::String(s) => s.clone(),
     };
     properties::parse_declaration(&name, &text).map_err(|why| {
-        if why.starts_with("property ") {
+        let error = if why.starts_with("property ") {
             Error::unsupported(format!("style property \"{key}\""))
+                .with_hint(crate::gaps::property_hint(&name))
         } else if let Some(why) = why.strip_prefix(properties::UNSUPPORTED) {
             Error::unsupported(format!("style property \"{key}\": {why}"))
+                .with_hint(crate::gaps::property_hint(&name))
         } else {
             Error::invalid(format!("style property \"{key}\": {why}"))
-        }
+        };
+        error.with_subject(key)
     })
 }
 

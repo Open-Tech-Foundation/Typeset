@@ -384,8 +384,10 @@ impl Painter<'_, '_> {
         }
         if style.mix_blend_mode != CssBlend::Normal {
             return Err(Error::unsupported(
-                "mix-blend-mode other than normal (2D-Engine 0.2 composites source-over only)",
-            ));
+                "mix-blend-mode other than normal (2D-Engine composites source-over only)",
+            )
+            .with_subject("mix-blend-mode")
+            .with_hint(otf_typeset_style::gaps::layout_hint("mix-blend-mode")));
         }
         // Transforms, about the box's centre (`origin-center`).
         let inner = if transformed(&style) {
