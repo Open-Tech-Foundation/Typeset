@@ -33,7 +33,7 @@ otf-pixels = { workspace = true, optional = true }
 [dev-dependencies]
 # Golden images. Not on crates.io on purpose (docs/PLAN.md §8): a git
 # dependency pinned to a commit, dropped when this crate is published.
-otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "a0c865dd0112db92bead0165db815643a6f3caee" }
+otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "4ae7f6a82f201c0c456cc0737d802f267cabb934" }
 
 [lints]
 workspace = true

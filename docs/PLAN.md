@@ -189,7 +189,7 @@ two apart means a Tailwind update never touches the contract crate.
 (feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
 
 **Where the 2D-Engine crates come from:**
-- `geom`, `color`, `scene`, `draw` and `cpu` are on crates.io at 0.2.0; use
+- `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.3.0; use
   those, never local path dependencies. `otf-typeset-style` parses colours
   with `draw`'s `parse_color` (D8).
 - `otf-2d-engine-testing` stays `publish = false` on purpose. The golden
@@ -202,14 +202,14 @@ two apart means a Tailwind update never touches the contract crate.
 | Repo | Need | Needed by |
 |---|---|---|
 | Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph. *Done:* `layout_spans` in otf-fonts 0.6, which T3 uses | T3 |
-| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. 0.2.0 reads fonts through `otf-fonts-core` 0.5, so `render_image` parses every face a second time for the renderer, and both generations are built | T5 |
-| 2D-Engine | The CPU renderer fills an even-odd path solid across whole 256 px tiles inside it (a 976 × 736 border ring fills from x = 256 to 768). Typeset draws rings non-zero with the inner edge reversed, which renders right; a fix keeps even-odd usable for inline SVG's `fill-rule` (T4) | T4 |
+| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core` 0.7, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
+| 2D-Engine | The CPU renderer filled an even-odd path solid across whole 256 px tiles inside it. *Done:* fixed in 0.3.0. Border rings stay one non-zero path, because the same path clips multi-coloured borders and clips are non-zero (D-73) | T4 |
 | 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
 | Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
-| 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write` | T3b |
+| 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
-| PDF | A release on 2D-Engine 0.2 and otf-fonts 0.5. `otf-pdf-write` 0.3.0 still depends on 2D-Engine 0.1 and otf-fonts 0.3, so its `Scene` is a different type from the 0.2 scenes Typeset paints, and both generations would be built | T5 |
+| PDF | A release on 2D-Engine 0.3 and otf-fonts 0.7. `otf-pdf-write` 0.3.0 still depends on 2D-Engine 0.1 and otf-fonts 0.3, so its `Scene` is a different type from the 0.3 scenes Typeset paints, and both generations would be built | T5 |
 
 ## 9. Tasks
 

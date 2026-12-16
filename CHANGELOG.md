@@ -141,6 +141,15 @@ versioning: [SemVer](https://semver.org/).
   what CSS specifies.
 
 ### Changed
+- **build:** 2D-Engine 0.3.0 (`draw`, `geom`, `color`, `scene`, `cpu`),
+  the golden harness pinned to its release commit. 2D-Engine now reads
+  fonts through `otf-fonts-core` 0.7, Typeset's own copy, so a face is
+  parsed once. Each font is recorded with the scene
+  (`SceneBuilder::add_font`) before its first glyph run, and the renderer
+  checks it is lent the same face.
+- **otf-typeset:** border rings are one non-zero path for fill and clip;
+  the note blaming the CPU renderer's even-odd fill (fixed in 2D-Engine
+  0.3) is gone. No golden changes.
 - **otf-typeset-tree:** the default `max_depth` is 128 (it was 256), so
   layout at the default fits a 2 MiB thread stack in a release build.
   Callers that need deeper trees raise it and give layout a bigger stack.

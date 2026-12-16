@@ -17,8 +17,8 @@ use otf_2d_engine_geom::{
     Affine, Path, PathBuilder, PathEl, Point, Rect as GeomRect, RectRadii, Vec2,
 };
 use otf_2d_engine_scene::{
-    Cap, ColorStop, Dash, EncodeError, Extend, FillRule, FontRef, Glyph, GlyphOptions, ImageRef,
-    Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
+    Cap, ColorStop, Dash, EncodeError, Extend, FillRule, FontIdentity, FontRef, Glyph,
+    GlyphOptions, ImageRef, Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
 };
 use otf_fonts::FaceId;
 use otf_typeset_layout::{
@@ -857,16 +857,20 @@ impl Painter<'_, '_> {
             left: part(b.left, style.border_left_style, fraction),
         };
         let any_double = sides.iter().any(|(width, _, s)| double(*width, *s));
-        let ring = if any_double {
-            rings(
-                &rounded(x, y, w, h, r),
-                &inset(&split(1.0 / 3.0)),
-                &inset(&split(2.0 / 3.0)),
-                &inset(b),
-            )
+        // The ring's contours from the outside in: one band, or two for a
+        // double border (where a side is single its middle contours
+        // coincide and the band is whole).
+        let contours = if any_double {
+            vec![
+                rounded(x, y, w, h, r),
+                inset(&split(1.0 / 3.0)),
+                inset(&split(2.0 / 3.0)),
+                inset(b),
+            ]
         } else {
-            ring(&rounded(x, y, w, h, r), &inset(b))
+            vec![rounded(x, y, w, h, r), inset(b)]
         };
+        let ring = ring(&contours);
         if same_color {
             let Some(color) = first else { return Ok(()) };
             return self
@@ -1067,6 +1071,12 @@ impl Painter<'_, '_> {
             return Ok(FontRef::new(*i));
         }
         let i = u32::try_from(self.fonts.len()).map_err(|_| Error::invalid("too many fonts"))?;
+        // The scene records which face each handle stands for; renderers
+        // refuse a font that does not match it.
+        let identity = FontIdentity::new(face.font.fingerprint(), face.font.index());
+        self.sb
+            .add_font(FontRef::new(i), identity)
+            .map_err(encode)?;
         self.fonts.push(face.clone());
         self.font_refs.insert(face.id, i);
         Ok(FontRef::new(i))
@@ -1323,13 +1333,24 @@ impl Painter<'_, '_> {
     }
 }
 
-/// The area between `outer` and `inner` (one closed contour each) as one
-/// path filled non-zero: `inner` reversed. (Even-odd would say the same,
-/// but 2D-Engine 0.2's CPU renderer fills even-odd rings solid across
-/// whole tiles.)
-fn ring(outer: &Path, inner: &Path) -> Path {
+/// A ring's bands as one path, filled non-zero: contours from the outside
+/// in, every other one traced backwards. It also clips the sides' colours,
+/// and clips are always non-zero (2D-Engine D-73), so one path serves both.
+fn ring(contours: &[Path]) -> Path {
     let mut b = PathBuilder::new();
-    for el in outer.elements() {
+    for (i, path) in contours.iter().enumerate() {
+        if i % 2 == 0 {
+            append(path, &mut b);
+        } else {
+            reverse_into(path, &mut b);
+        }
+    }
+    b.build()
+}
+
+/// Appends `path`'s contours to `b` as they are.
+fn append(path: &Path, b: &mut PathBuilder) {
+    for el in path.elements() {
         match el {
             PathEl::MoveTo(p) => {
                 b.move_to(p);
@@ -1348,38 +1369,6 @@ fn ring(outer: &Path, inner: &Path) -> Path {
             }
         }
     }
-    reverse_into(inner, &mut b);
-    b.build()
-}
-
-/// Two rings in one path, filled non-zero: `outer` to `mid_out` and
-/// `mid_in` to `inner`, each inner edge reversed. Where `mid_out` and
-/// `mid_in` coincide the edges cancel, leaving one solid band.
-fn rings(outer: &Path, mid_out: &Path, mid_in: &Path, inner: &Path) -> Path {
-    let mut b = PathBuilder::new();
-    for (forward, backward) in [(outer, mid_out), (mid_in, inner)] {
-        for el in forward.elements() {
-            match el {
-                PathEl::MoveTo(p) => {
-                    b.move_to(p);
-                }
-                PathEl::LineTo(p) => {
-                    b.line_to(p);
-                }
-                PathEl::QuadTo(c, p) => {
-                    b.quad_to(c, p);
-                }
-                PathEl::CurveTo(c1, c2, p) => {
-                    b.curve_to(c1, c2, p);
-                }
-                PathEl::ClosePath => {
-                    b.close();
-                }
-            }
-        }
-        reverse_into(backward, &mut b);
-    }
-    b.build()
 }
 
 /// Appends `path`'s contours to `b`, each traced backwards.
