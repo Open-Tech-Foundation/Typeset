@@ -9,6 +9,15 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset-layout:** grid layout (docs/PLAN.md T4): explicit tracks
+  of lengths, percentages, `fr`, `auto`, `min-content`, `max-content`
+  and `minmax()`, implicit `auto` tracks, gaps, column and row spans
+  (`col-span-*`, `row-span-*`, `-full`), items placed in order (row flow,
+  sparse). Track sizing follows CSS Grid §11–12 (intrinsic
+  contributions, growth to limits, `fr`, stretched `auto` tracks); items
+  stretch to their row unless sized, and take `items-*` and `self-*`.
+  Columns run right to left in `rtl`. Grids measure for shrink-to-fit.
+- **otf-typeset-style:** `row-span-*` and `grid-row`.
 - **otf-typeset:** inline SVG (docs/PLAN.md T4). An `svg` is a replaced
   box like `img`: its `width` and `height` attributes, or its `viewBox`
   ratio (filling the line with only a `viewBox`, 300 × 150 with neither),

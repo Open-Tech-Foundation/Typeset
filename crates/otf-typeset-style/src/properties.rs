@@ -266,6 +266,7 @@ properties! {
     GridTemplateColumns { field: grid_template_columns, ty: Tracks, css: "grid-template-columns", initial: Tracks::None, inherited: false, parse: values::tracks },
     GridTemplateRows { field: grid_template_rows, ty: Tracks, css: "grid-template-rows", initial: Tracks::None, inherited: false, parse: values::tracks },
     GridColumn { field: grid_column, ty: GridSpan, css: "grid-column", initial: GridSpan::Auto, inherited: false, parse: values::grid_span },
+    GridRow { field: grid_row, ty: GridSpan, css: "grid-row", initial: GridSpan::Auto, inherited: false, parse: values::grid_span },
     FontFamily { field: font_family, ty: Vec<String>, css: "font-family", initial: Vec::new(), inherited: true, parse: values::font_family },
     FontWeight { field: font_weight, ty: FontWeight, css: "font-weight", initial: FontWeight::Weight(400), inherited: true, parse: values::font_weight },
     FontStyle { field: font_style, ty: FontStyle, css: "font-style", initial: FontStyle::Normal, inherited: true, parse: keyword_of(FONT_STYLE, "font-style") },

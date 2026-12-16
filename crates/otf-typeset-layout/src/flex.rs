@@ -49,14 +49,14 @@ impl Item<'_> {
     }
 }
 
-fn margin(value: LengthAuto, base: f32) -> Option<f32> {
+pub(crate) fn margin(value: LengthAuto, base: f32) -> Option<f32> {
     match value {
         LengthAuto::Auto => None,
         LengthAuto::Length(l) => Some(len(l, base)),
     }
 }
 
-fn align_self(item: &ComputedStyle, container: &ComputedStyle) -> ItemAlign {
+pub(crate) fn align_self(item: &ComputedStyle, container: &ComputedStyle) -> ItemAlign {
     let align = match item.align_self {
         SelfAlign::Auto => container.align_items,
         SelfAlign::Item(a) => a,

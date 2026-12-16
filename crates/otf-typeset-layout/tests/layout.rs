@@ -429,16 +429,10 @@ fn inline_box_padding_takes_room_on_the_line() {
 
 #[test]
 fn unsupported_layout_is_an_error_with_a_path() {
-    for (class, what) in [("grid", "grid"), ("table", "")] {
-        let json = div("", &div(class, ""));
-        let e = match try_lay(&json, 400.0, 300.0) {
-            Err(e) => e,
-            Ok(_) => panic!("{class} laid out"),
-        };
-        assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
-        assert!(e.to_string().contains(what), "{e}");
-        assert!(e.path().is_some(), "{e}");
-    }
+    // The `table` class (only the tag lays out as a table).
+    let e = try_lay(&div("", &div("table", "")), 400.0, 300.0).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+    assert!(e.path().is_some(), "{e}");
     let e = try_lay(r#"{"type": "table", "children": []}"#, 400.0, 300.0).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
 }
@@ -700,4 +694,132 @@ fn reversed_flex_axes_take_the_margin_on_their_start_side() {
         &div("mb-2 w-10 h-4", ""),
     ));
     close(rect(&page, 1), (0.0, 56.0, 40.0, 16.0));
+}
+
+// ---- Grid -------------------------------------------------------------------
+
+#[test]
+fn grid_columns_share_the_width_and_items_flow_in_rows() {
+    let items: Vec<String> = (0..5).map(|_| div("h-4", "")).collect();
+    let page = lay(&div("grid grid-cols-3 gap-4 w-[332px]", &items.join(",")));
+    // (332 - 2 × 16) / 3 = 100.
+    close(rect(&page, 1), (0.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 3), (232.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 4), (0.0, 32.0, 100.0, 16.0));
+    close(rect(&page, 5), (116.0, 32.0, 100.0, 16.0));
+    close(rect(&page, 0), (0.0, 0.0, 332.0, 48.0));
+    // No columns: one, every item a row.
+    let page = lay(&div("grid gap-2", &items[..2].join(",")));
+    close(rect(&page, 2), (0.0, 24.0, 400.0, 16.0));
+}
+
+#[test]
+fn grid_items_span_columns_and_rows() {
+    let page = lay(&div(
+        "grid grid-cols-3 w-[300px]",
+        &[
+            div("col-span-2 h-4", ""),
+            div("row-span-2 h-4", ""),
+            div("h-10", ""),
+            div("h-4", ""),
+            div("col-span-full h-2", ""),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 200.0, 16.0));
+    // The row-span item stretches over both rows: 16 + 40.
+    close(rect(&page, 2), (200.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 3), (0.0, 16.0, 100.0, 40.0));
+    close(rect(&page, 4), (100.0, 16.0, 100.0, 16.0));
+    close(rect(&page, 5), (0.0, 56.0, 300.0, 8.0));
+    // Without a height of its own, a spanning item fills its area.
+    let page = lay(&div(
+        "grid grid-cols-2 w-[200px]",
+        &[div("row-span-2", ""), div("h-4", ""), div("h-6", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 100.0, 40.0));
+}
+
+#[test]
+fn grid_tracks_of_lengths_fr_and_auto() {
+    let page = lay(&div(
+        "grid grid-cols-[100px_1fr_auto] w-[400px]",
+        &[
+            div("h-4", ""),
+            div("h-4", ""),
+            r##"{"type": "p", "children": [{"type": "#text", "text": "Total"}]}"##.to_owned(),
+        ]
+        .join(","),
+    ));
+    let (x, _, w, _) = rect(&page, 3);
+    // The auto column fits its text; the fr column takes the rest.
+    assert!(w > 20.0 && w < 60.0, "{w}");
+    // It has its own height, so it doesn't stretch to the 24 px row.
+    close(rect(&page, 2), (100.0, 0.0, 300.0 - w, 16.0));
+    assert!((x + w - 400.0).abs() < 0.01);
+    // Rows: auto, then a fixed one; items stretch to their row.
+    let page = lay(&div(
+        "grid grid-rows-[auto_40px] grid-cols-2 w-[200px]",
+        &[div("h-4", ""), div("", ""), div("", ""), div("h-2", "")].join(","),
+    ));
+    close(rect(&page, 2), (100.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 3), (0.0, 16.0, 100.0, 40.0));
+    // fr rows in a definite height.
+    let page = lay(&div(
+        "grid grid-rows-[1fr_3fr] h-[100px] w-[200px]",
+        &[div("", ""), div("", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 200.0, 25.0));
+    close(rect(&page, 2), (0.0, 25.0, 200.0, 75.0));
+}
+
+#[test]
+fn grid_items_align_in_their_area() {
+    // The second item's height is `auto`: 16 px of content.
+    let row = |class: &str| {
+        let page = lay(&div(
+            &format!("grid grid-cols-2 w-[200px] {class}"),
+            &[div("h-10", ""), div("", &div("h-4", ""))].join(","),
+        ));
+        rect(&page, 2)
+    };
+    close(row(""), (100.0, 0.0, 100.0, 40.0));
+    close(row("items-start"), (100.0, 0.0, 100.0, 16.0));
+    close(row("items-center"), (100.0, 12.0, 100.0, 16.0));
+    close(row("items-end"), (100.0, 24.0, 100.0, 16.0));
+    // A fixed width sits at the start of its area.
+    let page = lay(&div(
+        "grid grid-cols-2 w-[200px]",
+        &[div("w-10 h-4", ""), div("w-10 h-4", "")].join(","),
+    ));
+    close(rect(&page, 2), (100.0, 0.0, 40.0, 16.0));
+}
+
+#[test]
+fn grid_columns_run_right_to_left_in_rtl() {
+    let page = lay(&rtl(
+        "grid grid-cols-3 w-[300px]",
+        &[
+            div("h-4", ""),
+            div("w-10 h-4", ""),
+            div("col-span-2 h-4", ""),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 1), (200.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 2), (160.0, 0.0, 40.0, 16.0));
+    close(rect(&page, 3), (100.0, 16.0, 200.0, 16.0));
+}
+
+#[test]
+fn a_grid_measures_its_content() {
+    // An absolutely positioned grid shrinks to fit its columns.
+    let page = lay(&div(
+        "relative",
+        &div(
+            "absolute grid grid-cols-[auto_auto] gap-2",
+            &[div("w-10 h-4", ""), div("w-20 h-4", "")].join(","),
+        ),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 128.0, 16.0));
 }

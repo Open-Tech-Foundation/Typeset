@@ -373,6 +373,7 @@ const ROOTS: &[&str] = &[
     "grid-cols",
     "grid-rows",
     "col-span",
+    "row-span",
     "font",
     "text",
     "leading",
@@ -1410,7 +1411,7 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 one(GridTemplateRows(tracks), &["grid-template-rows"], 1)?
             }
         }
-        "col-span" => {
+        "col-span" | "row-span" => {
             if neg || modifier.is_some() {
                 return Ok(None);
             }
@@ -1427,7 +1428,11 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 }
                 Value::None => return Ok(None),
             };
-            one(GridColumn(span), &["grid-column"], 1)?
+            if root == "col-span" {
+                one(GridColumn(span), &["grid-column"], 1)?
+            } else {
+                one(GridRow(span), &["grid-row"], 1)?
+            }
         }
         // ---- Text ----
         "font" => {

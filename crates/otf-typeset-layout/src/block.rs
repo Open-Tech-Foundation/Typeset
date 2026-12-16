@@ -316,7 +316,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let bfc = sizing.bfc
             || b.out_of_flow
             || style.overflow != Overflow::Visible
-            || matches!(b.kind, BoxKind::Flex(_) | BoxKind::Image { .. });
+            || matches!(
+                b.kind,
+                BoxKind::Flex(_) | BoxKind::Grid(_) | BoxKind::Image { .. }
+            );
         let positioned = style.position != Position::Static;
 
         // Width.
@@ -471,6 +474,16 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     bottom = top;
                 }
                 h
+            }
+            BoxKind::Grid(items) => {
+                let grid = self.grid(b, items, content_w, content_h_known)?;
+                first_baseline = grid.baseline.map(|y| y + origin.1);
+                last_baseline = first_baseline;
+                for mut child in grid.children {
+                    child.shift(origin.0, origin.1);
+                    frag.children.push(child);
+                }
+                grid.height
             }
             BoxKind::Flex(items) => {
                 let flex =
@@ -791,6 +804,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 (min, max.max(min))
             }
             BoxKind::Flex(items) => self.flex_intrinsic(b, items)?,
+            BoxKind::Grid(items) => self.grid_intrinsic(b, items)?,
         };
         let sizes = (min + extra, max + extra);
         self.intrinsic.insert(b.id, sizes);

@@ -31,6 +31,8 @@ pub(crate) enum BoxKind {
     Inline(Vec<InlineItem>),
     /// A flex container and its items.
     Flex(Vec<BoxNode>),
+    /// A grid container and its items.
+    Grid(Vec<BoxNode>),
     /// An image or inline `svg`, with its intrinsic size in CSS px.
     Image {
         node: usize,
@@ -267,11 +269,7 @@ impl<'a> Builder<'a> {
             }
             Node::Text(_) => return Ok(Built::None),
             Node::Element(element) => match display {
-                Display::Grid => {
-                    return Err(Error::unsupported(
-                        "display: grid (it arrives with docs/PLAN.md T4)",
-                    ));
-                }
+                Display::Grid => BoxKind::Grid(self.flex_items(&element.children, index)?),
                 Display::Table
                 | Display::TableHeaderGroup
                 | Display::TableRowGroup

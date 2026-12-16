@@ -311,7 +311,8 @@ pub enum Tracks {
     List(Vec<Track>),
 }
 
-/// `grid-column`, as far as Typeset places items: in order, spanning.
+/// `grid-column` and `grid-row`, as far as Typeset places items: in order,
+/// spanning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridSpan {
     /// `auto`: one track.

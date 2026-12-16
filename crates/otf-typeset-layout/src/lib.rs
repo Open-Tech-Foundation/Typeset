@@ -39,6 +39,7 @@ mod boxtree;
 mod flex;
 mod fonts;
 mod fragment;
+mod grid;
 mod inline;
 
 use std::collections::HashMap;
