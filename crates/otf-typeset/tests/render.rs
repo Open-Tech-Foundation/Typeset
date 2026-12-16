@@ -356,3 +356,87 @@ fn a_lifted_box_keeps_its_containing_blocks_clip() {
     );
     assert_eq!(pixel(&data, 20, 10, 15), RED);
 }
+
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+#[test]
+fn double_borders_draw_their_outer_and_inner_thirds() {
+    // border-9: 3 px line, 3 px gap, 3 px line.
+    let json = r#"{"type": "div", "className": "h-full bg-white border-[9px] border-double border-black"}"#;
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(40.0, 40.0));
+    assert_eq!(pixel(&data, 40, 1, 20), BLACK, "outer line");
+    assert_eq!(pixel(&data, 40, 4, 20), WHITE, "gap");
+    assert_eq!(pixel(&data, 40, 7, 20), BLACK, "inner line");
+    assert_eq!(pixel(&data, 40, 20, 4), WHITE, "gap on the top too");
+    // A solid side beside double ones stays solid across its width.
+    let mixed = r#"{"type": "div", "className": "h-full bg-white border-[9px] border-double border-black", "style": {"borderLeftStyle": "solid"}}"#;
+    let data = rgba(&tree(mixed), &resources(), ImageOptions::new(40.0, 40.0));
+    assert_eq!(pixel(&data, 40, 4, 20), BLACK, "solid left side");
+    assert_eq!(pixel(&data, 40, 20, 4), WHITE, "double top side");
+    // Under 3 px, double draws solid, as in Chrome.
+    let thin =
+        r#"{"type": "div", "className": "h-full bg-white border-2 border-double border-black"}"#;
+    let data = rgba(&tree(thin), &resources(), ImageOptions::new(40.0, 40.0));
+    assert_eq!(pixel(&data, 40, 1, 20), BLACK);
+}
+
+/// Underlined text "Hxxxx" on white at 40 px; the classes go on the <p>.
+fn underlined(classes: &str) -> Vec<u8> {
+    let json = format!(
+        r##"{{"type": "p", "className": "h-full bg-white p-2 text-[40px] leading-none underline {classes}",
+            "children": [{{"type": "#text", "text": "Hxxxx"}}]}}"##
+    );
+    rgba(&tree(&json), &resources(), ImageOptions::new(160.0, 64.0))
+}
+
+fn count(data: &[u8], color: [u8; 4]) -> usize {
+    data.as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| **p == color)
+        .count()
+}
+
+/// The runs of rows holding `color` in column `x`.
+fn bands(data: &[u8], width: u32, x: u32, color: [u8; 4]) -> usize {
+    let height = data.len() as u32 / 4 / width;
+    let mut bands = 0;
+    let mut inside = false;
+    for y in 0..height {
+        let on = pixel(data, width, x, y) == color;
+        if on && !inside {
+            bands += 1;
+        }
+        inside = on;
+    }
+    bands
+}
+
+#[test]
+fn decorations_take_their_colour_thickness_and_style() {
+    // Black text with a red underline; without decoration-color the
+    // underline is the text's colour.
+    assert_eq!(count(&underlined(""), RED), 0);
+    let red = underlined("decoration-[#ff0000] decoration-4");
+    assert!(count(&red, RED) > 100, "{}", count(&red, RED));
+    // Thickness 0 draws nothing.
+    assert_eq!(
+        count(&underlined("decoration-[#ff0000] decoration-0"), RED),
+        0
+    );
+    // Thicker is more red.
+    let thin = count(&underlined("decoration-[#ff0000] decoration-2"), RED);
+    let thick = count(&red, RED);
+    assert!(thick > thin, "{thick} vs {thin}");
+    // Double: two bands down one column past the "H".
+    let double = underlined("decoration-[#ff0000] decoration-4 decoration-double");
+    assert_eq!(bands(&double, 160, 60, RED), 2);
+    assert_eq!(bands(&red, 160, 60, RED), 1);
+    // Dashed: gaps along the line; wavy and dotted draw too.
+    let dashed = underlined("decoration-[#ff0000] decoration-4 decoration-dashed");
+    assert!(count(&dashed, RED) < count(&red, RED));
+    for style in ["decoration-wavy", "decoration-dotted"] {
+        let data = underlined(&format!("decoration-[#ff0000] decoration-4 {style}"));
+        assert!(count(&data, RED) > 0, "{style}");
+    }
+}

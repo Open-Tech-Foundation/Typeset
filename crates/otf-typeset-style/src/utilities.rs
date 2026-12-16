@@ -378,6 +378,7 @@ const ROOTS: &[&str] = &[
     "to",
     "opacity",
     "z",
+    "decoration",
     "rotate",
     "scale-x",
     "scale-y",
@@ -1603,6 +1604,43 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 vec![(Target::Element, Effect::GradientColor(stop, color))],
                 sort(&[&name], count),
             )
+        }
+        "decoration" => {
+            if neg {
+                return Ok(None);
+            }
+            if modifier.is_none() {
+                let thickness = match value {
+                    Value::Named(n) if n == "auto" => Some(values::DecorationThickness::Auto),
+                    Value::Named(n) if n == "from-font" => {
+                        Some(values::DecorationThickness::FromFont)
+                    }
+                    Value::Named(n) => whole(n)
+                        .map(|px| values::DecorationThickness::Length(Length::Px(px as f32))),
+                    Value::Arbitrary(text) => values::decoration_thickness(text).ok(),
+                    Value::None => return Ok(None),
+                };
+                if let Some(thickness) = thickness {
+                    return Ok(Some(one(
+                        TextDecorationThickness(thickness),
+                        &["text-decoration-thickness"],
+                        1,
+                    )?));
+                }
+                if let Value::Named(n) = value
+                    && let Ok(style) = values::keyword(n, values::DECORATION_STYLE, "")
+                {
+                    return Ok(Some(one(
+                        TextDecorationStyle(style),
+                        &["text-decoration-style"],
+                        1,
+                    )?));
+                }
+            }
+            let Some(color) = class.color(value, modifier)? else {
+                return Ok(None);
+            };
+            one(TextDecorationColor(color), &["text-decoration-color"], 1)?
         }
         "z" => {
             if modifier.is_some() {

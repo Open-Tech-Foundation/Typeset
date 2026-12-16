@@ -202,6 +202,8 @@ pub enum BorderStyle {
     Dashed,
     /// `dotted`.
     Dotted,
+    /// `double`: two lines, each a third of the width.
+    Double,
 }
 
 /// `flex-direction`.
@@ -360,6 +362,49 @@ pub struct Decoration {
     pub underline: bool,
     /// `line-through`.
     pub line_through: bool,
+}
+
+/// `text-decoration-style`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecorationStyle {
+    /// `solid`.
+    Solid,
+    /// `double`: two lines.
+    Double,
+    /// `dotted`.
+    Dotted,
+    /// `dashed`.
+    Dashed,
+    /// `wavy`.
+    Wavy,
+}
+
+/// `text-decoration-thickness`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DecorationThickness {
+    /// `auto`: the font's.
+    Auto,
+    /// `from-font`: the font's.
+    FromFont,
+    /// A length (px once computed) or a percentage of 1em.
+    Length(Length),
+}
+
+pub(crate) const DECORATION_STYLE: &[(&str, DecorationStyle)] = &[
+    ("solid", DecorationStyle::Solid),
+    ("double", DecorationStyle::Double),
+    ("dotted", DecorationStyle::Dotted),
+    ("dashed", DecorationStyle::Dashed),
+    ("wavy", DecorationStyle::Wavy),
+];
+
+/// `text-decoration-thickness`: `auto`, `from-font` or a length.
+pub(crate) fn decoration_thickness(text: &str) -> Result<DecorationThickness, String> {
+    match text.trim() {
+        "auto" => Ok(DecorationThickness::Auto),
+        "from-font" => Ok(DecorationThickness::FromFont),
+        other => non_negative(other).map(DecorationThickness::Length),
+    }
 }
 
 /// `text-transform`.
@@ -1151,6 +1196,7 @@ pub(crate) const BORDER_STYLE: &[(&str, BorderStyle)] = &[
     ("solid", BorderStyle::Solid),
     ("dashed", BorderStyle::Dashed),
     ("dotted", BorderStyle::Dotted),
+    ("double", BorderStyle::Double),
 ];
 pub(crate) const FLEX_DIRECTION: &[(&str, FlexDirection)] = &[
     ("row", FlexDirection::Row),

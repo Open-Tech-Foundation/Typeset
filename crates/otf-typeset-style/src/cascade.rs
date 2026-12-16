@@ -453,7 +453,8 @@ fn inherit_value(declaration: Declaration, parent: &ComputedStyle) -> Declaratio
         | Declaration::BorderTopColor(c)
         | Declaration::BorderRightColor(c)
         | Declaration::BorderBottomColor(c)
-        | Declaration::BorderLeftColor(c) => *c == values::Color::Inherit,
+        | Declaration::BorderLeftColor(c)
+        | Declaration::TextDecorationColor(c) => *c == values::Color::Inherit,
         _ => false,
     };
     if inherits {
@@ -600,6 +601,9 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
     ] {
         *length = resolve(*length);
     }
+    if let DecorationThickness::Length(length) = &mut style.text_decoration_thickness {
+        *length = resolve(*length);
+    }
     // A percentage is of the box's own line height, which layout knows.
     if let VerticalAlign::Length(length) = &mut style.vertical_align {
         *length = resolve(*length);
@@ -677,6 +681,7 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
         &mut style.border_right_color,
         &mut style.border_bottom_color,
         &mut style.border_left_color,
+        &mut style.text_decoration_color,
     ] {
         paint(color);
     }

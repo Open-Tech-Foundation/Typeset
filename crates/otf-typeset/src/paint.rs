@@ -23,8 +23,9 @@ use otf_2d_engine_scene::{
 use otf_fonts::FaceId;
 use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Page, Rect, Sides, Text};
 use otf_typeset_style::{
-    BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, Display,
-    GradientDirection, Interpolation, Length, LinearGradient, Overflow, Radius, ZIndex,
+    BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, DecorationStyle,
+    DecorationThickness, Display, GradientDirection, Interpolation, Length, LinearGradient,
+    Overflow, Radius, ZIndex,
 };
 use otf_typeset_tree::Error;
 
@@ -80,6 +81,16 @@ pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<P
         fonts,
         images,
     })
+}
+
+/// A text decoration's line: from `x0` to `x1`, its top edge at `top`.
+#[derive(Clone, Copy)]
+struct DecorationLine {
+    x0: f32,
+    x1: f32,
+    top: f32,
+    thickness: f32,
+    style: DecorationStyle,
 }
 
 /// A box painted with its stacking context rather than its parent.
@@ -651,18 +662,40 @@ impl Painter<'_, '_> {
         }
 
         // Solid (and mixed) borders: the ring between the border box and
-        // the padding box, the inner edge wound the other way.
-        let inner_r = inset_radii(r, b);
-        let ring = ring(
-            &rounded(x, y, w, h, r),
-            &rounded(
-                x + b.left,
-                y + b.top,
-                (w - b.left - b.right).max(0.0),
-                (h - b.top - b.bottom).max(0.0),
-                inner_r,
-            ),
-        );
+        // the padding box, the inner edge wound the other way. A `double`
+        // side 3 px or wider (thinner ones draw solid, as in Chrome) is
+        // its outer and inner thirds: two rings, which meet in the middle
+        // of every other side.
+        let inset = |d: &Sides| {
+            rounded(
+                x + d.left,
+                y + d.top,
+                (w - d.left - d.right).max(0.0),
+                (h - d.top - d.bottom).max(0.0),
+                inset_radii(r, d),
+            )
+        };
+        let double = |width: f32, style: BorderStyle| style == BorderStyle::Double && width >= 3.0;
+        let part = |width: f32, s: BorderStyle, fraction: f32| {
+            width * if double(width, s) { fraction } else { 0.5 }
+        };
+        let split = |fraction: f32| Sides {
+            top: part(b.top, style.border_top_style, fraction),
+            right: part(b.right, style.border_right_style, fraction),
+            bottom: part(b.bottom, style.border_bottom_style, fraction),
+            left: part(b.left, style.border_left_style, fraction),
+        };
+        let any_double = sides.iter().any(|(width, _, s)| double(*width, *s));
+        let ring = if any_double {
+            rings(
+                &rounded(x, y, w, h, r),
+                &inset(&split(1.0 / 3.0)),
+                &inset(&split(2.0 / 3.0)),
+                &inset(b),
+            )
+        } else {
+            ring(&rounded(x, y, w, h, r), &inset(b))
+        };
         if same_color {
             let Some(color) = first else { return Ok(()) };
             return self
@@ -858,8 +891,9 @@ impl Painter<'_, '_> {
                 let end = run.glyphs.last().map_or(0.0, |g| g.x + g.advance);
                 let baseline = run.baseline;
                 for d in decorations {
-                    let owner = self.style(d.style);
-                    let Some(dcolor) = ink(&owner.color, &Color::black()) else {
+                    // The decorating box's colour, style and thickness.
+                    let owner = self.style(d.style).clone();
+                    let Some(dcolor) = ink(&owner.text_decoration_color, &owner.color) else {
                         continue;
                     };
                     let metric = if d.underline {
@@ -867,20 +901,123 @@ impl Painter<'_, '_> {
                     } else {
                         run.strikeout
                     };
-                    let (offset, thickness) = match metric {
+                    let (offset, font_thickness) = match metric {
                         Some(m) => (m.offset, m.thickness.max(1.0)),
                         None if d.underline => (-0.1 * span.size, (span.size / 16.0).max(1.0)),
                         None => (0.3 * span.size, (span.size / 16.0).max(1.0)),
                     };
-                    let top = baseline - offset;
-                    let rect = rounded(start, top, (end - start).max(0.0), thickness, [0.0; 4]);
-                    self.sb
-                        .fill(FillRule::NonZero, place, &solid(dcolor), &rect)
-                        .map_err(encode)?;
+                    let thickness = match owner.text_decoration_thickness {
+                        DecorationThickness::Auto | DecorationThickness::FromFont => font_thickness,
+                        DecorationThickness::Length(Length::Percent(p)) => {
+                            p / 100.0 * px(owner.font_size, 16.0)
+                        }
+                        DecorationThickness::Length(l) => px(l, 0.0),
+                    };
+                    if thickness <= 0.0 || dcolor.a <= 0.0 {
+                        continue;
+                    }
+                    let line = DecorationLine {
+                        x0: start,
+                        x1: end,
+                        top: baseline - offset,
+                        thickness,
+                        style: owner.text_decoration_style,
+                    };
+                    self.decoration(&line, dcolor, place)?;
                 }
             }
         }
         Ok(())
+    }
+
+    /// One text decoration line in its style: a filled bar (two for
+    /// `double`, the second a thickness below), dots, dashes or a wave.
+    fn decoration(
+        &mut self,
+        line: &DecorationLine,
+        color: EngineColor,
+        place: Affine,
+    ) -> Result<(), Error> {
+        let DecorationLine {
+            x0,
+            x1,
+            top,
+            thickness: t,
+            style,
+        } = *line;
+        let width = (x1 - x0).max(0.0);
+        let mid = f64::from(top + t / 2.0);
+        let bar = |top: f32| rounded(x0, top, width, t, [0.0; 4]);
+        let along = |dash: Option<Dash>, round: bool| {
+            let mut stroke = StrokeStyle::new(t);
+            if round {
+                stroke.start_cap = Cap::Round;
+                stroke.end_cap = Cap::Round;
+            }
+            stroke.dash = dash;
+            stroke
+        };
+        let straight = || {
+            let mut p = PathBuilder::new();
+            p.move_to(Point::new(f64::from(x0), mid));
+            p.line_to(Point::new(f64::from(x1), mid));
+            p.build()
+        };
+        match style {
+            DecorationStyle::Solid => self
+                .sb
+                .fill(FillRule::NonZero, place, &solid(color), &bar(top))
+                .map_err(encode),
+            DecorationStyle::Double => {
+                for top in [top, top + 2.0 * t] {
+                    self.sb
+                        .fill(FillRule::NonZero, place, &solid(color), &bar(top))
+                        .map_err(encode)?;
+                }
+                Ok(())
+            }
+            DecorationStyle::Dotted => self
+                .sb
+                .stroke(
+                    &along(Some(Dash::new(&[0.0, t * 2.0], 0.0)), true),
+                    place,
+                    &solid(color),
+                    &straight(),
+                )
+                .map_err(encode),
+            DecorationStyle::Dashed => self
+                .sb
+                .stroke(
+                    &along(Some(Dash::new(&[t * 3.0, t * 3.0], 0.0)), false),
+                    place,
+                    &solid(color),
+                    &straight(),
+                )
+                .map_err(encode),
+            DecorationStyle::Wavy => {
+                // Half-waves about 3 thicknesses long, a whole number of them
+                // so the wave ends with the text, swinging 1.5 thicknesses
+                // either side of the line.
+                let span = f64::from(width);
+                let count = (span / f64::from((3.0 * t).max(1.0))).ceil().max(1.0);
+                let half = span / count;
+                let amp = f64::from(1.5 * t);
+                let mut p = PathBuilder::new();
+                let mut x = f64::from(x0);
+                p.move_to(Point::new(x, mid));
+                let mut up = true;
+                for _ in 0..count as usize {
+                    let next = x + half;
+                    let peak = if up { mid - amp * 2.0 } else { mid + amp * 2.0 };
+                    p.quad_to(Point::new(x + half / 2.0, peak), Point::new(next, mid));
+                    x = next;
+                    up = !up;
+                }
+                self.sb
+                    .stroke(&along(None, false), place, &solid(color), &p.build())
+                    .map_err(encode)
+            }
+        }
     }
 
     /// An inline box's background and border on each line it touches,
@@ -953,6 +1090,36 @@ fn ring(outer: &Path, inner: &Path) -> Path {
         }
     }
     reverse_into(inner, &mut b);
+    b.build()
+}
+
+/// Two rings in one path, filled non-zero: `outer` to `mid_out` and
+/// `mid_in` to `inner`, each inner edge reversed. Where `mid_out` and
+/// `mid_in` coincide the edges cancel, leaving one solid band.
+fn rings(outer: &Path, mid_out: &Path, mid_in: &Path, inner: &Path) -> Path {
+    let mut b = PathBuilder::new();
+    for (forward, backward) in [(outer, mid_out), (mid_in, inner)] {
+        for el in forward.elements() {
+            match el {
+                PathEl::MoveTo(p) => {
+                    b.move_to(p);
+                }
+                PathEl::LineTo(p) => {
+                    b.line_to(p);
+                }
+                PathEl::QuadTo(c, p) => {
+                    b.quad_to(c, p);
+                }
+                PathEl::CurveTo(c1, c2, p) => {
+                    b.curve_to(c1, c2, p);
+                }
+                PathEl::ClosePath => {
+                    b.close();
+                }
+            }
+        }
+        reverse_into(backward, &mut b);
+    }
     b.build()
 }
 

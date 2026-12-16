@@ -9,6 +9,13 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset-style, otf-typeset:** `border-double` and
+  `divide-double` (two lines, each a third of the width; under 3 px it
+  draws solid, as in Chrome; it mixes with other styles per side), and
+  `decoration-*`: colour (`decoration-red-500`, `/50`, `[#…]`), thickness
+  (`decoration-0` to `-8`, `auto`, `from-font`, `[…]`, percentages of 1em)
+  and style (`solid`, `double`, `dotted`, `dashed`, `wavy`), each drawn in
+  the decorating box's values. All checked against the Tailwind fixture.
 - **otf-typeset:** `z-index` (`z-*`, `-z-*`, `z-auto`, `z-[…]`, `zIndex`
   in `style`) and CSS stacking contexts: the page, positioned boxes and
   flex items with a `z-index`, and boxes with opacity below 1, a transform
