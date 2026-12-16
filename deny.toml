@@ -19,6 +19,12 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+exceptions = [
+    # Brotli's allocator traits, under Dropbox's Brotli decoder in
+    # otf-compress, which otf-pdf reads streams with. As in Fonts;
+    # ES-Runtime allows BSD-3-Clause outright.
+    { crate = "alloc-no-stdlib", allow = ["BSD-3-Clause"] },
+]
 # Our own crates are not published yet; they carry the workspace licence.
 private = { ignore = false }
 

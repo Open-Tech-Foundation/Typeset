@@ -4,8 +4,11 @@
 //! Every box is `box-sizing: border-box`, as Tailwind's preflight sets.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use otf_typeset_style::{ComputedStyle, Length, LengthAuto, ObjectFit, Overflow, Position, Size};
+use otf_typeset_style::{
+    ComputedStyle, Direction, Length, LengthAuto, ObjectFit, Overflow, Position, Size,
+};
 use otf_typeset_tree::{Error, NodePath};
 
 use crate::boxtree::{BoxKind, BoxNode};
@@ -51,6 +54,10 @@ pub(crate) struct Sizing {
     /// The box starts a block formatting context: its margins do not
     /// collapse with its children's.
     pub bfc: bool,
+    /// Its containing block is right to left: an over-constrained width
+    /// takes the slack from the left margin (CSS 2 §10.3.3). Fixed for a
+    /// box, so not part of the layout cache's key.
+    pub rtl_parent: bool,
 }
 
 /// A laid-out box, before its parent places it.
@@ -96,6 +103,11 @@ pub(crate) struct Pending<'b> {
 
 pub(crate) struct Ctx<'a, 'b> {
     pub styles: &'a [ComputedStyle],
+    /// Each style's language (`lang`), by the same index.
+    pub langs: &'a [Option<String>],
+    /// Elements that are links or have an `id` (their inline boxes are
+    /// kept).
+    pub anchors: &'a std::collections::HashSet<usize>,
     pub fonts: FontCache<'a>,
     pub path: NodePath,
     /// Min- and max-content widths by box id.
@@ -186,6 +198,10 @@ fn clamp(value: f32, min: Option<f32>, max: Option<f32>, floor: f32) -> f32 {
 impl<'a, 'b> Ctx<'a, 'b> {
     pub(crate) fn style(&self, index: usize) -> &'a ComputedStyle {
         self.styles.get(index).unwrap_or_else(|| initial_style())
+    }
+
+    pub(crate) fn lang(&self, index: usize) -> Option<&'a str> {
+        self.langs.get(index).and_then(Option::as_deref)
     }
 
     pub(crate) fn err(&self, e: Error) -> Error {
@@ -292,8 +308,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
         sizing: Sizing,
     ) -> Result<Laid<'b>, Error> {
         let style = self.style(b.style);
-        let pad = padding(style, avail);
-        let bord = border(style);
+        let is_table = matches!(b.kind, BoxKind::Table(_));
+        let (pad, bord) = self.frame(b, avail);
         let floor_w = pad.horizontal() + bord.horizontal();
         let floor_h = pad.vertical() + bord.vertical();
         let mut margin_l = len_auto(style.margin_left, avail);
@@ -303,7 +319,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let bfc = sizing.bfc
             || b.out_of_flow
             || style.overflow != Overflow::Visible
-            || matches!(b.kind, BoxKind::Flex(_) | BoxKind::Image { .. });
+            || matches!(
+                b.kind,
+                BoxKind::Flex(_) | BoxKind::Grid(_) | BoxKind::Image { .. }
+            );
         let positioned = style.position != Position::Static;
 
         // Width.
@@ -315,6 +334,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 node,
                 width,
                 height,
+                ..
             } => Some((*node, *width, *height)),
             _ => None,
         };
@@ -335,8 +355,14 @@ impl<'a, 'b> Ctx<'a, 'b> {
             let (w, h) = self.image_size(style, avail, cb_height, iw, ih, floor_w, floor_h);
             (w, Some(h))
         } else if let Some(w) = specified_w {
+            // A table is never narrower than its columns' min-content.
+            let w = if is_table {
+                w.max(self.content_sizes(b)?.0)
+            } else {
+                w
+            };
             (clamp(w, min_w, max_w, floor_w), None)
-        } else if sizing.shrink {
+        } else if sizing.shrink || is_table {
             let (min, max) = self.intrinsic(b)?;
             let fill = avail - margin_l.unwrap_or(0.0) - margin_r.unwrap_or(0.0);
             (clamp(min.max(fill).min(max), min_w, max_w, floor_w), None)
@@ -354,7 +380,9 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 }
                 (None, Some(_)) => margin_l = Some(free.max(0.0)),
                 (Some(_), None) => margin_r = Some(free),
-                _ => {}
+                // Over-constrained: the end margin gives way.
+                (Some(l), Some(_)) if sizing.rtl_parent => margin_l = Some(l + free),
+                (Some(_), Some(_)) => {}
             }
         }
         let margin = Sides {
@@ -391,19 +419,31 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 node,
                 width: iw,
                 height: ih,
+                vector,
             } => {
                 let h = known_h.unwrap_or(floor_h) - floor_h;
                 let clip = Rect::new(origin.0, origin.1, content_w, h.max(0.0));
-                frag.content = Content::Image {
-                    node: *node,
-                    dest: fit(style.object_fit, clip, *iw, *ih),
-                    clip,
+                frag.content = match vector {
+                    Some(vector) => Content::Vector {
+                        vector: Arc::clone(vector),
+                        clip,
+                    },
+                    None => Content::Image {
+                        node: *node,
+                        dest: fit(style.object_fit, clip, *iw, *ih),
+                        clip,
+                    },
                 };
                 h
             }
             BoxKind::Flow(children) => {
-                let flow =
-                    self.flow(children, content_w, content_h_known, top_open, bottom_open)?;
+                let flow = self.flow(
+                    children,
+                    content_w,
+                    content_h_known,
+                    (top_open, bottom_open),
+                    style.direction == Direction::Rtl,
+                )?;
                 for mut child in flow.children {
                     child.shift(origin.0, origin.1);
                     frag.children.push(child);
@@ -443,6 +483,36 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     bottom = top;
                 }
                 h
+            }
+            BoxKind::Table(parts) => {
+                let table = self.table(b, parts, content_w, content_h_known)?;
+                first_baseline = table.baseline.map(|y| y + origin.1);
+                last_baseline = first_baseline;
+                for mut child in table.children {
+                    child.shift(origin.0, origin.1);
+                    frag.children.push(child);
+                }
+                if !table.borders.is_empty() {
+                    let mut borders = table.borders;
+                    for border in &mut borders {
+                        border.rect.x += origin.0;
+                        border.rect.y += origin.1;
+                    }
+                    frag.content = Content::TableBorders(borders);
+                }
+                table.height
+            }
+            // Parts are laid out by their table.
+            BoxKind::TableGroup(_) | BoxKind::TableRow(_) => 0.0,
+            BoxKind::Grid(items) => {
+                let grid = self.grid(b, items, content_w, content_h_known)?;
+                first_baseline = grid.baseline.map(|y| y + origin.1);
+                last_baseline = first_baseline;
+                for mut child in grid.children {
+                    child.shift(origin.0, origin.1);
+                    frag.children.push(child);
+                }
+                grid.height
             }
             BoxKind::Flex(items) => {
                 let flex =
@@ -545,8 +615,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
         children: &'b [BoxNode],
         width: f32,
         height: Option<f32>,
-        top_open: bool,
-        bottom_open: bool,
+        (top_open, bottom_open): (bool, bool),
+        rtl: bool,
     ) -> Result<Flow, Error> {
         let mut out = Flow::default();
         let mut cursor = 0.0f32;
@@ -566,7 +636,11 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 out.children.push(placeholder);
                 continue;
             }
-            let mut laid = self.layout(child, width, height, Sizing::default())?;
+            let sizing = Sizing {
+                rtl_parent: rtl,
+                ..Sizing::default()
+            };
+            let mut laid = self.layout(child, width, height, sizing)?;
             self.adopt(std::mem::take(&mut laid.pending));
             let child_style = self.style(child.style);
             if laid.through {
@@ -679,6 +753,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 height: stretch_h,
                 shrink: true,
                 bfc: true,
+                rtl_parent: false,
             };
             let mut laid = self.layout(b, avail.max(0.0), Some(cb.height), sizing)?;
             up.append(&mut laid.pending);
@@ -704,10 +779,27 @@ impl<'a, 'b> Ctx<'a, 'b> {
 
     /// Min- and max-content border-box widths: a definite `width`, or the
     /// content's, within `min-width` and `max-width`.
+    /// A box's padding and border. A collapsing table has neither: its
+    /// outer lines lie wholly inside its box, as Chrome and Firefox draw
+    /// them (CSS 2 §17.6.2 puts half outside). Its cells keep their padding
+    /// but have no border, their lines standing between them.
+    pub(crate) fn frame(&self, b: &BoxNode, base: f32) -> (Sides, Sides) {
+        let style = self.style(b.style);
+        if !self.collapsed(b) {
+            return (padding(style, base), border(style));
+        }
+        if matches!(b.kind, BoxKind::Table(_)) {
+            (Sides::default(), Sides::default())
+        } else {
+            (padding(style, base), Sides::default())
+        }
+    }
+
     pub(crate) fn intrinsic(&mut self, b: &'b BoxNode) -> Result<(f32, f32), Error> {
         let style = self.style(b.style);
         if let Some(w) = definite(style.width, None) {
-            let floor = padding(style, 0.0).horizontal() + border(style).horizontal();
+            let (pad, bord) = self.frame(b, 0.0);
+            let floor = pad.horizontal() + bord.horizontal();
             let w = clamp(
                 w,
                 definite(style.min_width, None),
@@ -729,8 +821,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
             return Ok(sizes);
         }
         let style = self.style(b.style);
-        let pad = padding(style, 0.0);
-        let bord = border(style);
+        let (pad, bord) = self.frame(b, 0.0);
         let extra = pad.horizontal() + bord.horizontal();
         let (min, max) = match &b.kind {
             BoxKind::Image { width, height, .. } => {
@@ -758,6 +849,9 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 (min, max.max(min))
             }
             BoxKind::Flex(items) => self.flex_intrinsic(b, items)?,
+            BoxKind::Grid(items) => self.grid_intrinsic(b, items)?,
+            BoxKind::Table(parts) => self.table_intrinsic(b, parts)?,
+            BoxKind::TableGroup(_) | BoxKind::TableRow(_) => (0.0, 0.0),
         };
         let sizes = (min + extra, max + extra);
         self.intrinsic.insert(b.id, sizes);

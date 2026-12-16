@@ -202,6 +202,8 @@ pub enum BorderStyle {
     Dashed,
     /// `dotted`.
     Dotted,
+    /// `double`: two lines, each a third of the width.
+    Double,
 }
 
 /// `flex-direction`.
@@ -309,7 +311,8 @@ pub enum Tracks {
     List(Vec<Track>),
 }
 
-/// `grid-column`, as far as Typeset places items: in order, spanning.
+/// `grid-column` and `grid-row`, as far as Typeset places items: in order,
+/// spanning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridSpan {
     /// `auto`: one track.
@@ -343,15 +346,32 @@ pub enum FontStyle {
 /// `text-align`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAlign {
-    /// `left` (`start`, for left-to-right text).
+    /// `start`: the paragraph's start edge, left in left-to-right text.
+    Start,
+    /// `end`: its end edge.
+    End,
+    /// `left`.
     Left,
     /// `center`.
     Center,
-    /// `right` (`end`).
+    /// `right`.
     Right,
     /// `justify`.
     Justify,
 }
+
+/// CSS `direction`, which HTML's `dir` sets: the base direction of the
+/// paragraphs inside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// `ltr`.
+    Ltr,
+    /// `rtl`.
+    Rtl,
+}
+
+pub(crate) const DIRECTION: &[(&str, Direction)] =
+    &[("ltr", Direction::Ltr), ("rtl", Direction::Rtl)];
 
 /// `text-decoration-line`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -360,6 +380,49 @@ pub struct Decoration {
     pub underline: bool,
     /// `line-through`.
     pub line_through: bool,
+}
+
+/// `text-decoration-style`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecorationStyle {
+    /// `solid`.
+    Solid,
+    /// `double`: two lines.
+    Double,
+    /// `dotted`.
+    Dotted,
+    /// `dashed`.
+    Dashed,
+    /// `wavy`.
+    Wavy,
+}
+
+/// `text-decoration-thickness`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DecorationThickness {
+    /// `auto`: the font's.
+    Auto,
+    /// `from-font`: the font's.
+    FromFont,
+    /// A length (px once computed) or a percentage of 1em.
+    Length(Length),
+}
+
+pub(crate) const DECORATION_STYLE: &[(&str, DecorationStyle)] = &[
+    ("solid", DecorationStyle::Solid),
+    ("double", DecorationStyle::Double),
+    ("dotted", DecorationStyle::Dotted),
+    ("dashed", DecorationStyle::Dashed),
+    ("wavy", DecorationStyle::Wavy),
+];
+
+/// `text-decoration-thickness`: `auto`, `from-font` or a length.
+pub(crate) fn decoration_thickness(text: &str) -> Result<DecorationThickness, String> {
+    match text.trim() {
+        "auto" => Ok(DecorationThickness::Auto),
+        "from-font" => Ok(DecorationThickness::FromFont),
+        other => non_negative(other).map(DecorationThickness::Length),
+    }
 }
 
 /// `text-transform`.
@@ -373,6 +436,31 @@ pub enum TextTransform {
     Lowercase,
     /// `capitalize`.
     Capitalize,
+}
+
+/// `vertical-align`: where an inline box sits on its line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VerticalAlign {
+    /// `baseline`: its baseline on the parent's.
+    Baseline,
+    /// `top`: its top on the line box's.
+    Top,
+    /// `middle`: its middle half the parent's x-height above the parent's
+    /// baseline.
+    Middle,
+    /// `bottom`: its bottom on the line box's.
+    Bottom,
+    /// `text-top`: its top on the top of the parent's font.
+    TextTop,
+    /// `text-bottom`: its bottom on the bottom of the parent's font.
+    TextBottom,
+    /// `sub`: lowered as for a subscript.
+    Sub,
+    /// `super`: raised as for a superscript.
+    Super,
+    /// A length (raised by it; px once computed) or a percentage of the
+    /// box's own line height.
+    Length(Length),
 }
 
 /// `text-overflow`.
@@ -408,6 +496,37 @@ pub enum OverflowWrap {
     Normal,
     /// `break-word`.
     BreakWord,
+}
+
+/// `z-index`: a box's place in its stacking context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZIndex {
+    /// `auto`: no stacking context of its own.
+    Auto,
+    /// A whole number: a stacking context, painted in that order.
+    Index(i32),
+}
+
+/// `z-index`: `auto` or a whole number.
+pub(crate) fn z_index(text: &str) -> Result<ZIndex, String> {
+    let text = text.trim();
+    if text == "auto" {
+        return Ok(ZIndex::Auto);
+    }
+    text.parse::<i32>()
+        .map(ZIndex::Index)
+        .map_err(|_| format!("\"{text}\" is not a z-index"))
+}
+
+/// `word-break`: where lines may break between letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordBreak {
+    /// `normal`: at the usual break opportunities.
+    Normal,
+    /// `break-all`: between any two letters, as well.
+    BreakAll,
+    /// `keep-all`: never inside words, even in CJK text.
+    KeepAll,
 }
 
 /// Line clamping (`line-clamp-*`).
@@ -481,6 +600,56 @@ pub struct Scale {
     pub y: f32,
 }
 
+/// `border-collapse`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderCollapse {
+    /// `separate`: each cell has its own borders, `border-spacing` apart.
+    Separate,
+    /// `collapse`: neighbouring borders merge into one, the widest winning.
+    Collapse,
+}
+
+/// `table-layout`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableLayout {
+    /// `auto`: columns as wide as their content asks.
+    Auto,
+    /// `fixed`: columns from the first row's widths alone.
+    Fixed,
+}
+
+/// `border-spacing`: between cells, and between them and the table's
+/// edges, in the separate model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderSpacing {
+    /// Horizontal.
+    pub x: Length,
+    /// Vertical.
+    pub y: Length,
+}
+
+pub(crate) const BORDER_COLLAPSE: &[(&str, BorderCollapse)] = &[
+    ("separate", BorderCollapse::Separate),
+    ("collapse", BorderCollapse::Collapse),
+];
+pub(crate) const TABLE_LAYOUT: &[(&str, TableLayout)] =
+    &[("auto", TableLayout::Auto), ("fixed", TableLayout::Fixed)];
+
+pub(crate) fn border_spacing(text: &str) -> Result<BorderSpacing, String> {
+    let one = |t: &str| non_negative(t);
+    match words(text).as_slice() {
+        [both] => {
+            let v = one(both)?;
+            Ok(BorderSpacing { x: v, y: v })
+        }
+        [x, y] => Ok(BorderSpacing {
+            x: one(x)?,
+            y: one(y)?,
+        }),
+        _ => Err(format!("\"{}\" is not a border spacing", text.trim())),
+    }
+}
+
 /// `translate`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Translate {
@@ -533,8 +702,23 @@ pub enum BreakBetween {
     Page,
     Left,
     Right,
+    /// The next page is a right page in a left-to-right document, a left
+    /// page in a right-to-left one (`style` objects only: Tailwind has no
+    /// class for it).
+    Recto,
+    /// The opposite of [`Recto`](Self::Recto).
+    Verso,
     Column,
     All,
+}
+
+/// `box-decoration-break`: how a box broken across pages or lines draws its
+/// pieces. Only `slice` is supported; `clone` is `ERR_TYPESET_UNSUPPORTED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxDecorationBreak {
+    /// Each piece is a slice of the whole box: no border, padding or
+    /// rounded corners where it is cut.
+    Slice,
 }
 
 /// `break-inside`.
@@ -765,6 +949,28 @@ pub(crate) fn line_height(text: &str) -> Result<LineHeight, String> {
 
 /// A colour: anything `otf-2d-engine-draw` parses, `currentcolor`,
 /// `inherit`, or `color-mix(in oklab, <colour> <percentage>, transparent)`.
+/// Reads SVG's `fill` or `stroke`: `none` (as transparent) or a CSS colour,
+/// `currentColor` included.
+///
+/// # Errors
+///
+/// Why the text is neither.
+pub fn svg_paint(text: &str) -> Result<Color, String> {
+    if text.trim() == "none" {
+        return Ok(Color::transparent());
+    }
+    color(text)
+}
+
+/// `stroke-width`: a length, or a bare number of px (user units).
+pub(crate) fn stroke_width(text: &str) -> Result<Length, String> {
+    match number(text.trim()) {
+        Some(n) if n < 0.0 => Err(format!("\"{text}\" must not be negative")),
+        Some(n) => Ok(Length::Px(n)),
+        None => non_negative(text),
+    }
+}
+
 pub(crate) fn color(text: &str) -> Result<Color, String> {
     let text = text.trim();
     match text.to_ascii_lowercase().as_str() {
@@ -1095,6 +1301,7 @@ pub(crate) const BORDER_STYLE: &[(&str, BorderStyle)] = &[
     ("solid", BorderStyle::Solid),
     ("dashed", BorderStyle::Dashed),
     ("dotted", BorderStyle::Dotted),
+    ("double", BorderStyle::Double),
 ];
 pub(crate) const FLEX_DIRECTION: &[(&str, FlexDirection)] = &[
     ("row", FlexDirection::Row),
@@ -1133,12 +1340,33 @@ pub(crate) const FONT_STYLE: &[(&str, FontStyle)] =
     &[("normal", FontStyle::Normal), ("italic", FontStyle::Italic)];
 pub(crate) const TEXT_ALIGN: &[(&str, TextAlign)] = &[
     ("left", TextAlign::Left),
-    ("start", TextAlign::Left),
+    ("start", TextAlign::Start),
     ("center", TextAlign::Center),
     ("right", TextAlign::Right),
-    ("end", TextAlign::Right),
+    ("end", TextAlign::End),
     ("justify", TextAlign::Justify),
 ];
+pub(crate) const VERTICAL_ALIGN: &[(&str, VerticalAlign)] = &[
+    ("baseline", VerticalAlign::Baseline),
+    ("top", VerticalAlign::Top),
+    ("middle", VerticalAlign::Middle),
+    ("bottom", VerticalAlign::Bottom),
+    ("text-top", VerticalAlign::TextTop),
+    ("text-bottom", VerticalAlign::TextBottom),
+    ("sub", VerticalAlign::Sub),
+    ("super", VerticalAlign::Super),
+];
+
+/// `vertical-align`: a keyword, a length or a percentage.
+pub(crate) fn vertical_align(text: &str) -> Result<VerticalAlign, String> {
+    match keyword(text, VERTICAL_ALIGN, "vertical-align") {
+        Ok(keyword) => Ok(keyword),
+        Err(_) => length(text)
+            .map(VerticalAlign::Length)
+            .map_err(|_| format!("\"{}\" is not a vertical-align", text.trim())),
+    }
+}
+
 pub(crate) const TEXT_TRANSFORM: &[(&str, TextTransform)] = &[
     ("none", TextTransform::None),
     ("uppercase", TextTransform::Uppercase),
@@ -1157,6 +1385,12 @@ pub(crate) const WHITE_SPACE: &[(&str, WhiteSpace)] = &[
     ("pre-wrap", WhiteSpace::PreWrap),
     ("break-spaces", WhiteSpace::BreakSpaces),
 ];
+pub(crate) const WORD_BREAK: &[(&str, WordBreak)] = &[
+    ("normal", WordBreak::Normal),
+    ("break-all", WordBreak::BreakAll),
+    ("keep-all", WordBreak::KeepAll),
+];
+
 pub(crate) const OVERFLOW_WRAP: &[(&str, OverflowWrap)] = &[
     ("normal", OverflowWrap::Normal),
     ("break-word", OverflowWrap::BreakWord),
@@ -1192,6 +1426,8 @@ pub(crate) const BREAK_BETWEEN: &[(&str, BreakBetween)] = &[
     ("page", BreakBetween::Page),
     ("left", BreakBetween::Left),
     ("right", BreakBetween::Right),
+    ("recto", BreakBetween::Recto),
+    ("verso", BreakBetween::Verso),
     ("column", BreakBetween::Column),
     ("all", BreakBetween::All),
 ];

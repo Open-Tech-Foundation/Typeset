@@ -77,7 +77,7 @@ function propertyOrder() {
 }
 const PROPERTY_ORDER = propertyOrder();
 
-const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print'];
+const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print', 'rtl', 'ltr'];
 // The order map only holds variants Tailwind has parsed, so parse them all
 // first; their relative order is what sorting uses.
 for (const v of VARIANTS) ds.parseCandidate(`${v}:p-0`);
@@ -108,11 +108,11 @@ const SUPPORTED = [
   new RegExp(`^-?(space-x|space-y)-${SPACING}$`),
   /^border(-[xytrblse])?(-(0|2|4|8))?$/,
   new RegExp(`^border(-[xytrblse])?-${COLOR}$`),
-  /^border-(solid|dashed|dotted|none)$/,
+  /^border-(solid|dashed|dotted|double|none)$/,
   /^rounded(-(t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?(-(none|xs|sm|md|lg|xl|2xl|3xl|4xl|full))?$/,
   /^divide-(x|y)(-(0|2|4|8))?$/,
   new RegExp(`^divide-${COLOR}$`),
-  /^divide-(solid|dashed|dotted|none)$/,
+  /^divide-(solid|dashed|dotted|double|none)$/,
   // Flex and grid
   /^flex-(row|row-reverse|col|col-reverse|wrap|wrap-reverse|nowrap|1|auto|initial|none)$/,
   /^(grow|shrink)(-0)?$/,
@@ -122,7 +122,7 @@ const SUPPORTED = [
   /^self-(auto|start|end|center|stretch|baseline)$/,
   /^content-(start|end|center|between|around|evenly|stretch|normal)$/,
   /^grid-cols-(\d+|none)$/,
-  /^col-span-(\d+|full)$/,
+  /^(col|row)-span-(\d+|full)$/,
   /^grid-rows-(\d+|none)$/,
   // Text
   /^font-(sans|serif|mono)$/,
@@ -130,20 +130,31 @@ const SUPPORTED = [
   /^(italic|not-italic)$/,
   /^text-(xs|sm|base|lg|xl|[2-9]xl)$/,
   new RegExp(`^text-${COLOR}$`),
-  /^text-(left|center|right|justify)$/,
+  /^text-(left|center|right|justify|start|end)$/,
   /^leading-(none|tight|snug|normal|relaxed|loose|\d+(\.\d+)?|px)$/,
   /^-?tracking-(tighter|tight|normal|wide|wider|widest)$/,
   /^(underline|line-through|no-underline)$/,
+  /^decoration-(solid|double|dotted|dashed|wavy|auto|from-font|\d+)$/,
+  new RegExp(`^decoration-${COLOR}$`),
+  /^border-(collapse|separate)$/,
+  /^table-(auto|fixed)$/,
+  new RegExp(`^border-spacing(-[xy])?-${SPACING}$`),
+  /^fill-none$/,
+  new RegExp(`^fill-${COLOR}$`),
+  /^stroke-(none|\d+)$/,
+  new RegExp(`^stroke-${COLOR}$`),
   /^(uppercase|lowercase|capitalize|normal-case)$/,
   /^truncate$/,
   /^line-clamp-(\d+|none)$/,
   /^whitespace-(normal|nowrap|pre|pre-line|pre-wrap|break-spaces)$/,
-  /^break-words$/,
+  /^align-(baseline|top|middle|bottom|text-top|text-bottom|sub|super)$/,
+  /^break-(normal|words|all|keep)$/,
   // Paint
   new RegExp(`^bg-${COLOR}$`),
   /^bg-linear-to-(t|tr|r|br|b|bl|l|tl)$/,
   new RegExp(`^(from|via|to)-(${COLOR}|\\d+%)$`),
   /^opacity-\d+$/,
+  /^-?z-(\d+|auto)$/,
   /^-?rotate-\d+$/,
   /^scale-(x-|y-)?\d+$/,
   new RegExp(`^-?translate-(x|y)-(${SPACING}|full|\\d+/\\d+)$`),
@@ -152,6 +163,7 @@ const SUPPORTED = [
   // Print
   /^break-(before|after)-(auto|avoid|page|all|avoid-page|left|right|column)$/,
   /^break-inside-(auto|avoid|avoid-page|avoid-column)$/,
+  /^box-decoration-slice$/,
 ];
 
 // Classes beyond Tailwind's suggestion list: arbitrary values, modifiers,
@@ -165,11 +177,13 @@ const EXTRA = [
   'p-[3px]', 'mt-[1.5em]', 'gap-[7px]', 'inset-[5px]', 'basis-[30%]', 'translate-x-[10px]',
   'text-[13px]', 'text-[1.25rem]', 'text-[#0f766e]', 'bg-[#ff000080]', 'bg-[rgb(10_20_30)]',
   'border-[3px]', 'border-[#123456]', 'rounded-[6px]', 'leading-[1.3]', 'leading-[18px]',
-  'tracking-[0.1em]', 'opacity-[0.15]', 'rotate-[30deg]', 'grid-cols-[200px_1fr_auto]',
-  'grid-rows-[auto_1fr]', 'col-span-[3]', 'line-clamp-[7]', 'font-[650]', 'text-green-600/20',
+  'border-spacing-[3px]', 'border-spacing-x-[0.5rem]', 'fill-[#123456]', 'fill-red-500/50', 'stroke-[1.5]', 'stroke-[3px]', 'stroke-[#abcdef]', 'stroke-blue-600/25', 'decoration-[3px]', 'decoration-[0.1em]', 'decoration-[10%]', 'decoration-[#123456]',
+  'decoration-red-500/50', 'z-15', '-z-10', 'z-[100]', '-z-[3]',
+  'tracking-[0.1em]', 'align-[4px]', 'align-[-0.25em]', 'align-[10%]', 'opacity-[0.15]', 'rotate-[30deg]', 'grid-cols-[200px_1fr_auto]',
+  'grid-rows-[auto_1fr]', 'col-span-[3]', 'row-span-[2]', 'line-clamp-[7]', 'font-[650]', 'text-green-600/20',
   'bg-red-500/[0.35]', 'border-blue-500/50', 'text-black/75', 'text-sm/6', 'text-lg/[1.75]',
   'text-xs/tight', '-translate-x-1/2', '-rotate-12', 'scale-[1.7]', 'md:p-4', 'print:hidden',
-  'lg:flex', 'sm:text-center', '2xl:w-1/2', 'xl:grid-cols-4', 'md:print:hidden',
+  'lg:flex', 'sm:text-center', 'rtl:text-right', 'ltr:pl-4', 'md:rtl:pr-2', '2xl:w-1/2', 'xl:grid-cols-4', 'md:print:hidden',
 ];
 
 // Sets whose classes work together, resolved as one element.
@@ -191,15 +205,15 @@ const SETS = [
 
 // Classes Tailwind generates that Typeset must refuse (docs/PLAN.md D4).
 const UNSUPPORTED = [
-  'float-left', 'shadow-md', 'shadow-red-500', 'z-10', 'blur-sm', 'inline-flex', 'table',
+  'float-left', 'shadow-md', 'shadow-red-500', 'blur-sm', 'inline-flex', 'table',
   'sticky', 'overflow-scroll', 'hover:p-2', 'focus:underline', 'dark:bg-black', 'group-hover:flex',
   'peer-checked:block', 'before:content-none', 'animate-spin', 'transition', 'cursor-pointer',
-  'grid-flow-col', 'col-start-2', 'row-span-2', 'order-1', 'aspect-square', 'ring-2',
+  'grid-flow-col', 'col-start-2', 'order-1', 'aspect-square', 'ring-2',
   'outline', 'bg-conic', 'bg-radial', 'bg-[url(x.png)]', 'container', 'columns-2',
-  'text-shadow-sm', 'decoration-wavy', 'underline-offset-2', 'indent-4', 'align-middle',
+  'text-shadow-sm', 'underline-offset-2', 'indent-4',
   'list-disc', 'select-none', 'skew-x-6', 'rotate-x-45', 'backdrop-blur', 'filter',
   'p-4!', 'w-dvh', 'h-lh', 'font-stretch-condensed', 'text-wrap', 'wrap-break-word',
-  'break-all', 'justify-center-safe', 'max-w-[40ch]', 'w-[calc(100%-2rem)]',
+  'justify-center-safe', 'max-w-[40ch]', 'w-[calc(100%-2rem)]', 'box-decoration-clone',
 ];
 
 // ---- Resolving a class set ---------------------------------------------------
@@ -492,6 +506,8 @@ function resolve(set) {
       if (result[target].display === '-webkit-box') delete result[target].display;
       result[target]['line-clamp'] = lc;
     }
+    // Safari's prefixed copy of box-decoration-break.
+    delete result[target]['-webkit-box-decoration-break'];
   }
   return result;
 }

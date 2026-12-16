@@ -8,7 +8,243 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 ### Added
+- **otf-typeset:** `render_pdf` and `PdfOptions` (docs/PLAN.md T5): the
+  tree on as many pages as it needs, written through otf-pdf 0.4. Page
+  size, margins (`Sides`) and `max_pages` are options, with `a4` and
+  `letter` presets; fonts go in once with `add_font`, and PNG and upright
+  JPEG images pass through as their files. `a href` becomes a link, to a
+  URL or to the position of the element with that `id` (a jump to an id
+  no page shows is `ERR_TYPESET_INVALID`); h1–h6 become nested bookmarks;
+  `title` and `author` go in the document info, and the root's `lang` is
+  the document language. The same input writes the same bytes. Behind the
+  `pdf` feature, on by default. `PageOptions` gains `margins` and
+  `max_pages`, and `render_scenes` now gives one scene per page.
+  Checked by a 40-page statement (four goldens: `statement-pages`, an
+  overview of every page, and `statement-page-1`, `-2` and `-40`), whose
+  text reads back through otf-pdf in order on every page, and by the
+  invoice and report as PDF. The render fuzz target also paginates and
+  writes PDF.
+- **otf-typeset-layout:** pagination: `layout_pages` and `Pages`. Blocks
+  break between lines with `orphans` and `widows` (2 by default), headings
+  keep with what follows, `break-before`, `break-after` and `break-inside`
+  work, table rows break between rows with `thead` and `tfoot` repeated and
+  a row kept whole unless taller than a page, flex columns break between
+  items and a flex row moves whole. A box cut by a break loses its border,
+  radius and padding at the cut and runs to the page area's foot, as Chrome
+  draws it. `fixed` boxes repeat on every page, placed on the whole sheet;
+  `<PageNumber/>` and `<PageCount/>` are filled in after pagination, and in
+  a `fixed` box show each page's own number. `LayoutOptions::margins`;
+  `Page::area`; `Fragment::{fixed, cut_before, cut_after}`;
+  `Text::{lines, placeholders}`.
+- **otf-typeset-layout:** breaks to a side. `break-*-left`, `-right`, and
+  `recto` or `verso` in `style` objects add a blank page when the next
+  page would be on the other side; recto is right left to right and left
+  under `dir="rtl"`. A side asked for before the first box makes the first
+  page that side, with no blank page before it, as CSS Paged Media 3 §3.3
+  ("Page Progression") requires. Blank pages carry the `fixed` boxes, and count for page
+  numbers and `max_pages`. Checked by the `side-breaks` golden, a booklet
+  in spreads, and by reading its PDF back.
+- **otf-typeset-style:** `orphans` and `widows` in `style` objects
+  (inherited, whole numbers from 1). `recto` and `verso` for
+  `break-before` and `break-after` in `style` objects (Tailwind has no
+  class for them). `box-decoration-break`: `box-decoration-slice` and
+  `slice` are accepted; `box-decoration-clone` and `clone` are
+  `ERR_TYPESET_UNSUPPORTED`, with the reason.
+- **otf-typeset-tree:** `Limit::Pages` (`max_pages`).
+- **release:** the crates are ready for 0.1.0. Each package holds only its
+  sources, README, LICENSE and NOTICE (no tests, goldens, fixtures or
+  fonts); descriptions say what 0.1.0 does (SVG and images; PDF next). A
+  top-level README example renders a card to PNG and SVG; the readme check
+  fails if it drifts from otf-typeset's, which is compiled as a doctest.
+  `tsr publish:dry-run` packages and verifies tree, style, layout and
+  otf-typeset in order. otf-typeset's docs list its features, and build
+  without warnings under every combination.
+- **otf-typeset:** `render_svg` and `SvgOptions` (docs/PLAN.md T3b): one
+  page as an SVG 1.1 document through `otf-2d-engine-svg`, in CSS px,
+  text as glyph outlines (no font needed), images as `data:` URIs (a PNG
+  or upright JPEG source as it came, others as PNG), no background, the
+  same bytes every time; an optional prefix for the IDs it makes up.
+  Behind the `svg` feature, on by default. Checked by `tsr svg:check` (a
+  CI job): every golden document validates against the SVG 1.1 DTD, and
+  Chrome's rendering of it matches the PNG golden (on average within
+  1.5 %). `DecodedImage::file` keeps a PNG or upright JPEG source for
+  vector output. Pages are scenes in `SceneUnit::Pixel`.
+- **otf-typeset-layout:** table layout (docs/PLAN.md T4): `table`,
+  `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, and `colSpan`. Automatic
+  column widths from the cells' min- and max-content widths (a cell's
+  `width` holds its column; spanning cells widen theirs); `table-fixed`
+  takes the first row's widths. An `auto`-width table shrinks to its
+  columns, and no table is narrower than their min-content. Collapsing
+  borders, merged per CSS 2 §17.6.2.1 (widest, then style, then cell over
+  row over group over table), so `border-b` on a `tr` draws its line, and
+  the separate model with `border-spacing`. The header group lays out
+  first and the footer group last; cells stretch to their row and place
+  their content by `vertical-align`. Columns run right to left in `rtl`.
+  A `tr` directly in a `table` gets an implied `tbody`, as HTML's parser
+  gives it. Text, blocks or cells where a table part belongs, and dashed or
+  dotted collapsed borders, are `ERR_TYPESET_UNSUPPORTED`. Collapsed outer
+  borders lie wholly inside the table's box, as Chrome and Firefox draw
+  them. `Content::TableBorders`
+  and `TableBorder` carry the collapsed lines.
+- **otf-typeset-tree:** `rowSpan` (or `rowspan`), `caption`, `col` and
+  `colgroup` are `ERR_TYPESET_UNSUPPORTED` with a message saying table row
+  spans, captions or columns are not supported yet.
+- **otf-typeset-layout:** a bad `fill`, `stroke` or path `d` in an `svg`
+  is an `ERR_TYPESET_INVALID` with the path of the shape it is on, such as
+  `svg > g[1] > circle[2]`; it was found only when painting, without a
+  path.
+- **otf-typeset-style:** `border-collapse`, `border-separate`,
+  `border-spacing-*` (`-x`, `-y`, arbitrary), `table-auto` and
+  `table-fixed`, and the `border-collapse`, `border-spacing` and
+  `table-layout` properties. Tables take the browser's 2 px spacing and
+  preflight's `border-collapse: collapse` and inherited border colour;
+  row groups and rows `vertical-align: middle`, cells their row's.
+  Checked against the Tailwind fixture.
+- **otf-typeset:** collapsed table borders paint over the cells, solid or
+  double. New goldens: `invoice`, `report` and `icons` (a sheet of Lucide
+  icons), the T4 check.
+- **otf-typeset-layout:** grid layout (docs/PLAN.md T4): explicit tracks
+  of lengths, percentages, `fr`, `auto`, `min-content`, `max-content`
+  and `minmax()`, implicit `auto` tracks, gaps, column and row spans
+  (`col-span-*`, `row-span-*`, `-full`), items placed in order (row flow,
+  sparse). Track sizing follows CSS Grid §11–12 (intrinsic
+  contributions, growth to limits, `fr`, stretched `auto` tracks); items
+  stretch to their row unless sized, and take `items-*` and `self-*`.
+  Columns run right to left in `rtl`. Grids measure for shrink-to-fit.
+- **otf-typeset-style:** `row-span-*` and `grid-row`.
+- **otf-typeset:** inline SVG (docs/PLAN.md T4). An `svg` is a replaced
+  box like `img`: its `width` and `height` attributes, or its `viewBox`
+  ratio (filling the line with only a `viewBox`, 300 × 150 with neither),
+  size it, and its `viewBox` maps into the content box
+  (`xMidYMid meet`), clipped to it. Shapes fill (non-zero) and then stroke
+  with what they inherit from their groups and the `svg`, stroke widths in
+  user units. Every icon of Lucide 1.92.0 renders, checked by a test over
+  a generated fixture (`tsr lucide`, `tsr lucide:check`; Lucide is ISC,
+  its licence beside the fixture).
+- **otf-typeset-style:** `fill-*` and `stroke-*` (colours, `none`,
+  `current`, widths `stroke-0` up and `stroke-[…]`), and the `fill`,
+  `stroke` and `stroke-width` properties, inherited. An `svg`'s
+  `fill`, `stroke`, `stroke-width`, `width` and `height` attributes apply
+  under every class. `svg_paint` reads an SVG paint. Checked against the
+  Tailwind fixture.
+- **otf-typeset-tree:** `ellipse` in `svg` (`ShapeKind::Ellipse`,
+  `Shape::ellipse`), which 20 Lucide icons use.
+- **otf-typeset-tree:** `dir` (`Dir::Ltr`, `Rtl`, `Auto`) and `lang` (a
+  BCP 47 tag, checked for shape by `is_language_tag`) on every element, in
+  JSON and as builder methods, and `Tree::lang`, the root's language (the
+  document's).
+- **otf-typeset-style:** `dir` sets CSS `direction` (`Direction`), inherited;
+  `dir="auto"` takes the first strong character of the text inside,
+  skipping nodes with their own `dir`. The `rtl:` and `ltr:` variants,
+  `text-start` and `text-end` (`TextAlign::Start` and `End`; `start` is
+  now the initial value). Logical classes (`ps-*`, `pe-*`, `ms-*`,
+  `me-*`, `border-s*`, `border-e*`, `rounded-s*`, `rounded-e*`,
+  `space-x-*`, `divide-x-*`) swap left and right in right-to-left
+  elements. `Styles::lang` gives each node's inherited language. Checked
+  against the Tailwind fixture.
+- **otf-typeset-layout:** paragraphs take their block's direction and
+  language (as otf-fonts' paragraph language, and for Turkish and
+  Azerbaijani `uppercase`, `lowercase` and `capitalize`). In right-to-left
+  containers a fixed-width block sits at the right (CSS 2 §10.3.3), flex
+  rows run right to left and flex columns align to the right. An inline
+  element whose `lang` or direction differs from its paragraph's is
+  `ERR_TYPESET_UNSUPPORTED` (otf-fonts has one language per paragraph and
+  no bidi isolation).
+- **otf-typeset-style, otf-typeset:** `border-double` and
+  `divide-double` (two lines, each a third of the width; under 3 px it
+  draws solid, as in Chrome; it mixes with other styles per side), and
+  `decoration-*`: colour (`decoration-red-500`, `/50`, `[#…]`), thickness
+  (`decoration-0` to `-8`, `auto`, `from-font`, `[…]`, percentages of 1em)
+  and style (`solid`, `double`, `dotted`, `dashed`, `wavy`), each drawn in
+  the decorating box's values. All checked against the Tailwind fixture.
+- **otf-typeset:** `z-index` (`z-*`, `-z-*`, `z-auto`, `z-[…]`, `zIndex`
+  in `style`) and CSS stacking contexts: the page, positioned boxes and
+  flex items with a `z-index`, and boxes with opacity below 1, a transform
+  or a blend mode. Each paints its negative `z-index` contexts, its
+  in-flow content, its positioned boxes and `z-index` 0 or `auto`
+  contexts in document order, then positive ones, lowest first.
+  Positioned boxes paint with their context, not their parent, so a
+  `z-10` badge rises above a later sibling's box, under its containing
+  blocks' clips.
+- **otf-typeset-style:** `vertical-align` (`align-baseline`, `align-top`,
+  `align-middle`, `align-bottom`, `align-text-top`, `align-text-bottom`,
+  `align-sub`, `align-super`, `align-[…]`), checked against the Tailwind
+  fixture. Images and inline SVG default to `middle`, as in preflight.
+- **otf-typeset-layout:** `vertical-align` through otf-fonts 0.7's baseline
+  shift, on text spans and on images and inline blocks: `sub` and `super`
+  (Chromium's offsets, from the parent's font size), `middle`, lengths and
+  percentages of the box's own line height, added up through nested inline
+  boxes from each parent's baseline; lines grow to fit. `text-top` and
+  `text-bottom` on images and inline blocks. `top` and `bottom`, and
+  `text-top` and `text-bottom` on inline text, are
+  `ERR_TYPESET_UNSUPPORTED`.
+- **otf-typeset-layout:** margin, border and padding on inline elements
+  (`<span class="px-2 border">`) become otf-fonts' inline edges: no line
+  break parts an edge from its text, a wrapped box has its start edge on
+  its first line and its end edge on its last, and `InlineBox::pieces`
+  gives each line's border box from the edges the line reports. Nested
+  boxes share one edge, outermost first. An empty inline box keeps its
+  edges.
+- **otf-typeset-layout:** `position: relative` on inline elements moves
+  their text when painted (`TextSpan::offset`, `InlineBox::offset`)
+  without moving the line, as in CSS.
+- **otf-typeset-style:** `word-break` (`break-all`, `break-keep`,
+  `break-normal`), checked against the Tailwind fixture; layout passes it
+  to otf-fonts' `word_break`.
+- **otf-typeset-tree:** `<sub>` and `<sup>`, styled as Tailwind's preflight
+  styles them (75% font, `line-height: 0`, moved by `position: relative`),
+  so they shift without growing the line.
+- The text-fit check (`crates/otf-typeset-layout/tests/text_fit.rs`): mixed
+  sizes with `leading-*`, bold and coloured runs, links, an inline icon,
+  `truncate` and `line-clamp-2`, `whitespace-pre-wrap`, `tracking-wide`,
+  `uppercase` and Hebrew inside English, through `layout_spans`, against
+  what CSS specifies.
+
+### Changed
+- **otf-typeset-layout:** the crate docs describe grid, tables, inline SVG
+  and `layout_pages`, which they still called coming.
+- **ci:** `actions/setup-node` v7.
+- **docs:** the top-level README follows the other Open Tech Foundation
+  projects' layout: why Typeset, a comparison with Satori and react-pdf in
+  which every entry links to their own documentation, what it does,
+  install and features, crates, docs and tasks.
+- **otf-typeset:** `render_scenes` gives one scene per page; `Painted` and
+  the one-page `paint` are gone (pages are painted through one font and
+  image registry, shared by every page of a document).
+- **build:** otf-pdf 0.4.0 for `render_pdf`. Its Brotli decoder (through
+  otf-compress) brings `alloc-no-stdlib`, under BSD-3-Clause; `deny.toml`
+  allows that licence for that one crate, as Fonts does.
+- **build:** 2D-Engine 0.3.0 (`draw`, `geom`, `color`, `scene`, `cpu`),
+  the golden harness pinned to its release commit. 2D-Engine now reads
+  fonts through `otf-fonts-core` 0.7, Typeset's own copy, so a face is
+  parsed once. Each font is recorded with the scene
+  (`SceneBuilder::add_font`) before its first glyph run, and the renderer
+  checks it is lent the same face.
+- **otf-typeset:** border rings are one non-zero path for fill and clip;
+  the note blaming the CPU renderer's even-odd fill (fixed in 2D-Engine
+  0.3) is gone. No golden changes.
+- **otf-typeset-tree:** the default `max_depth` is 128 (it was 256), so
+  layout at the default fits a 2 MiB thread stack in a release build.
+  Callers that need deeper trees raise it and give layout a bigger stack.
+- Depends on otf-fonts 0.7 from crates.io. A span's line box now comes
+  from its first font, as in browsers: a Hebrew fallback in a `leading-6`
+  paragraph keeps the line at exactly 24 px.
+- **otf-typeset:** inline boxes paint as CSS's `box-decoration-break:
+  slice`: left border and corners only on the line with the box's start,
+  right ones only on the line with its end.
+
+### Fixed
+- **otf-typeset-layout:** in `flex-row-reverse`, `flex-col-reverse` and
+  `flex-wrap-reverse` containers an item's start margin is the one on the
+  axis's start side (`mr-*` in a reversed row), not always left or top.
+- **otf-typeset:** an inline box's background no longer covers its
+  margins.
+- **otf-typeset-layout:** paragraphs are left to right, as CSS's
+  `direction` is by default; a paragraph that began with Hebrew or Arabic
+  was laid out right to left.
 - **otf-typeset:** single pages as images (docs/PLAN.md T3). `render_image`
   lays a `Tree` out on one page, paints it and encodes it as PNG, JPEG,
   WebP, AVIF or raw RGBA, at any device-pixel `scale`, on a background

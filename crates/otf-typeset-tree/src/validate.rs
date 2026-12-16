@@ -170,6 +170,14 @@ fn check_props<'a>(props: &'a Props, state: &mut State<'a>) -> Result<(), Error>
             return Err(Error::invalid(format!("id \"{id}\" is used twice")));
         }
     }
+    if let Some(lang) = &props.lang
+        && !crate::node::is_language_tag(lang)
+    {
+        return Err(Error::invalid(format!(
+            "lang \"{}\" is not a BCP 47 language tag",
+            lang.escape_debug()
+        )));
+    }
     let mut keys = HashSet::new();
     for (key, value) in &props.style {
         if key.is_empty() {
@@ -306,6 +314,12 @@ fn check_shape(shape: &Shape) -> Result<(), Error> {
             finite("cx", *cx)?;
             finite("cy", *cy)?;
             non_negative("r", *r)?;
+        }
+        ShapeKind::Ellipse { cx, cy, rx, ry } => {
+            finite("cx", *cx)?;
+            finite("cy", *cy)?;
+            non_negative("rx", *rx)?;
+            non_negative("ry", *ry)?;
         }
         ShapeKind::Line { x1, y1, x2, y2 } => {
             for (name, value) in [("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2)] {

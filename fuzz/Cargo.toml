@@ -17,7 +17,7 @@ libfuzzer-sys = "0.4.13"
 otf-typeset-tree = { path = "../crates/otf-typeset-tree" }
 # Layout and painting only: images and pixels are Pixels' and the
 # renderer's to fuzz.
-otf-typeset = { path = "../crates/otf-typeset", default-features = false }
+otf-typeset = { path = "../crates/otf-typeset", default-features = false, features = ["svg", "pdf"] }
 
 [[bin]]
 name = "json"

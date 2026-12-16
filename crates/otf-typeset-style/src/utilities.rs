@@ -23,6 +23,8 @@ pub(crate) enum Variant {
     Breakpoint(&'static str),
     /// `print:`, which always applies.
     Print,
+    /// `rtl:` (true) and `ltr:` (false): the element's `dir` directionality.
+    Dir(bool),
 }
 
 impl Variant {
@@ -30,6 +32,8 @@ impl Variant {
         let name = match self {
             Self::Breakpoint(name) => name,
             Self::Print => "print",
+            Self::Dir(true) => "rtl",
+            Self::Dir(false) => "ltr",
         };
         VARIANT_ORDER
             .iter()
@@ -67,6 +71,8 @@ pub(crate) enum Deferred {
     Gradient,
     /// `translate: var(--tw-translate-x) var(--tw-translate-y)`.
     Translate,
+    /// `border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y)`.
+    BorderSpacing,
     /// `scale: var(--tw-scale-x) var(--tw-scale-y)`.
     Scale,
 }
@@ -78,6 +84,10 @@ pub(crate) enum Effect {
     Set(D),
     /// Sets a property from the element's `--tw-*` values, at the end.
     Deferred(Deferred),
+    /// A logical property (`padding-inline-start`, `border-start-end-radius`)
+    /// as its left-to-right physical one: left and right swap when the
+    /// element's `direction` is `rtl`. Wraps a `Set` or `Deferred`.
+    Logical(Box<Effect>),
     /// `--tw-border-style`.
     BorderStyle(BorderStyle),
     /// `--tw-leading`.
@@ -88,6 +98,10 @@ pub(crate) enum Effect {
     GradientColor(Stop, Color),
     /// `--tw-gradient-from-position` and the like.
     GradientPosition(Stop, Length),
+    /// `--tw-border-spacing-x`.
+    BorderSpacingX(Length),
+    /// `--tw-border-spacing-y`.
+    BorderSpacingY(Length),
     /// `--tw-translate-x`.
     TranslateX(Length),
     /// `--tw-translate-y`.
@@ -365,28 +379,38 @@ const ROOTS: &[&str] = &[
     "grid-cols",
     "grid-rows",
     "col-span",
+    "row-span",
     "font",
     "text",
     "leading",
     "tracking",
     "line-clamp",
+    "align",
     "bg-linear-to",
     "bg",
     "from",
     "via",
     "to",
     "opacity",
+    "z",
+    "decoration",
+    "fill",
+    "stroke",
     "rotate",
     "scale-x",
     "scale-y",
     "scale",
     "translate-x",
+    "border-spacing",
+    "border-spacing-x",
+    "border-spacing-y",
     "translate-y",
     "mix-blend",
     "object",
     "break-before",
     "break-after",
     "break-inside",
+    "box-decoration",
     "whitespace",
     "justify",
     "items",
@@ -576,16 +600,26 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
             "xl" => Variant::Breakpoint("xl"),
             "2xl" => Variant::Breakpoint("2xl"),
             "print" => Variant::Print,
+            "rtl" => Variant::Dir(true),
+            "ltr" => Variant::Dir(false),
             other => {
                 return Err(Error::unsupported(format!(
-                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl: and print:)"
+                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl:, print:, rtl: and ltr:)"
                 )));
             }
         };
         bits |= variant.bit();
         variants.push(variant);
     }
-    let (effects, mut sort) = utility_effects(utility, &class)?;
+    let (mut effects, mut sort) = utility_effects(utility, &class)?;
+    if is_logical(utility) {
+        for (_, effect) in &mut effects {
+            if matches!(effect, Effect::Set(_) | Effect::Deferred(_)) {
+                let inner = std::mem::replace(effect, Effect::Deferred(Deferred::Gradient));
+                *effect = Effect::Logical(Box::new(inner));
+            }
+        }
+    }
     sort.variants = bits;
     Ok(Utility {
         variants,
@@ -595,6 +629,54 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
 }
 
 type Effects = (Vec<(Target, Effect)>, SortKey);
+
+/// Whether a utility (without variants) sets inline-start or -end
+/// properties, which follow the element's direction.
+fn is_logical(utility: &str) -> bool {
+    let name = utility.strip_prefix('-').unwrap_or(utility);
+    let exact_or_dash = |root: &str| {
+        name == root
+            || name
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with('-'))
+    };
+    [
+        "ps", "pe", "ms", "me", "space-x", "divide-x", "border-s", "border-e",
+    ]
+    .into_iter()
+    .chain([
+        "rounded-s",
+        "rounded-e",
+        "rounded-ss",
+        "rounded-se",
+        "rounded-es",
+        "rounded-ee",
+    ])
+    .any(exact_or_dash)
+}
+
+/// A physical declaration with left and right swapped: a logical property's
+/// value for right-to-left elements.
+pub(crate) fn mirror(declaration: D) -> D {
+    use D::*;
+    match declaration {
+        PaddingLeft(v) => PaddingRight(v),
+        PaddingRight(v) => PaddingLeft(v),
+        MarginLeft(v) => MarginRight(v),
+        MarginRight(v) => MarginLeft(v),
+        BorderLeftWidth(v) => BorderRightWidth(v),
+        BorderRightWidth(v) => BorderLeftWidth(v),
+        BorderLeftStyle(v) => BorderRightStyle(v),
+        BorderRightStyle(v) => BorderLeftStyle(v),
+        BorderLeftColor(v) => BorderRightColor(v),
+        BorderRightColor(v) => BorderLeftColor(v),
+        BorderTopLeftRadius(v) => BorderTopRightRadius(v),
+        BorderTopRightRadius(v) => BorderTopLeftRadius(v),
+        BorderBottomLeftRadius(v) => BorderBottomRightRadius(v),
+        BorderBottomRightRadius(v) => BorderBottomLeftRadius(v),
+        other => other,
+    }
+}
 
 fn one(d: D, props: &[&str], count: u8) -> Result<Effects, Error> {
     Ok((vec![set(d)], sort(props, count)))
@@ -633,8 +715,20 @@ fn statics(utility: &str) -> Option<Effects> {
         "flex-wrap-reverse" => s(FlexWrap(values::FlexWrap::WrapReverse), "flex-wrap"),
         "flex-nowrap" => s(FlexWrap(values::FlexWrap::Nowrap), "flex-wrap"),
         "italic" => s(FontStyle(values::FontStyle::Italic), "font-style"),
+        "border-collapse" => s(
+            BorderCollapse(values::BorderCollapse::Collapse),
+            "border-collapse",
+        ),
+        "border-separate" => s(
+            BorderCollapse(values::BorderCollapse::Separate),
+            "border-collapse",
+        ),
+        "table-auto" => s(TableLayout(values::TableLayout::Auto), "table-layout"),
+        "table-fixed" => s(TableLayout(values::TableLayout::Fixed), "table-layout"),
         "not-italic" => s(FontStyle(values::FontStyle::Normal), "font-style"),
         "text-left" => s(TextAlign(values::TextAlign::Left), "text-align"),
+        "text-start" => s(TextAlign(values::TextAlign::Start), "text-align"),
+        "text-end" => s(TextAlign(values::TextAlign::End), "text-align"),
         "text-center" => s(TextAlign(values::TextAlign::Center), "text-align"),
         "text-right" => s(TextAlign(values::TextAlign::Right), "text-align"),
         "text-justify" => s(TextAlign(values::TextAlign::Justify), "text-align"),
@@ -669,10 +763,25 @@ fn statics(utility: &str) -> Option<Effects> {
             "text-transform",
         ),
         "normal-case" => s(TextTransform(values::TextTransform::None), "text-transform"),
+        "align-baseline" | "align-top" | "align-middle" | "align-bottom" | "align-text-top"
+        | "align-text-bottom" | "align-sub" | "align-super" => {
+            let keyword = utility.strip_prefix("align-").unwrap_or(utility);
+            let value = values::keyword(keyword, values::VERTICAL_ALIGN, "vertical-align").ok()?;
+            s(VerticalAlign(value), "vertical-align")
+        }
         "break-words" => s(
             OverflowWrap(values::OverflowWrap::BreakWord),
             "overflow-wrap",
         ),
+        "break-all" => s(WordBreak(values::WordBreak::BreakAll), "word-break"),
+        "break-keep" => s(WordBreak(values::WordBreak::KeepAll), "word-break"),
+        "break-normal" => Some((
+            vec![
+                set(OverflowWrap(values::OverflowWrap::Normal)),
+                set(WordBreak(values::WordBreak::Normal)),
+            ],
+            sort(&["overflow-wrap", "word-break"], 2),
+        )),
         "truncate" => Some((
             vec![
                 set(Overflow(values::Overflow::Hidden)),
@@ -747,11 +856,13 @@ fn keyword_effects(root: &str, name: &str) -> Option<Effects> {
             ),
             _ => return None,
         },
-        "break-before" => (
+        // Tailwind has no `recto` or `verso` class; `style` objects do.
+        "break-before" if !matches!(name, "recto" | "verso") => (
             BreakBefore(values::keyword(name, BREAK_BETWEEN, "").ok()?),
             "break-before",
         ),
-        "break-after" => (
+        // Tailwind has no `recto` or `verso` class; `style` objects do.
+        "break-after" if !matches!(name, "recto" | "verso") => (
             BreakAfter(values::keyword(name, BREAK_BETWEEN, "").ok()?),
             "break-after",
         ),
@@ -759,15 +870,25 @@ fn keyword_effects(root: &str, name: &str) -> Option<Effects> {
             BreakInside(values::keyword(name, BREAK_INSIDE, "").ok()?),
             "break-inside",
         ),
+        "box-decoration" if name == "slice" => (
+            BoxDecorationBreak(values::BoxDecorationBreak::Slice),
+            "box-decoration-break",
+        ),
         "overflow" => return None,
         _ => return None,
     };
-    Some((vec![set(declaration)], sort(&[prop], 1)))
+    // Tailwind writes box-decoration-break twice, once prefixed, and sorts
+    // by the count.
+    let count = if prop == "box-decoration-break" { 2 } else { 1 };
+    Some((vec![set(declaration)], sort(&[prop], count)))
 }
 
 fn utility_effects(utility: &str, class: &Class<'_>) -> Result<Effects, Error> {
     if let Some(effects) = statics(utility) {
         return Ok(effects);
+    }
+    if utility == "box-decoration-clone" {
+        return Err(class.invalid(crate::properties::DECORATION_CLONE.to_owned()));
     }
     let parts = parts(utility).ok_or_else(|| class.unsupported())?;
     if let (Value::Named(name), None, false) = (&parts.value, &parts.modifier, parts.negative)
@@ -1322,7 +1443,7 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 one(GridTemplateRows(tracks), &["grid-template-rows"], 1)?
             }
         }
-        "col-span" => {
+        "col-span" | "row-span" => {
             if neg || modifier.is_some() {
                 return Ok(None);
             }
@@ -1339,7 +1460,11 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 }
                 Value::None => return Ok(None),
             };
-            one(GridColumn(span), &["grid-column"], 1)?
+            if root == "col-span" {
+                one(GridColumn(span), &["grid-column"], 1)?
+            } else {
+                one(GridRow(span), &["grid-row"], 1)?
+            }
         }
         // ---- Text ----
         "font" => {
@@ -1470,6 +1595,20 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 2,
             )?
         }
+        "align" => {
+            // Keywords are static classes; this is `align-[…]`.
+            let Value::Arbitrary(text) = value else {
+                return Ok(None);
+            };
+            if neg || modifier.is_some() {
+                return Ok(None);
+            }
+            one(
+                VerticalAlign(class.parse(values::vertical_align(text))?),
+                &["vertical-align"],
+                1,
+            )?
+        }
         "line-clamp" => {
             if neg || modifier.is_some() {
                 return Ok(None);
@@ -1573,6 +1712,101 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 sort(&[&name], count),
             )
         }
+        "fill" => {
+            if neg {
+                return Ok(None);
+            }
+            if matches!(value, Value::Named(n) if n == "none") && modifier.is_none() {
+                return Ok(Some(one(Fill(values::Color::transparent()), &["fill"], 1)?));
+            }
+            let Some(color) = class.color(value, modifier)? else {
+                return Ok(None);
+            };
+            one(Fill(color), &["fill"], 1)?
+        }
+        "stroke" => {
+            if neg {
+                return Ok(None);
+            }
+            if modifier.is_none() {
+                let width = match value {
+                    Value::Named(n) if n == "none" => {
+                        return Ok(Some(one(
+                            Stroke(values::Color::transparent()),
+                            &["stroke"],
+                            1,
+                        )?));
+                    }
+                    Value::Named(n) => whole(n).map(|n| Length::Px(n as f32)),
+                    Value::Arbitrary(text) if values::color(text).is_err() => {
+                        Some(class.parse(values::stroke_width(text))?)
+                    }
+                    _ => None,
+                };
+                if let Some(width) = width {
+                    return Ok(Some(one(StrokeWidth(width), &["stroke-width"], 1)?));
+                }
+            }
+            let Some(color) = class.color(value, modifier)? else {
+                return Ok(None);
+            };
+            one(Stroke(color), &["stroke"], 1)?
+        }
+        "decoration" => {
+            if neg {
+                return Ok(None);
+            }
+            if modifier.is_none() {
+                let thickness = match value {
+                    Value::Named(n) if n == "auto" => Some(values::DecorationThickness::Auto),
+                    Value::Named(n) if n == "from-font" => {
+                        Some(values::DecorationThickness::FromFont)
+                    }
+                    Value::Named(n) => whole(n)
+                        .map(|px| values::DecorationThickness::Length(Length::Px(px as f32))),
+                    Value::Arbitrary(text) => values::decoration_thickness(text).ok(),
+                    Value::None => return Ok(None),
+                };
+                if let Some(thickness) = thickness {
+                    return Ok(Some(one(
+                        TextDecorationThickness(thickness),
+                        &["text-decoration-thickness"],
+                        1,
+                    )?));
+                }
+                if let Value::Named(n) = value
+                    && let Ok(style) = values::keyword(n, values::DECORATION_STYLE, "")
+                {
+                    return Ok(Some(one(
+                        TextDecorationStyle(style),
+                        &["text-decoration-style"],
+                        1,
+                    )?));
+                }
+            }
+            let Some(color) = class.color(value, modifier)? else {
+                return Ok(None);
+            };
+            one(TextDecorationColor(color), &["text-decoration-color"], 1)?
+        }
+        "z" => {
+            if modifier.is_some() {
+                return Ok(None);
+            }
+            let z = match value {
+                Value::Named(n) if n == "auto" && !neg => values::ZIndex::Auto,
+                Value::Named(n) => match whole(n).and_then(|n| i32::try_from(n).ok()) {
+                    Some(n) => values::ZIndex::Index(if neg { -n } else { n }),
+                    None => return Ok(None),
+                },
+                Value::Arbitrary(text) => match class.parse(values::z_index(text))? {
+                    values::ZIndex::Index(n) if neg => values::ZIndex::Index(-n),
+                    z => z,
+                },
+                Value::None => return Ok(None),
+            };
+            one(ZIndex(z), &["z-index"], 1)?
+        }
         "opacity" => {
             if neg || modifier.is_some() {
                 return Ok(None);
@@ -1648,6 +1882,39 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 _ => (
                     vec![(Target::Element, Effect::ScaleY(factor)), deferred],
                     sort(&["scale", "--tw-scale-y"], 2),
+                ),
+            }
+        }
+        "border-spacing" | "border-spacing-x" | "border-spacing-y" => {
+            if neg || modifier.is_some() {
+                return Ok(None);
+            }
+            let Some(length) = spacing_like(class, parts, false)? else {
+                return Ok(None);
+            };
+            let length = class.parse(values::non_negative_length(length))?;
+            let deferred = (Target::Element, Effect::Deferred(Deferred::BorderSpacing));
+            let x = (Target::Element, Effect::BorderSpacingX(length));
+            let y = (Target::Element, Effect::BorderSpacingY(length));
+            match root {
+                "border-spacing" => (
+                    vec![x, y, deferred],
+                    sort(
+                        &[
+                            "border-spacing",
+                            "--tw-border-spacing-x",
+                            "--tw-border-spacing-y",
+                        ],
+                        3,
+                    ),
+                ),
+                "border-spacing-x" => (
+                    vec![x, deferred],
+                    sort(&["border-spacing", "--tw-border-spacing-x"], 2),
+                ),
+                _ => (
+                    vec![y, deferred],
+                    sort(&["border-spacing", "--tw-border-spacing-y"], 2),
                 ),
             }
         }

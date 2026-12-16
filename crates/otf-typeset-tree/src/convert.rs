@@ -233,6 +233,7 @@ impl Fields {
             Some((key, _)) => {
                 let hint = match key.as_str() {
                     "class" => " (use \"className\")",
+                    "rowSpan" | "rowspan" => " (row spans are not supported yet)",
                     _ => "",
                 };
                 Err(Error::unsupported(format!(
@@ -326,7 +327,14 @@ fn open_node(value: Value) -> Result<Opened, Error> {
             None if ShapeKind::is_name(other) => {
                 return Err(Error::unsupported(format!("<{other}> outside <svg>")));
             }
-            None => return Err(Error::unsupported(format!("tag \"{other}\""))),
+            None => {
+                let hint = match other {
+                    "caption" => " (table captions are not supported yet)",
+                    "col" | "colgroup" => " (table columns are not supported yet)",
+                    _ => "",
+                };
+                return Err(Error::unsupported(format!("tag \"{other}\"{hint}")));
+            }
         },
     };
     fields.finish(&name)?;
@@ -339,6 +347,10 @@ fn props(fields: &mut Fields) -> Result<Props, Error> {
         props.class_name = class_name;
     }
     props.id = fields.string("id")?;
+    if let Some(dir) = fields.string("dir")? {
+        props.dir = Some(crate::Dir::parse(&dir)?);
+    }
+    props.lang = fields.string("lang")?;
     if let Some(style) = fields.take("style") {
         let Value::Object(entries) = style else {
             return Err(Error::invalid(format!(
@@ -471,6 +483,12 @@ fn open_shape(value: Value) -> Result<Opened, Error> {
             cx: fields.number("cx")?.unwrap_or(0.0),
             cy: fields.number("cy")?.unwrap_or(0.0),
             r: fields.required_number("r", "circle")?,
+        },
+        "ellipse" => ShapeKind::Ellipse {
+            cx: fields.number("cx")?.unwrap_or(0.0),
+            cy: fields.number("cy")?.unwrap_or(0.0),
+            rx: fields.required_number("rx", "ellipse")?,
+            ry: fields.required_number("ry", "ellipse")?,
         },
         "line" => ShapeKind::Line {
             x1: fields.number("x1")?.unwrap_or(0.0),

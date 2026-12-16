@@ -1,9 +1,11 @@
 //! What layout produces: a tree of positioned boxes, text and images.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use otf_fonts::Layout;
-use otf_typeset_style::ComputedStyle;
+use otf_typeset_style::{BorderStyle, Color, ComputedStyle};
+use otf_typeset_tree::Vector;
 
 use crate::fonts::Stack;
 
@@ -46,11 +48,28 @@ pub struct Sides {
 }
 
 impl Sides {
-    pub(crate) fn horizontal(&self) -> f32 {
+    /// Sides of these sizes.
+    pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    /// All four sides `size`.
+    pub const fn all(size: f32) -> Self {
+        Self::new(size, size, size, size)
+    }
+
+    /// Left plus right.
+    pub fn horizontal(&self) -> f32 {
         self.left + self.right
     }
 
-    pub(crate) fn vertical(&self) -> f32 {
+    /// Top plus bottom.
+    pub fn vertical(&self) -> f32 {
         self.top + self.bottom
     }
 }
@@ -65,6 +84,9 @@ pub struct Page {
     /// The styles fragments point into: the tree's elements in document
     /// order, then the anonymous boxes layout made.
     pub styles: Vec<ComputedStyle>,
+    /// The page area: the page less its margins, where the root element is
+    /// laid out.
+    pub area: Rect,
     /// The page box: the whole page, holding the root element's fragment and
     /// `fixed` boxes.
     pub root: Fragment,
@@ -92,6 +114,15 @@ pub struct Fragment {
     /// It is positioned (`relative`, `absolute` or `fixed`) and so paints
     /// after its parent's other children.
     pub positioned: bool,
+    /// A `fixed` box: a child of the page box, placed on the whole page and
+    /// repeated on every page.
+    pub fixed: bool,
+    /// The box began on an earlier page: this piece has no top border,
+    /// padding or corners (`box-decoration-break: slice`).
+    pub cut_before: bool,
+    /// The box goes on to a later page: no bottom border, padding or
+    /// corners on this piece.
+    pub cut_after: bool,
 }
 
 impl Fragment {
@@ -105,6 +136,9 @@ impl Fragment {
             content: Content::None,
             children: Vec::new(),
             positioned: false,
+            fixed: false,
+            cut_before: false,
+            cut_after: false,
         }
     }
 
@@ -112,6 +146,40 @@ impl Fragment {
     pub(crate) fn shift(&mut self, dx: f32, dy: f32) {
         self.rect.x += dx;
         self.rect.y += dy;
+    }
+}
+
+/// One collapsed table border: a run of a grid line, relative to the
+/// table's border box once laid out.
+#[derive(Clone, Debug)]
+pub struct TableBorder {
+    /// Where it is drawn.
+    pub rect: Rect,
+    /// Its colour; `currentcolor` reads `owner`'s colour.
+    pub color: Color,
+    /// The style (in [`Page::styles`](crate::Page)) the border came from.
+    pub owner: usize,
+    /// Solid or double.
+    pub style: BorderStyle,
+    /// A vertical line (between columns), else horizontal.
+    pub vertical: bool,
+}
+
+impl TableBorder {
+    pub(crate) fn new(
+        rect: Rect,
+        color: Color,
+        owner: usize,
+        style: BorderStyle,
+        vertical: bool,
+    ) -> Self {
+        Self {
+            rect,
+            color,
+            owner,
+            style,
+            vertical,
+        }
     }
 }
 
@@ -131,6 +199,16 @@ pub enum Content {
         /// box; may reach outside the content box with `object-cover`.
         dest: Rect,
         /// The content box, which clips `dest`.
+        clip: Rect,
+    },
+    /// A collapsing table's borders, painted over its cells' backgrounds.
+    TableBorders(Vec<TableBorder>),
+    /// An inline `svg`: its shapes, mapped from the `viewBox` into `clip`
+    /// (`preserveAspectRatio="xMidYMid meet"`) and clipped to it.
+    Vector {
+        /// The `svg`.
+        vector: Arc<Vector>,
+        /// The content box, relative to the fragment's border box.
         clip: Rect,
     },
     /// Where an absolutely positioned box would have been: used while
@@ -156,8 +234,14 @@ pub struct Text {
     /// Each span of the layout: its style and fonts. Spans of inline boxes'
     /// edges and atomic inlines are here too, with no stack.
     pub spans: Vec<TextSpan>,
-    /// Inline boxes with backgrounds or borders, to paint behind the text.
+    /// Inline boxes with backgrounds or borders, to paint behind the text,
+    /// and inline elements that are links or have an `id`, for their areas.
     pub boxes: Vec<InlineBox>,
+    /// The lines on this page: all of them, or those a page break left
+    /// here. Lines outside are not drawn.
+    pub lines: std::ops::Range<usize>,
+    /// Where `<PageNumber/>` and `<PageCount/>` are in [`text`](Self::text).
+    pub placeholders: Vec<Placeholder>,
 }
 
 /// One span of a paragraph.
@@ -172,6 +256,20 @@ pub struct TextSpan {
     /// Lines through it: decorations of its own and of the inline boxes it
     /// is in, each with the colour of the box that set it.
     pub decorations: Vec<SpanDecoration>,
+    /// The relative offset of the inline boxes around it (CSS
+    /// `position: relative` on inline elements moves their text without
+    /// moving the line), applied when painting.
+    pub offset: (f32, f32),
+}
+
+/// A page placeholder's place in its paragraph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placeholder {
+    /// `Some(n)` for the tree's `n`th `<PageNumber/>` (from 0, in document
+    /// order); `None` for a `<PageCount/>`.
+    pub number: Option<usize>,
+    /// The text it reads, in the paragraph.
+    pub range: std::ops::Range<usize>,
 }
 
 /// A decoration a span draws.
@@ -201,4 +299,27 @@ pub struct InlineBox {
     pub padding: Sides,
     /// Border widths.
     pub border: Sides,
+    /// The relative offset of it and the inline boxes around it, applied
+    /// when painting.
+    pub offset: (f32, f32),
+    /// Its piece on each line it touches.
+    pub pieces: Vec<InlinePiece>,
+}
+
+/// An inline box's piece on one line: its border box's horizontal extent,
+/// from Fonts' inline edges where the line holds them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlinePiece {
+    /// The line, in the paragraph's layout.
+    pub line: usize,
+    /// The border box's left, from the paragraph's left.
+    pub x: f32,
+    /// The border box's width.
+    pub width: f32,
+    /// The baseline its text sits on, after its baseline shift.
+    pub baseline: f32,
+    /// The line holds its left edge: draw its left border and corners.
+    pub left: bool,
+    /// The line holds its right edge.
+    pub right: bool,
 }

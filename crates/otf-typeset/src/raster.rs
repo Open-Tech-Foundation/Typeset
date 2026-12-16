@@ -1,9 +1,7 @@
 //! `render_image`: a page drawn by 2D-Engine's CPU renderer and encoded by
 //! Pixels.
 
-use otf_2d_engine_cpu::{
-    CpuRenderer, ImageView, PixelFormat, Pixmap, RenderParams, otf_fonts_core,
-};
+use otf_2d_engine_cpu::{CpuRenderer, ImageView, PixelFormat, Pixmap, RenderParams};
 use otf_2d_engine_geom::Affine;
 use otf_pixels::{ChannelOrder, EncodeOptions, Format, Image};
 use otf_typeset_tree::{Error, Limit, Tree};
@@ -154,14 +152,12 @@ pub(crate) fn render_pixels(
     let (width, height) = (width as u32, height as u32);
     let rendered = render_page(tree, resources, page)?;
 
-    // The renderer reads fonts through otf-fonts-core 0.5 (2D-Engine 0.2):
-    // the same bytes, parsed again.
-    let mut fonts = Vec::with_capacity(rendered.fonts.len());
-    for face in &rendered.fonts {
-        let font = otf_fonts_core::Font::from_bytes(face.font.data().clone(), face.font.index())
-            .map_err(|e| Error::invalid(format!("font: {e}")))?;
-        fonts.push(font);
-    }
+    // The renderer reads the same `Font`s the shaper did: no second parse.
+    let fonts: Vec<_> = rendered
+        .fonts
+        .iter()
+        .map(|face| face.font.clone())
+        .collect();
     let views: Vec<ImageView<'_>> = rendered
         .images
         .iter()

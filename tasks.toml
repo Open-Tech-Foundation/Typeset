@@ -60,6 +60,22 @@ run = "./scripts/tailwind.sh"
 deps = ["tailwind"]
 run = "git diff --exit-code -- crates/otf-typeset-style/tests/fixtures crates/otf-typeset-style/src/generated.rs"
 
+# Regenerates otf-typeset's Lucide icon fixture from the pinned lucide-static
+# (scripts/lucide/package.json). Needs Node; building and testing do not.
+[tasks.lucide]
+run = "./scripts/lucide.sh"
+
+# Fails if the committed Lucide fixture is not what the pinned release gives.
+[tasks."lucide:check"]
+deps = ["lucide"]
+run = "git diff --exit-code -- crates/otf-typeset/tests/fixtures"
+
+# The T3b check: the golden documents as SVG validate against SVG 1.1, and
+# Chrome renders them like the PNG goldens. Needs xmllint, the W3C DTD and
+# Chrome (scripts/svg-check.sh says how to get them).
+[tasks."svg:check"]
+run = "./scripts/svg-check.sh"
+
 # A short run per target: a regression gate, not a discovery campaign. Needs
 # cargo-fuzz and nightly.
 [tasks.fuzz]
@@ -69,6 +85,12 @@ run = "./scripts/fuzz.sh"
 # `msrv`, `deny` and `fuzz` need extra tools and run as their own CI jobs.
 [tasks.ci]
 deps = ["fmt", "clippy", "clippy:minimal", "readmes", "test", "test:doc", "doc"]
+
+# What `cargo publish` would upload and build, in dependency order, without
+# uploading: tree, style, layout, then otf-typeset, each verified against the
+# ones packaged before it.
+[tasks."publish:dry-run"]
+run = "cargo publish --dry-run --allow-dirty -p otf-typeset-tree -p otf-typeset-style -p otf-typeset-layout -p otf-typeset"
 
 # Run before every `cargo publish`: Cargo cannot see this SHA-256 repository,
 # so it neither refuses a dirty tree nor records the commit.

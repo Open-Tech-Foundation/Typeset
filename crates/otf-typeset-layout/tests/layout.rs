@@ -429,25 +429,323 @@ fn inline_box_padding_takes_room_on_the_line() {
 
 #[test]
 fn unsupported_layout_is_an_error_with_a_path() {
-    for (class, what) in [("grid", "grid"), ("table", "")] {
-        let json = div("", &div(class, ""));
-        let e = match try_lay(&json, 400.0, 300.0) {
-            Err(e) => e,
-            Ok(_) => panic!("{class} laid out"),
-        };
+    // The `table` class (only the tag lays out as a table).
+    let e = try_lay(&div("", &div("table", "")), 400.0, 300.0).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+    assert!(e.path().is_some(), "{e}");
+}
+
+/// An element with a tag, classes and children.
+fn el(tag: &str, class: &str, children: &str) -> String {
+    format!(r#"{{"type": "{tag}", "className": "{class}", "children": [{children}]}}"#)
+}
+
+/// A cell holding a block `w` × `h` px.
+fn td(class: &str, w: u32, h: u32) -> String {
+    el("td", class, &div(&format!("w-[{w}px] h-[{h}px]"), ""))
+}
+
+#[test]
+fn fixed_tables_take_the_first_rows_widths() {
+    // Nodes: table 0, tr 1, td 2 (div 3), td 4, td 6; second row from 8.
+    let page = lay(&el(
+        "table",
+        "table-fixed w-[300px]",
+        &[
+            el(
+                "tr",
+                "",
+                &[td("w-[60px]", 10, 16), td("", 10, 16), td("", 10, 16)].join(","),
+            ),
+            el(
+                "tr",
+                "",
+                &[td("w-[200px]", 250, 8), td("", 10, 8), td("", 10, 8)].join(","),
+            ),
+        ]
+        .join(","),
+    ));
+    // 60, then (300 - 60) / 2 each; the second row's widths don't count,
+    // and its wide content overflows its cell.
+    close(rect(&page, 2), (0.0, 0.0, 60.0, 16.0));
+    close(rect(&page, 4), (60.0, 0.0, 120.0, 16.0));
+    close(rect(&page, 6), (180.0, 0.0, 120.0, 16.0));
+    close(rect(&page, 9), (0.0, 16.0, 60.0, 8.0));
+    close(rect(&page, 0), (0.0, 0.0, 300.0, 24.0));
+}
+
+#[test]
+fn automatic_tables_size_columns_from_their_content() {
+    let row = el("tr", "", &[td("", 50, 10), td("", 150, 10)].join(","));
+    // No width: shrinks to its columns.
+    let page = lay(&el("table", "", &row));
+    close(rect(&page, 0), (0.0, 0.0, 200.0, 10.0));
+    close(rect(&page, 4), (50.0, 0.0, 150.0, 10.0));
+    // Wider: extra in proportion to each column's max-content width.
+    let page = lay(&el("table", "w-[400px]", &row));
+    close(rect(&page, 2), (0.0, 0.0, 100.0, 10.0));
+    close(rect(&page, 4), (100.0, 0.0, 300.0, 10.0));
+    // A cell's own width holds its column; the others take the extra.
+    let row = el(
+        "tr",
+        "",
+        &[td("w-[80px]", 50, 10), td("", 150, 10)].join(","),
+    );
+    let page = lay(&el("table", "w-[400px]", &row));
+    close(rect(&page, 2), (0.0, 0.0, 80.0, 10.0));
+    close(rect(&page, 4), (80.0, 0.0, 320.0, 10.0));
+    // Narrower than the content wants: min-content (words wrap), never
+    // narrower; the table overflows a narrow page.
+    let words = el("td", "", r##"{"type": "#text", "text": "aa bb cc"}"##);
+    let page = lay(&div("w-[1px]", &el("table", "", &el("tr", "", &words))));
+    let (_, w) = (rect(&page, 1).0, rect(&page, 1).2);
+    assert!(w > 1.0 && w < 40.0, "{w}");
+}
+
+#[test]
+fn spanning_cells_widen_their_columns() {
+    // Row 1: one cell over both columns, 300 wide; row 2: two 50s.
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("tr", "", r#"{"type": "td", "colSpan": 2, "children": [{"type": "div", "className": "w-[300px] h-4"}]}"#),
+            el("tr", "", &[td("", 50, 8), td("", 50, 8)].join(",")),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 2), (0.0, 0.0, 300.0, 16.0));
+    close(rect(&page, 5), (0.0, 16.0, 150.0, 8.0));
+    close(rect(&page, 7), (150.0, 16.0, 150.0, 8.0));
+}
+
+#[test]
+fn collapsing_borders_merge_and_take_room() {
+    // Table 2 px, cells 1 px: 2 + 50 + 1 + 50 + 2, the outer lines wholly
+    // inside the table's box, as Chrome and Firefox draw them.
+    let page = lay(&el(
+        "table",
+        "border-2 border-black",
+        &el(
+            "tr",
+            "",
+            &[td("border", 50, 10), td("border", 50, 10)].join(","),
+        ),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 105.0, 14.0));
+    close(rect(&page, 2), (2.0, 2.0, 50.0, 10.0));
+    close(rect(&page, 4), (53.0, 2.0, 50.0, 10.0));
+    let (_, table) = find(&page, 0);
+    let Content::TableBorders(borders) = &table.content else {
+        panic!("no borders: {:?}", table.content);
+    };
+    // Three vertical lines in the row, two horizontal per column.
+    assert_eq!(borders.iter().filter(|b| b.vertical).count(), 3);
+    assert_eq!(borders.iter().filter(|b| !b.vertical).count(), 4);
+    let middle = borders
+        .iter()
+        .find(|b| b.vertical && b.rect.x > 10.0 && b.rect.x < 90.0);
+    let middle = middle.map(|b| (b.rect.x, b.rect.width));
+    assert_eq!(middle, Some((52.0, 1.0)));
+    // The outer lines start at the table's edge.
+    let left = borders
+        .iter()
+        .filter(|b| b.vertical)
+        .map(|b| b.rect.x)
+        .fold(f32::MAX, f32::min);
+    let top = borders
+        .iter()
+        .filter(|b| !b.vertical)
+        .map(|b| b.rect.y)
+        .fold(f32::MAX, f32::min);
+    assert_eq!((left, top), (0.0, 0.0));
+    // Cells keep their padding; their own borders become lines.
+    let page = lay(&el("table", "", &el("tr", "", &td("border-4 p-2", 50, 10))));
+    close(rect(&page, 0), (0.0, 0.0, 74.0, 34.0));
+    // The 4 px line, then the 8 px padding.
+    close(rect(&page, 3), (12.0, 12.0, 50.0, 10.0));
+    // A set width is the border box, the lines inside it: 300 wide.
+    let page = lay(&el(
+        "table",
+        "w-[300px] border-4",
+        &el("tr", "", &[td("", 10, 10), td("", 10, 10)].join(",")),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 300.0, 18.0));
+    let (left, right) = (rect(&page, 2), rect(&page, 4));
+    assert_eq!((left.0, right.0 + right.2), (4.0, 296.0));
+    // A row's border: Tailwind's `border-b` on a `tr`.
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("tr", "border-b-2", &td("", 50, 10)),
+            el("tr", "", &td("", 50, 10)),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 4), (0.0, 12.0, 50.0, 10.0));
+}
+
+#[test]
+fn separate_borders_keep_their_spacing() {
+    let page = lay(&el(
+        "table",
+        "border-separate border-spacing-2",
+        &el(
+            "tr",
+            "",
+            &[td("border", 50, 10), td("border", 50, 10)].join(","),
+        ),
+    ));
+    // 8 + (1 + 50 + 1) + 8 + 52 + 8.
+    close(rect(&page, 0), (0.0, 0.0, 128.0, 28.0));
+    close(rect(&page, 2), (8.0, 8.0, 52.0, 12.0));
+    close(rect(&page, 4), (68.0, 8.0, 52.0, 12.0));
+    // The browser's own 2 px when no class sets it.
+    let page = lay(&el(
+        "table",
+        "border-separate",
+        &el("tr", "", &td("", 50, 10)),
+    ));
+    close(rect(&page, 0), (0.0, 0.0, 54.0, 14.0));
+}
+
+#[test]
+fn cells_align_vertically_in_their_row() {
+    let tall = td("", 20, 40);
+    let page = lay(&el(
+        "table",
+        "",
+        &el(
+            "tr",
+            "",
+            &[
+                tall,
+                td("", 20, 10),
+                td("align-top", 20, 10),
+                td("align-bottom", 20, 10),
+            ]
+            .join(","),
+        ),
+    ));
+    // Cells stretch to the row; their content sits middle by default.
+    close(rect(&page, 4), (20.0, 0.0, 20.0, 40.0));
+    close(rect(&page, 5), (20.0, 15.0, 20.0, 10.0));
+    close(rect(&page, 7), (40.0, 0.0, 20.0, 10.0));
+    close(rect(&page, 9), (60.0, 30.0, 20.0, 10.0));
+}
+
+#[test]
+fn row_groups_put_the_header_first_and_footer_last() {
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("tfoot", "", &el("tr", "", &td("", 10, 4))),
+            el("tbody", "", &el("tr", "", &td("", 10, 8))),
+            el("thead", "", &el("tr", "", &td("", 10, 16))),
+        ]
+        .join(","),
+    ));
+    // tfoot 1 (tr 2, td 3), tbody 5, thead 9.
+    close(rect(&page, 9), (0.0, 0.0, 10.0, 16.0));
+    close(rect(&page, 5), (0.0, 16.0, 10.0, 8.0));
+    close(rect(&page, 1), (0.0, 24.0, 10.0, 4.0));
+    close(rect(&page, 3), (0.0, 24.0, 10.0, 4.0));
+}
+
+#[test]
+fn table_columns_run_right_to_left_in_rtl() {
+    let json = format!(
+        r#"{{"type": "table", "dir": "rtl", "className": "w-[300px] table-fixed", "children": [{}]}}"#,
+        el(
+            "tr",
+            "",
+            &[td("w-[100px]", 10, 10), td("", 10, 10)].join(",")
+        )
+    );
+    let page = lay(&json);
+    close(rect(&page, 2), (200.0, 0.0, 100.0, 10.0));
+    close(rect(&page, 4), (0.0, 0.0, 200.0, 10.0));
+}
+
+#[test]
+fn misplaced_table_content_is_an_error_with_a_path() {
+    // Text or a block straight in a row: CSS would make anonymous cells.
+    for child in [
+        r##"{"type": "#text", "text": "loose"}"##.to_owned(),
+        div("", ""),
+    ] {
+        let e = try_lay(&el("table", "", &el("tr", "", &child)), 400.0, 300.0).unwrap_err();
         assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
-        assert!(e.to_string().contains(what), "{e}");
-        assert!(e.path().is_some(), "{e}");
+        assert!(e.to_string().contains("table > tr"), "{e}");
     }
-    let e = try_lay(r#"{"type": "table", "children": []}"#, 400.0, 300.0).unwrap_err();
+    // A cell straight in a table, and dashed collapsed borders.
+    let e = try_lay(&el("table", "", &td("", 1, 1)), 400.0, 300.0).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
-    let svg =
-        r#"{"type": "div", "children": [{"type": "svg", "viewBox": "0 0 24 24", "children": []}]}"#;
-    let e = try_lay(svg, 400.0, 300.0).unwrap_err();
-    assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
-    assert!(
-        e.to_string().contains("svg > ") || e.to_string().contains("svg"),
-        "{e}"
+    let e = try_lay(
+        &el(
+            "table",
+            "",
+            &el("tr", "", &td("border border-dashed", 1, 1)),
+        ),
+        400.0,
+        300.0,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("dashed"), "{e}");
+    // Whitespace between parts is fine; an empty table is too.
+    lay(&el(
+        "table",
+        "",
+        &[
+            r##"{"type": "#text", "text": " "}"##.to_owned(),
+            el("tr", "", &td("", 1, 1)),
+        ]
+        .join(","),
+    ));
+    close(rect(&lay(&el("table", "", "")), 0), (0.0, 0.0, 0.0, 0.0));
+}
+
+#[test]
+fn inline_svg_sizes_like_a_browser() {
+    let svg = |attrs: &str, class: &str| {
+        let json = format!(
+            r#"{{"type": "div", "className": "w-[200px]", "children": [{{"type": "svg", {attrs} "className": "{class}"}}]}}"#
+        );
+        rect(&lay(&json), 1)
+    };
+    // Its attributes, or the viewBox ratio for a missing one.
+    close(
+        svg(r#""width": 24, "height": 24, "viewBox": "0 0 24 24","#, ""),
+        (0.0, 0.0, 24.0, 24.0),
+    );
+    close(
+        svg(r#""width": 48, "viewBox": "0 0 24 12","#, ""),
+        (0.0, 0.0, 48.0, 24.0),
+    );
+    close(
+        svg(r#""height": 30, "viewBox": "0 0 20 10","#, ""),
+        (0.0, 0.0, 60.0, 30.0),
+    );
+    // Only a viewBox: as wide as the line.
+    close(svg(r#""viewBox": "0 0 4 1","#, ""), (0.0, 0.0, 200.0, 50.0));
+    // Neither: 300 × 150, as in browsers.
+    close(svg("", ""), (0.0, 0.0, 300.0, 150.0));
+    // Classes beat the attributes.
+    close(
+        svg(
+            r#""width": 24, "height": 24, "viewBox": "0 0 24 24","#,
+            "size-4",
+        ),
+        (0.0, 0.0, 16.0, 16.0),
+    );
+    close(
+        svg(
+            r#""width": 24, "height": 24, "viewBox": "0 0 24 24","#,
+            "w-10 h-auto",
+        ),
+        (0.0, 0.0, 40.0, 40.0),
     );
 }
 
@@ -483,9 +781,9 @@ fn bad_input_is_an_error() {
 
 #[test]
 fn deep_trees_lay_out() {
-    // At the tree's default depth limit, every kind of box nests. Layout
-    // recurses once per level: a release build needs about 1.2 MB of stack
-    // here, a debug build about 5 MB, so this runs on an 8 MiB thread.
+    // At the tree's default depth limit (128), every kind of box nests.
+    // Layout recurses once per level: a release build fits in Rust's
+    // default 2 MiB thread stack, a debug build in 4 MiB.
     let run = || {
         for class in [
             "p-px",
@@ -495,13 +793,13 @@ fn deep_trees_lay_out() {
             "inline-block",
         ] {
             let mut json = String::new();
-            for _ in 0..255 {
+            for _ in 0..127 {
                 json.push_str(&format!(
                     r#"{{"type": "div", "className": "{class}", "children": ["#
                 ));
             }
             json.push_str(r##"{"type": "#text", "text": "x"}"##);
-            for _ in 0..255 {
+            for _ in 0..127 {
                 json.push_str("]}");
             }
             let started = std::time::Instant::now();
@@ -516,7 +814,11 @@ fn deep_trees_lay_out() {
         }
     };
     std::thread::Builder::new()
-        .stack_size(8 << 20)
+        .stack_size(if cfg!(debug_assertions) {
+            4 << 20
+        } else {
+            2 << 20
+        })
         .spawn(run)
         .unwrap()
         .join()
@@ -563,4 +865,263 @@ fn images_as_flex_items_keep_their_ratio() {
     let page = lay(&div("flex", &[img("w-[8px]"), img("h-[2px]")].join(",")));
     close(rect(&page, 1), (0.0, 0.0, 8.0, 8.0));
     close(rect(&page, 2), (8.0, 0.0, 2.0, 2.0));
+}
+
+// ---- Right to left ----------------------------------------------------------
+
+/// `div` with `dir="rtl"`.
+fn rtl(class: &str, children: &str) -> String {
+    format!(r#"{{"type": "div", "dir": "rtl", "className": "{class}", "children": [{children}]}}"#)
+}
+
+#[test]
+fn a_fixed_width_block_sits_at_the_right_in_rtl() {
+    // CSS 2 §10.3.3: over-constrained, the end margin (left) gives way.
+    let page = lay(&rtl("", &div("w-20 h-4", "")));
+    close(rect(&page, 1), (320.0, 0.0, 80.0, 16.0));
+    let page = lay(&rtl("", &div("w-20 h-4 mr-4", "")));
+    close(rect(&page, 1), (304.0, 0.0, 80.0, 16.0));
+    // Auto margins still centre, and a left auto margin still pushes right.
+    let page = lay(&rtl("", &div("w-20 h-4 mx-auto", "")));
+    close(rect(&page, 1), (160.0, 0.0, 80.0, 16.0));
+    // It's the parent's direction that counts.
+    let page = lay(&rtl(
+        "",
+        r#"{"type": "div", "dir": "ltr", "className": "w-20 h-4"}"#,
+    ));
+    close(rect(&page, 1), (320.0, 0.0, 80.0, 16.0));
+    let page = lay(&div("", &rtl("w-20 h-4", "")));
+    close(rect(&page, 1), (0.0, 0.0, 80.0, 16.0));
+}
+
+#[test]
+fn flex_rows_run_right_to_left_in_rtl() {
+    let items = [div("w-10 h-4", ""), div("w-20 h-4", "")].join(",");
+    let page = lay(&rtl("flex w-[200px] gap-2", &items));
+    close(rect(&page, 1), (160.0, 0.0, 40.0, 16.0));
+    close(rect(&page, 2), (72.0, 0.0, 80.0, 16.0));
+    // justify-end packs them at the left, still in right-to-left order;
+    // row-reverse runs left to right again.
+    let page = lay(&rtl("flex w-[200px] justify-end", &items));
+    close(rect(&page, 2), (0.0, 0.0, 80.0, 16.0));
+    close(rect(&page, 1), (80.0, 0.0, 40.0, 16.0));
+    let page = lay(&rtl("flex flex-row-reverse w-[200px]", &items));
+    close(rect(&page, 1), (0.0, 0.0, 40.0, 16.0));
+    // `ms-auto` (margin-inline-start) pushes the item to the left end.
+    let page = lay(&rtl(
+        "flex w-[200px]",
+        &[div("w-10 h-4", ""), div("ms-auto w-10 h-4", "")].join(","),
+    ));
+    close(rect(&page, 2), (0.0, 0.0, 40.0, 16.0));
+    // A physical margin keeps its side.
+    let page = lay(&rtl("flex w-[200px]", &div("mr-4 w-10 h-4", "")));
+    close(rect(&page, 1), (144.0, 0.0, 40.0, 16.0));
+    // Wrapped lines start at the right, too.
+    let wrapped: Vec<String> = (0..3).map(|_| div("w-20 h-4", "")).collect();
+    let page = lay(&rtl("flex flex-wrap w-[200px]", &wrapped.join(",")));
+    close(rect(&page, 3), (120.0, 16.0, 80.0, 16.0));
+}
+
+#[test]
+fn flex_columns_align_to_the_right_in_rtl() {
+    let page = lay(&rtl(
+        "flex flex-col items-start w-[200px]",
+        &div("w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (160.0, 0.0, 40.0, 16.0));
+    let page = lay(&rtl(
+        "flex flex-col items-end w-[200px]",
+        &div("w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 40.0, 16.0));
+    let page = lay(&rtl(
+        "flex flex-col items-start w-[200px]",
+        &div("w-10 h-4 mr-2", ""),
+    ));
+    close(rect(&page, 1), (152.0, 0.0, 40.0, 16.0));
+}
+
+#[test]
+fn reversed_flex_axes_take_the_margin_on_their_start_side() {
+    // flex-row-reverse: main start is the right, so `mr-4` is the start
+    // margin, between the item and the right edge.
+    let page = lay(&div(
+        "flex flex-row-reverse w-[200px]",
+        &div("mr-4 w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (144.0, 0.0, 40.0, 16.0));
+    let page = lay(&div(
+        "flex flex-row-reverse w-[200px]",
+        &div("ml-4 w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (160.0, 0.0, 40.0, 16.0));
+    // flex-col-reverse: `mb-4` lifts the item off the bottom.
+    let page = lay(&div("flex flex-col-reverse h-20", &div("mb-4 h-4", "")));
+    close(rect(&page, 1), (0.0, 48.0, 400.0, 16.0));
+    // flex-wrap-reverse: cross start is the bottom.
+    let page = lay(&div(
+        "flex flex-wrap-reverse h-20 items-start",
+        &div("mb-2 w-10 h-4", ""),
+    ));
+    close(rect(&page, 1), (0.0, 56.0, 40.0, 16.0));
+}
+
+// ---- Grid -------------------------------------------------------------------
+
+#[test]
+fn grid_columns_share_the_width_and_items_flow_in_rows() {
+    let items: Vec<String> = (0..5).map(|_| div("h-4", "")).collect();
+    let page = lay(&div("grid grid-cols-3 gap-4 w-[332px]", &items.join(",")));
+    // (332 - 2 × 16) / 3 = 100.
+    close(rect(&page, 1), (0.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 3), (232.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 4), (0.0, 32.0, 100.0, 16.0));
+    close(rect(&page, 5), (116.0, 32.0, 100.0, 16.0));
+    close(rect(&page, 0), (0.0, 0.0, 332.0, 48.0));
+    // No columns: one, every item a row.
+    let page = lay(&div("grid gap-2", &items[..2].join(",")));
+    close(rect(&page, 2), (0.0, 24.0, 400.0, 16.0));
+}
+
+#[test]
+fn grid_items_span_columns_and_rows() {
+    let page = lay(&div(
+        "grid grid-cols-3 w-[300px]",
+        &[
+            div("col-span-2 h-4", ""),
+            div("row-span-2 h-4", ""),
+            div("h-10", ""),
+            div("h-4", ""),
+            div("col-span-full h-2", ""),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 200.0, 16.0));
+    // The row-span item stretches over both rows: 16 + 40.
+    close(rect(&page, 2), (200.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 3), (0.0, 16.0, 100.0, 40.0));
+    close(rect(&page, 4), (100.0, 16.0, 100.0, 16.0));
+    close(rect(&page, 5), (0.0, 56.0, 300.0, 8.0));
+    // Without a height of its own, a spanning item fills its area.
+    let page = lay(&div(
+        "grid grid-cols-2 w-[200px]",
+        &[div("row-span-2", ""), div("h-4", ""), div("h-6", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 100.0, 40.0));
+}
+
+#[test]
+fn grid_tracks_of_lengths_fr_and_auto() {
+    let page = lay(&div(
+        "grid grid-cols-[100px_1fr_auto] w-[400px]",
+        &[
+            div("h-4", ""),
+            div("h-4", ""),
+            r##"{"type": "p", "children": [{"type": "#text", "text": "Total"}]}"##.to_owned(),
+        ]
+        .join(","),
+    ));
+    let (x, _, w, _) = rect(&page, 3);
+    // The auto column fits its text; the fr column takes the rest.
+    assert!(w > 20.0 && w < 60.0, "{w}");
+    // It has its own height, so it doesn't stretch to the 24 px row.
+    close(rect(&page, 2), (100.0, 0.0, 300.0 - w, 16.0));
+    assert!((x + w - 400.0).abs() < 0.01);
+    // Rows: auto, then a fixed one; items stretch to their row.
+    let page = lay(&div(
+        "grid grid-rows-[auto_40px] grid-cols-2 w-[200px]",
+        &[div("h-4", ""), div("", ""), div("", ""), div("h-2", "")].join(","),
+    ));
+    close(rect(&page, 2), (100.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 3), (0.0, 16.0, 100.0, 40.0));
+    // fr rows in a definite height.
+    let page = lay(&div(
+        "grid grid-rows-[1fr_3fr] h-[100px] w-[200px]",
+        &[div("", ""), div("", "")].join(","),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 200.0, 25.0));
+    close(rect(&page, 2), (0.0, 25.0, 200.0, 75.0));
+}
+
+#[test]
+fn grid_items_align_in_their_area() {
+    // The second item's height is `auto`: 16 px of content.
+    let row = |class: &str| {
+        let page = lay(&div(
+            &format!("grid grid-cols-2 w-[200px] {class}"),
+            &[div("h-10", ""), div("", &div("h-4", ""))].join(","),
+        ));
+        rect(&page, 2)
+    };
+    close(row(""), (100.0, 0.0, 100.0, 40.0));
+    close(row("items-start"), (100.0, 0.0, 100.0, 16.0));
+    close(row("items-center"), (100.0, 12.0, 100.0, 16.0));
+    close(row("items-end"), (100.0, 24.0, 100.0, 16.0));
+    // A fixed width sits at the start of its area.
+    let page = lay(&div(
+        "grid grid-cols-2 w-[200px]",
+        &[div("w-10 h-4", ""), div("w-10 h-4", "")].join(","),
+    ));
+    close(rect(&page, 2), (100.0, 0.0, 40.0, 16.0));
+}
+
+#[test]
+fn grid_columns_run_right_to_left_in_rtl() {
+    let page = lay(&rtl(
+        "grid grid-cols-3 w-[300px]",
+        &[
+            div("h-4", ""),
+            div("w-10 h-4", ""),
+            div("col-span-2 h-4", ""),
+        ]
+        .join(","),
+    ));
+    close(rect(&page, 1), (200.0, 0.0, 100.0, 16.0));
+    close(rect(&page, 2), (160.0, 0.0, 40.0, 16.0));
+    close(rect(&page, 3), (100.0, 16.0, 200.0, 16.0));
+}
+
+#[test]
+fn a_grid_measures_its_content() {
+    // An absolutely positioned grid shrinks to fit its columns.
+    let page = lay(&div(
+        "relative",
+        &div(
+            "absolute grid grid-cols-[auto_auto] gap-2",
+            &[div("w-10 h-4", ""), div("w-20 h-4", "")].join(","),
+        ),
+    ));
+    close(rect(&page, 1), (0.0, 0.0, 128.0, 16.0));
+}
+
+#[test]
+fn rows_straight_in_a_table_get_an_implied_tbody() {
+    // table 0; thead 1 > tr 2 > td 3 > div 4; tr 5, tr 8; tfoot 11.
+    let page = lay(&el(
+        "table",
+        "",
+        &[
+            el("thead", "", &el("tr", "", &td("", 10, 4))),
+            el("tr", "", &td("", 10, 8)),
+            el("tr", "", &td("", 10, 8)),
+            el("tfoot", "", &el("tr", "", &td("", 10, 2))),
+        ]
+        .join(","),
+    ));
+    let (_, table) = find(&page, 0);
+    let parts: Vec<(Option<usize>, usize)> = table
+        .children
+        .iter()
+        .map(|c| (c.node, c.children.len()))
+        .collect();
+    // thead, one anonymous group with both rows, tfoot.
+    assert_eq!(parts, [(Some(1), 1), (None, 2), (Some(11), 1)]);
+    let group = &table.children[1];
+    assert_eq!(
+        page.styles[group.style].vertical_align,
+        otf_typeset_style::VerticalAlign::Middle
+    );
+    close(rect(&page, 5), (0.0, 4.0, 10.0, 8.0));
+    close(rect(&page, 8), (0.0, 12.0, 10.0, 8.0));
+    close(rect(&page, 11), (0.0, 20.0, 10.0, 2.0));
 }

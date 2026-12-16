@@ -230,3 +230,232 @@ fn the_same_input_renders_the_same_bytes() {
     let b = render_image(&tree(BOXES), &resources(), &ImageOptions::new(20.0, 20.0)).unwrap();
     assert_eq!(a, b);
 }
+
+#[test]
+fn inline_box_backgrounds_cover_padding_not_margin() {
+    // An empty <span class="ml-4 px-4 bg-…">: 16 px of margin, then a
+    // 32 px red border box (the two paddings), then the page again.
+    let json = r#"{"type": "p", "className": "h-full bg-white leading-6", "children": [
+        {"type": "span", "className": "ml-4 px-4 bg-[#ff0000]"}]}"#;
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(60.0, 24.0));
+    assert_eq!(pixel(&data, 60, 8, 12), [255, 255, 255, 255], "margin");
+    assert_eq!(pixel(&data, 60, 20, 12), [255, 0, 0, 255], "left padding");
+    assert_eq!(pixel(&data, 60, 44, 12), [255, 0, 0, 255], "right padding");
+    assert_eq!(
+        pixel(&data, 60, 52, 12),
+        [255, 255, 255, 255],
+        "after the box"
+    );
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+/// The colour at the centre of a 20 × 20 page.
+fn centre(json: &str) -> [u8; 4] {
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(20.0, 20.0));
+    pixel(&data, 20, 10, 10)
+}
+
+fn abs(class: &str, color: &str) -> String {
+    format!(r#"{{"type": "div", "className": "absolute inset-0 {class} bg-[{color}]"}}"#)
+}
+
+#[test]
+fn z_index_orders_overlapping_siblings() {
+    let page = |a: &str, b: &str| {
+        format!(
+            r#"{{"type": "div", "className": "relative h-full", "children": [{}, {}]}}"#,
+            abs(a, "#ff0000"),
+            abs(b, "#0000ff")
+        )
+    };
+    assert_eq!(centre(&page("", "")), BLUE, "document order");
+    assert_eq!(centre(&page("z-10", "")), RED, "z-10 rises");
+    assert_eq!(centre(&page("", "-z-10")), RED, "negative sinks");
+    assert_eq!(centre(&page("z-20", "z-10")), RED);
+}
+
+#[test]
+fn z_index_lifts_a_box_out_of_a_parent_without_its_own_context() {
+    // The badge's parent is positioned with no z-index, so the badge stacks
+    // in the page's context, above the later sibling card.
+    let json = format!(
+        r#"{{"type": "div", "className": "relative h-full", "children": [
+            {{"type": "div", "className": "relative h-full", "children": [{}]}},
+            {}]}}"#,
+        abs("z-10", "#ff0000"),
+        abs("", "#0000ff")
+    );
+    assert_eq!(centre(&json), RED);
+    // With `z-0` the parent is a context: the badge stays inside it,
+    // under the later card.
+    let contained = json.replacen(
+        r#""relative h-full", "children": [{"type": "div", "className": "absolute"#,
+        r#""relative z-0 h-full", "children": [{"type": "div", "className": "absolute"#,
+        1,
+    );
+    assert_ne!(contained, json);
+    assert_eq!(centre(&contained), BLUE);
+}
+
+#[test]
+fn negative_z_index_goes_behind_the_nearest_context() {
+    // The parent is no context: the child paints under the parent's own
+    // background, in the page's context.
+    let behind = format!(
+        r#"{{"type": "div", "className": "relative h-full bg-[#0000ff]", "children": [{}]}}"#,
+        abs("-z-10", "#ff0000")
+    );
+    assert_eq!(centre(&behind), BLUE);
+    // A parent with `z-0` is a context: the child is above its background.
+    let above = behind.replace("relative h-full", "relative z-0 h-full");
+    assert_eq!(centre(&above), RED);
+}
+
+#[test]
+fn z_index_applies_to_flex_items() {
+    // Two static flex items overlap through a negative margin; z-10 on the
+    // first puts it on top, as z-index applies to flex items.
+    let page = |z: &str| {
+        format!(
+            r#"{{"type": "div", "className": "flex h-full", "children": [
+                {{"type": "div", "className": "w-full shrink-0 {z} bg-[#ff0000]"}},
+                {{"type": "div", "className": "-ml-[20px] w-full shrink-0 bg-[#0000ff]"}}]}}"#
+        )
+    };
+    assert_eq!(centre(&page("")), BLUE);
+    assert_eq!(centre(&page("z-10")), RED);
+}
+
+#[test]
+fn a_lifted_box_keeps_its_containing_blocks_clip() {
+    // `relative overflow-hidden` is the absolute child's containing block:
+    // the child, lifted into the page's context by z-10, still clips to it.
+    let page = |clipper: &str| {
+        format!(
+            r#"{{"type": "div", "className": "relative h-full bg-white", "children": [
+                {{"type": "div", "className": "{clipper} h-2 overflow-hidden", "children": [
+                    {{"type": "div", "className": "absolute inset-0 z-10 h-20 bg-[#ff0000]"}}]}}]}}"#
+        )
+    };
+    let data = rgba(
+        &tree(&page("relative")),
+        &resources(),
+        ImageOptions::new(20.0, 20.0),
+    );
+    assert_eq!(pixel(&data, 20, 10, 4), RED, "inside the clip");
+    assert_eq!(pixel(&data, 20, 10, 15), WHITE, "outside it");
+    // A static overflow-hidden box is not the containing block, so (as in
+    // CSS) it does not clip the absolute child, which fills the page.
+    let data = rgba(
+        &tree(&page("static")),
+        &resources(),
+        ImageOptions::new(20.0, 20.0),
+    );
+    assert_eq!(pixel(&data, 20, 10, 15), RED);
+}
+
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+#[test]
+fn double_borders_draw_their_outer_and_inner_thirds() {
+    // border-9: 3 px line, 3 px gap, 3 px line.
+    let json = r#"{"type": "div", "className": "h-full bg-white border-[9px] border-double border-black"}"#;
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(40.0, 40.0));
+    assert_eq!(pixel(&data, 40, 1, 20), BLACK, "outer line");
+    assert_eq!(pixel(&data, 40, 4, 20), WHITE, "gap");
+    assert_eq!(pixel(&data, 40, 7, 20), BLACK, "inner line");
+    assert_eq!(pixel(&data, 40, 20, 4), WHITE, "gap on the top too");
+    // A solid side beside double ones stays solid across its width.
+    let mixed = r#"{"type": "div", "className": "h-full bg-white border-[9px] border-double border-black", "style": {"borderLeftStyle": "solid"}}"#;
+    let data = rgba(&tree(mixed), &resources(), ImageOptions::new(40.0, 40.0));
+    assert_eq!(pixel(&data, 40, 4, 20), BLACK, "solid left side");
+    assert_eq!(pixel(&data, 40, 20, 4), WHITE, "double top side");
+    // Under 3 px, double draws solid, as in Chrome.
+    let thin =
+        r#"{"type": "div", "className": "h-full bg-white border-2 border-double border-black"}"#;
+    let data = rgba(&tree(thin), &resources(), ImageOptions::new(40.0, 40.0));
+    assert_eq!(pixel(&data, 40, 1, 20), BLACK);
+}
+
+/// Underlined text "Hxxxx" on white at 40 px; the classes go on the <p>.
+fn underlined(classes: &str) -> Vec<u8> {
+    let json = format!(
+        r##"{{"type": "p", "className": "h-full bg-white p-2 text-[40px] leading-none underline {classes}",
+            "children": [{{"type": "#text", "text": "Hxxxx"}}]}}"##
+    );
+    rgba(&tree(&json), &resources(), ImageOptions::new(160.0, 64.0))
+}
+
+fn count(data: &[u8], color: [u8; 4]) -> usize {
+    data.as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| **p == color)
+        .count()
+}
+
+/// The runs of rows holding `color` in column `x`.
+fn bands(data: &[u8], width: u32, x: u32, color: [u8; 4]) -> usize {
+    let height = data.len() as u32 / 4 / width;
+    let mut bands = 0;
+    let mut inside = false;
+    for y in 0..height {
+        let on = pixel(data, width, x, y) == color;
+        if on && !inside {
+            bands += 1;
+        }
+        inside = on;
+    }
+    bands
+}
+
+#[test]
+fn decorations_take_their_colour_thickness_and_style() {
+    // Black text with a red underline; without decoration-color the
+    // underline is the text's colour.
+    assert_eq!(count(&underlined(""), RED), 0);
+    let red = underlined("decoration-[#ff0000] decoration-4");
+    assert!(count(&red, RED) > 100, "{}", count(&red, RED));
+    // Thickness 0 draws nothing.
+    assert_eq!(
+        count(&underlined("decoration-[#ff0000] decoration-0"), RED),
+        0
+    );
+    // Thicker is more red.
+    let thin = count(&underlined("decoration-[#ff0000] decoration-2"), RED);
+    let thick = count(&red, RED);
+    assert!(thick > thin, "{thick} vs {thin}");
+    // Double: two bands down one column past the "H".
+    let double = underlined("decoration-[#ff0000] decoration-4 decoration-double");
+    assert_eq!(bands(&double, 160, 60, RED), 2);
+    assert_eq!(bands(&red, 160, 60, RED), 1);
+    // Dashed: gaps along the line; wavy and dotted draw too.
+    let dashed = underlined("decoration-[#ff0000] decoration-4 decoration-dashed");
+    assert!(count(&dashed, RED) < count(&red, RED));
+    for style in ["decoration-wavy", "decoration-dotted"] {
+        let data = underlined(&format!("decoration-[#ff0000] decoration-4 {style}"));
+        assert!(count(&data, RED) > 0, "{style}");
+    }
+}
+
+#[test]
+fn right_to_left_documents_start_on_the_right() {
+    // A short line in a wide page: its ink is all on one side.
+    let ink = |dir: &str| {
+        let json = format!(
+            r##"{{"type": "div", "dir": "{dir}", "className": "h-full bg-white p-2 text-black",
+                "children": [{{"type": "p", "children": [{{"type": "#text", "text": "Hi"}}]}},
+                             {{"type": "div", "className": "w-8 h-2 bg-[#ff0000]"}}]}}"##
+        );
+        let data = rgba(&tree(&json), &resources(), ImageOptions::new(200.0, 60.0));
+        let dark =
+            |x0: u32, x1: u32| (x0..x1).any(|x| (0..30).any(|y| pixel(&data, 200, x, y)[0] < 128));
+        let red = |x: u32| pixel(&data, 200, x, 36) == RED;
+        (dark(0, 100), dark(100, 200), red(20), red(180))
+    };
+    assert_eq!(ink("ltr"), (true, false, true, false));
+    assert_eq!(ink("rtl"), (false, true, false, true));
+}

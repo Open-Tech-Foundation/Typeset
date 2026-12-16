@@ -2,7 +2,9 @@
 name = "otf-typeset-tree"
 description = "The input tree for Typeset: node types, node paths, limits, errors and a strict JSON reader. Pure Rust, no unsafe."
 readme = "README.md"
-keywords = ["typesetting", "layout", "json", "pdf", "svg"]
+# Only what a dependent builds against: no tests, goldens, fixtures or fonts.
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/NOTICE"]
+keywords = ["typesetting", "layout", "json", "tailwind", "svg"]
 categories = ["text-processing", "rendering"]
 version.workspace = true
 edition.workspace = true

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
 
-use otf_pixels::{ChannelOrder, Image};
+use otf_pixels::{ChannelOrder, Format, Image, Orientation};
 use otf_typeset_tree::{Error, ImageSource, Limit, Node, Tree};
 
 use crate::{DecodedImage, Resources};
@@ -64,6 +64,9 @@ fn prefix(e: Error, what: &str) -> Error {
 fn decode_one(data: &[u8], total: &mut u64, max_pixels: u64) -> Result<DecodedImage, Error> {
     let image = Image::from_stream(Cursor::new(data.to_vec()))
         .map_err(|e| Error::invalid(e.to_string()))?;
+    let as_stored = image.source_metadata().is_some_and(|m| {
+        matches!(m.format, Format::Png | Format::Jpeg) && m.orientation == Orientation::Normal
+    });
     let descriptor = image
         .descriptor()
         .map_err(|e| Error::invalid(e.to_string()))?;
@@ -94,5 +97,7 @@ fn decode_one(data: &[u8], total: &mut u64, max_pixels: u64) -> Result<DecodedIm
         width: premul.width,
         height: premul.height,
         pixels,
+        file: as_stored.then(|| Arc::from(data)),
+        source: Arc::from(data),
     })
 }

@@ -69,7 +69,7 @@ fn expected(css: &Value) -> Result<Longhands, String> {
 }
 
 fn actual(ops: &[Op]) -> Longhands {
-    resolve_ops(ops)
+    resolve_ops(ops, false)
         .iter()
         .map(|d| (d.property().css_name(), rounded(d)))
         .collect()

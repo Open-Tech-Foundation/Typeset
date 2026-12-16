@@ -16,8 +16,11 @@
 //! their weights.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use otf_typeset_tree::{Element, Error, Node, NodePath, Segment, StyleValue, Tag, Tree};
+use otf_typeset_tree::{
+    Dir, Element, Error, Node, NodePath, Segment, StyleValue, Tag, Text, Tree, Vector,
+};
 
 use crate::properties::{self, ComputedStyle, Declaration};
 use crate::theme::Theme;
@@ -48,9 +51,16 @@ impl Media {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Styles {
     styles: Vec<ComputedStyle>,
+    langs: Vec<Option<Arc<str>>>,
 }
 
 impl Styles {
+    /// The `index`-th non-text node's language: its `lang`, or its
+    /// nearest ancestor's.
+    pub fn lang(&self, index: usize) -> Option<&str> {
+        self.langs.get(index).and_then(Option::as_deref)
+    }
+
     /// The `index`-th non-text node's style, in document order.
     pub fn get(&self, index: usize) -> Option<&ComputedStyle> {
         self.styles.get(index)
@@ -105,6 +115,10 @@ pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error
     struct Frame<'t> {
         /// The element's resolved style, its children's parent.
         style: ComputedStyle,
+        /// Its `dir` directionality is right to left (for `rtl:`).
+        rtl: bool,
+        /// Its language.
+        lang: Option<Arc<str>>,
         /// The rules its classes set on its children.
         child_ops: Vec<Op>,
         children: &'t [Node],
@@ -115,14 +129,19 @@ pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error
         counts: HashMap<&'static str, usize>,
     }
 
+    let mut langs = Vec::new();
     let root = tree.root();
     path.push(Segment::root(root.name()).with_id(root.id()));
-    let (style, child_ops) = cascade.node(root, &page, &[], &path)?;
+    let (rtl, lang) = dir_and_lang(root, false, None);
+    let (style, child_ops) = cascade.node(root, &page, &[], &path, rtl)?;
     let mut stack = Vec::new();
     if let Some(style) = style {
+        langs.push(lang.clone());
         if let Node::Element(element) = root {
             stack.push(Frame {
                 style: style.clone(),
+                rtl,
+                lang,
                 child_ops,
                 children: &element.children,
                 next: 0,
@@ -149,12 +168,18 @@ pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error
             &frame.child_ops
         };
         path.push(segment);
-        let (style, child_ops) = cascade.node(node, &frame.style, ops, &path)?;
+        let (rtl, lang) = dir_and_lang(node, frame.rtl, frame.lang.as_ref());
+        let (style, child_ops) = cascade.node(node, &frame.style, ops, &path, rtl)?;
+        if style.is_some() {
+            langs.push(lang.clone());
+        }
         match (style, node) {
             (Some(style), Node::Element(element)) => {
                 styles.push(style.clone());
                 stack.push(Frame {
                     style,
+                    rtl,
+                    lang,
                     child_ops,
                     children: &element.children,
                     next: 0,
@@ -168,7 +193,73 @@ pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error
             }
         }
     }
-    Ok(Styles { styles })
+    Ok(Styles { styles, langs })
+}
+
+/// A node's `dir` directionality (right to left?) and language, from its
+/// own `dir` and `lang` or its parent's.
+fn dir_and_lang(
+    node: &Node,
+    parent_rtl: bool,
+    parent_lang: Option<&Arc<str>>,
+) -> (bool, Option<Arc<str>>) {
+    let Some(props) = node.props() else {
+        return (parent_rtl, parent_lang.cloned());
+    };
+    let rtl = match props.dir {
+        None => parent_rtl,
+        Some(Dir::Ltr) => false,
+        Some(Dir::Rtl) => true,
+        Some(Dir::Auto) => first_strong_is_rtl(node).unwrap_or(false),
+    };
+    let lang = match &props.lang {
+        Some(lang) => Some(Arc::from(lang.as_str())),
+        None => parent_lang.cloned(),
+    };
+    (rtl, lang)
+}
+
+/// HTML's `dir="auto"`: whether the first strong character (bidi class L,
+/// R or AL) in the text inside `node` is right to left, skipping nodes
+/// with a `dir` of their own. `None` when there is none.
+fn first_strong_is_rtl(node: &Node) -> Option<bool> {
+    let mut stack: Vec<&Node> = match node {
+        Node::Element(e) => e.children.iter().rev().collect(),
+        _ => return None,
+    };
+    while let Some(n) = stack.pop() {
+        match n {
+            Node::Text(Text::Literal(text)) => {
+                if let Some(rtl) = text.chars().find_map(strong) {
+                    return Some(rtl);
+                }
+            }
+            Node::Element(e) if e.props.dir.is_none() => {
+                stack.extend(e.children.iter().rev());
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A character's strong direction: `Some(true)` for bidi classes R and AL,
+/// `Some(false)` for L (letters of other scripts), `None` for weak and
+/// neutral characters (digits, punctuation, spaces, marks).
+fn strong(c: char) -> Option<bool> {
+    let rtl = matches!(u32::from(c),
+        0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF);
+    if rtl {
+        // Hebrew and Arabic points and marks are weak (NSM), and Arabic
+        // digits are weak (AN).
+        let weak = matches!(u32::from(c),
+            0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7
+            | 0x0610..=0x061A | 0x064B..=0x065F | 0x0660..=0x0669 | 0x0670
+            | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED
+            | 0x06F0..=0x06F9);
+        return (!weak && !c.is_whitespace()).then_some(true);
+    }
+    c.is_alphabetic().then_some(false)
 }
 
 fn last_non_text(children: &[Node]) -> Option<usize> {
@@ -215,6 +306,7 @@ impl Cascade<'_> {
         parent: &ComputedStyle,
         inherited_ops: &[Op],
         path: &NodePath,
+        rtl: bool,
     ) -> Result<(Option<ComputedStyle>, Vec<Op>), Error> {
         let Some(props) = node.props() else {
             return Ok((None, Vec::new()));
@@ -223,14 +315,43 @@ impl Cascade<'_> {
             .into_iter()
             .map(Op::Set)
             .collect();
+        if let Node::Vector(vector) = node {
+            ops.extend(
+                presentation(vector)
+                    .map_err(|e| e.at(path))?
+                    .into_iter()
+                    .map(Op::Set),
+            );
+        }
+        // HTML's `[dir=rtl] { direction: rtl }`, under the author's styles.
+        if props.dir.is_some() {
+            ops.push(Op::Set(Declaration::Direction(if rtl {
+                Direction::Rtl
+            } else {
+                Direction::Ltr
+            })));
+        }
         ops.extend(inherited_ops.iter().cloned());
-        let (own, child_ops) = self.classes(&props.class_name).map_err(|e| e.at(path))?;
+        let (own, child_ops) = self
+            .classes(&props.class_name, rtl)
+            .map_err(|e| e.at(path))?;
         ops.extend(own);
         for (key, value) in &props.style {
             let declarations = style_declarations(key, value).map_err(|e| e.at(path))?;
             ops.extend(declarations.into_iter().map(Op::Set));
         }
-        let declarations = resolve_ops(&ops);
+        // Logical properties follow the element's own `direction`: from
+        // `dir`, a `style` object's `direction`, or its parent.
+        let rtl_direction = ops
+            .iter()
+            .rev()
+            .find_map(|op| match op {
+                Op::Set(Declaration::Direction(d)) => Some(*d),
+                _ => None,
+            })
+            .unwrap_or(parent.direction)
+            == Direction::Rtl;
+        let declarations = resolve_ops(&ops, rtl_direction);
         let mut style = ComputedStyle::inherit(parent);
         for declaration in declarations {
             style.apply(inherit_value(declaration, parent));
@@ -240,7 +361,7 @@ impl Cascade<'_> {
     }
 
     /// The ops a `className` gives the element and its children.
-    fn classes(&mut self, class_name: &str) -> Result<(Vec<Op>, Vec<Op>), Error> {
+    fn classes(&mut self, class_name: &str, rtl: bool) -> Result<(Vec<Op>, Vec<Op>), Error> {
         let mut names: Vec<&str> = class_name.split_ascii_whitespace().collect();
         names.sort_unstable();
         names.dedup();
@@ -257,9 +378,13 @@ impl Cascade<'_> {
             };
             let mut applies = true;
             for variant in &utility.variants {
-                if let Variant::Breakpoint(breakpoint) = *variant {
-                    applies &= self.media.width
-                        >= breakpoint_width(&mut self.breakpoints, self.theme, breakpoint)?;
+                match *variant {
+                    Variant::Breakpoint(breakpoint) => {
+                        applies &= self.media.width
+                            >= breakpoint_width(&mut self.breakpoints, self.theme, breakpoint)?;
+                    }
+                    Variant::Dir(want_rtl) => applies &= want_rtl == rtl,
+                    Variant::Print => {}
                 }
             }
             if applies {
@@ -320,6 +445,8 @@ fn style_declarations(key: &str, value: &StyleValue) -> Result<Vec<Declaration>,
     properties::parse_declaration(&name, &text).map_err(|why| {
         if why.starts_with("property ") {
             Error::unsupported(format!("style property \"{key}\""))
+        } else if let Some(why) = why.strip_prefix(properties::UNSUPPORTED) {
+            Error::unsupported(format!("style property \"{key}\": {why}"))
         } else {
             Error::invalid(format!("style property \"{key}\": {why}"))
         }
@@ -340,6 +467,8 @@ struct Vars {
     to_position: Length,
     translate_x: Length,
     translate_y: Length,
+    border_spacing_x: Length,
+    border_spacing_y: Length,
     scale_x: f32,
     scale_y: f32,
 }
@@ -358,6 +487,8 @@ impl Default for Vars {
             to_position: Length::Percent(100.0),
             translate_x: Length::ZERO,
             translate_y: Length::ZERO,
+            border_spacing_x: Length::ZERO,
+            border_spacing_y: Length::ZERO,
             scale_x: 1.0,
             scale_y: 1.0,
         }
@@ -366,7 +497,7 @@ impl Default for Vars {
 
 /// Turns ops into declarations in cascade order, resolving declarations that
 /// read `--tw-*` values from the element's final values.
-pub(crate) fn resolve_ops(ops: &[Op]) -> Vec<Declaration> {
+pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
     let mut vars = Vars::default();
     for op in ops {
         let Op::Effect(effect) = op else { continue };
@@ -381,19 +512,27 @@ pub(crate) fn resolve_ops(ops: &[Op]) -> Vec<Declaration> {
             Effect::GradientPosition(Stop::Via, p) => vars.via_position = *p,
             Effect::GradientPosition(Stop::To, p) => vars.to_position = *p,
             Effect::TranslateX(x) => vars.translate_x = *x,
+            Effect::BorderSpacingX(x) => vars.border_spacing_x = *x,
+            Effect::BorderSpacingY(y) => vars.border_spacing_y = *y,
             Effect::TranslateY(y) => vars.translate_y = *y,
             Effect::ScaleX(x) => vars.scale_x = *x,
             Effect::ScaleY(y) => vars.scale_y = *y,
-            Effect::Set(_) | Effect::Deferred(_) => {}
+            Effect::Set(_) | Effect::Deferred(_) | Effect::Logical(_) => {}
         }
     }
     let mut out = Vec::new();
     for op in ops {
-        match op {
-            Op::Set(declaration) | Op::Effect(Effect::Set(declaration)) => {
-                out.push(declaration.clone())
+        let (effect, flip) = match op {
+            Op::Set(declaration) => {
+                out.push(declaration.clone());
+                continue;
             }
-            Op::Effect(Effect::Deferred(deferred)) => out.push(match deferred {
+            Op::Effect(Effect::Logical(inner)) => (&**inner, rtl),
+            Op::Effect(effect) => (effect, false),
+        };
+        let declaration = match effect {
+            Effect::Set(declaration) => declaration.clone(),
+            Effect::Deferred(deferred) => match deferred {
                 Deferred::BorderStyle(side) => utilities::border_style(*side, vars.border_style),
                 Deferred::LineHeight(fallback) => {
                     Declaration::LineHeight(vars.leading.unwrap_or(*fallback))
@@ -402,14 +541,23 @@ pub(crate) fn resolve_ops(ops: &[Op]) -> Vec<Declaration> {
                     x: vars.translate_x,
                     y: vars.translate_y,
                 }),
+                Deferred::BorderSpacing => Declaration::BorderSpacing(BorderSpacing {
+                    x: vars.border_spacing_x,
+                    y: vars.border_spacing_y,
+                }),
                 Deferred::Scale => Declaration::Scale(Scale {
                     x: vars.scale_x,
                     y: vars.scale_y,
                 }),
                 Deferred::Gradient => Declaration::BackgroundImage(gradient(&vars)),
-            }),
-            Op::Effect(_) => {}
-        }
+            },
+            _ => continue,
+        };
+        out.push(if flip {
+            utilities::mirror(declaration)
+        } else {
+            declaration
+        });
     }
     out
 }
@@ -453,7 +601,8 @@ fn inherit_value(declaration: Declaration, parent: &ComputedStyle) -> Declaratio
         | Declaration::BorderTopColor(c)
         | Declaration::BorderRightColor(c)
         | Declaration::BorderBottomColor(c)
-        | Declaration::BorderLeftColor(c) => *c == values::Color::Inherit,
+        | Declaration::BorderLeftColor(c)
+        | Declaration::TextDecorationColor(c) => *c == values::Color::Inherit,
         _ => false,
     };
     if inherits {
@@ -463,18 +612,56 @@ fn inherit_value(declaration: Declaration, parent: &ComputedStyle) -> Declaratio
     }
 }
 
+/// An `svg`'s presentation attributes, as CSS under every class (SVG 2
+/// §6.8): `fill`, `stroke`, `stroke-width`, `width` and `height`.
+fn presentation(vector: &Vector) -> Result<Vec<Declaration>, Error> {
+    use Declaration as D;
+    let mut out = Vec::new();
+    let paint = |name: &str, text: &str| {
+        values::svg_paint(text)
+            .map_err(|why| Error::invalid(format!("svg {name} \"{text}\": {why}")))
+    };
+    if let Some(fill) = &vector.paint.fill {
+        out.push(D::Fill(paint("fill", fill)?));
+    }
+    if let Some(stroke) = &vector.paint.stroke {
+        out.push(D::Stroke(paint("stroke", stroke)?));
+    }
+    if let Some(width) = vector.paint.stroke_width {
+        out.push(D::StrokeWidth(Length::Px(width as f32)));
+    }
+    if let Some(width) = vector.width {
+        out.push(D::Width(Size::Length(Length::Px(width as f32))));
+    } else if vector.height.is_none() && vector.view_box.is_some() {
+        // Only a ratio: `width: auto` fills the line, as for an `svg` in a
+        // browser, and the height follows the ratio.
+        out.push(D::Width(Size::Length(Length::Percent(100.0))));
+    }
+    if let Some(height) = vector.height {
+        out.push(D::Height(Size::Length(Length::Px(height as f32))));
+    }
+    Ok(out)
+}
+
 /// A tag's default styles: the browser's, then Tailwind's preflight.
 fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Declaration> {
     use Declaration as D;
     let element: &Element = match node {
         Node::Element(element) => element,
+        // Preflight: `img, svg { display: block; vertical-align: middle }`.
         Node::Image(_) => {
             return vec![
                 D::Display(Display::Block),
+                D::VerticalAlign(VerticalAlign::Middle),
                 D::MaxWidth(Size::Length(Length::Percent(100.0))),
             ];
         }
-        Node::Vector(_) => return vec![D::Display(Display::Block)],
+        Node::Vector(_) => {
+            return vec![
+                D::Display(Display::Block),
+                D::VerticalAlign(VerticalAlign::Middle),
+            ];
+        }
         Node::Text(_) => return Vec::new(),
     };
     let mono = || {
@@ -484,6 +671,7 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
             .map(D::FontFamily)
     };
     let display = |d| vec![D::Display(d)];
+    let table_part = |d| vec![D::Display(d), D::VerticalAlign(VerticalAlign::Middle)];
     match element.tag {
         Tag::Div | Tag::P | Tag::Ul | Tag::Ol | Tag::Li => display(Display::Block),
         Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => {
@@ -492,14 +680,33 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
                 D::BreakAfter(BreakBetween::Avoid),
             ]
         }
-        Tag::Table => display(Display::Table),
-        Tag::Thead => display(Display::TableHeaderGroup),
-        Tag::Tbody => display(Display::TableRowGroup),
-        Tag::Tfoot => display(Display::TableFooterGroup),
-        Tag::Tr => display(Display::TableRow),
-        Tag::Td => display(Display::TableCell),
+        // The browser's `table { border-spacing: 2px }`, then preflight's
+        // `table { border-collapse: collapse; border-color: inherit }`.
+        Tag::Table => vec![
+            D::Display(Display::Table),
+            D::BorderSpacing(BorderSpacing {
+                x: Length::Px(2.0),
+                y: Length::Px(2.0),
+            }),
+            D::BorderCollapse(BorderCollapse::Collapse),
+            D::BorderTopColor(parent.border_top_color.clone()),
+            D::BorderRightColor(parent.border_right_color.clone()),
+            D::BorderBottomColor(parent.border_bottom_color.clone()),
+            D::BorderLeftColor(parent.border_left_color.clone()),
+        ],
+        // The browser's `thead, tbody, tfoot, tr { vertical-align: middle }`
+        // and `td, th { vertical-align: inherit }`.
+        Tag::Thead => table_part(Display::TableHeaderGroup),
+        Tag::Tbody => table_part(Display::TableRowGroup),
+        Tag::Tfoot => table_part(Display::TableFooterGroup),
+        Tag::Tr => table_part(Display::TableRow),
+        Tag::Td => vec![
+            D::Display(Display::TableCell),
+            D::VerticalAlign(parent.vertical_align),
+        ],
         Tag::Th => vec![
             D::Display(Display::TableCell),
+            D::VerticalAlign(parent.vertical_align),
             D::FontWeight(FontWeight::Weight(700)),
             D::TextAlign(TextAlign::Center),
         ],
@@ -515,6 +722,23 @@ fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Decla
             line_through: true,
         })],
         Tag::Small => vec![D::FontSize(Length::Percent(80.0))],
+        // Preflight: `sub, sup { font-size: 75%; line-height: 0; position:
+        // relative; vertical-align: baseline }`, `sub { bottom: -0.25em }`,
+        // `sup { top: -0.5em }`, so they move without growing the line.
+        Tag::Sub | Tag::Sup => {
+            let mut d = vec![
+                D::FontSize(Length::Percent(75.0)),
+                D::LineHeight(LineHeight::Number(0.0)),
+                D::Position(Position::Relative),
+                D::VerticalAlign(VerticalAlign::Baseline),
+            ];
+            d.push(if element.tag == Tag::Sub {
+                D::Bottom(LengthAuto::Length(Length::Em(-0.25)))
+            } else {
+                D::Top(LengthAuto::Length(Length::Em(-0.5)))
+            });
+            d
+        }
         Tag::Code => mono()
             .into_iter()
             .chain([D::FontSize(Length::Em(1.0))])
@@ -574,6 +798,13 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
         &mut style.border_left_width,
         &mut style.letter_spacing,
     ] {
+        *length = resolve(*length);
+    }
+    if let DecorationThickness::Length(length) = &mut style.text_decoration_thickness {
+        *length = resolve(*length);
+    }
+    // A percentage is of the box's own line height, which layout knows.
+    if let VerticalAlign::Length(length) = &mut style.vertical_align {
         *length = resolve(*length);
     }
     for value in [
@@ -649,6 +880,7 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
         &mut style.border_right_color,
         &mut style.border_bottom_color,
         &mut style.border_left_color,
+        &mut style.text_decoration_color,
     ] {
         paint(color);
     }

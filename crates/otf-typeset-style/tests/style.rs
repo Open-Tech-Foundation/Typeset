@@ -3,10 +3,11 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_style::{
-    BorderStyle, BreakBetween, Color, ComputedStyle, Display, FontWeight, Length, LengthAuto,
-    LineHeight, Media, Size, Styles, TextAlign, Theme, compute,
+    BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ComputedStyle, Direction,
+    Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size, Styles, TableLayout,
+    TextAlign, Theme, VerticalAlign, ZIndex, compute,
 };
-use otf_typeset_tree::{Element, ErrorCode, Node, Tag, Tree};
+use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
 const A4: Media = Media::new(794.0, 1123.0);
 
@@ -266,11 +267,14 @@ fn unsupported_input_fails_loudly_with_its_path() {
     )
     .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported);
-    let e = error(r##"{"type":"div","style":{"zIndex":"2"}}"##);
+    let e = error(r##"{"type":"div","style":{"cursor":"pointer"}}"##);
     assert_eq!(
         e,
-        "ERR_TYPESET_UNSUPPORTED: style property \"zIndex\" at div"
+        "ERR_TYPESET_UNSUPPORTED: style property \"cursor\" at div"
     );
+    // zIndex is supported, in the style object as in classes.
+    let s = styles(r##"{"type":"div","style":{"zIndex":"-2"}}"##);
+    assert_eq!(s.get(0).unwrap().z_index, ZIndex::Index(-2));
     let e = error(r##"{"type":"div","style":{"width":"wide"}}"##);
     assert!(
         e.starts_with("ERR_TYPESET_INVALID: style property \"width\""),
@@ -304,12 +308,14 @@ fn transforms_and_gradients_combine_their_classes() {
 
 #[test]
 fn deep_trees_do_not_overflow_the_stack() {
-    let depth = 250;
+    // Styling keeps its own stack: 1,000 levels (past the default
+    // max_depth of 128) on a 256 KiB thread.
+    let depth = 1000;
     let mut node: Node = Element::new(Tag::Div).class_name("p-1").into();
     for _ in 1..depth {
         node = Element::new(Tag::Div).class_name("p-1").child(node).into();
     }
-    let tree = Tree::new(node).unwrap();
+    let tree = Tree::with_limits(node, &Limits::new().max_depth(1024)).unwrap();
     let count = std::thread::Builder::new()
         .stack_size(256 * 1024)
         .spawn(move || compute(&tree, &Theme::new(), A4).unwrap().len())
@@ -317,4 +323,308 @@ fn deep_trees_do_not_overflow_the_stack() {
         .join()
         .unwrap();
     assert_eq!(count, depth);
+}
+
+// ---- dir and lang ----------------------------------------------------------
+
+fn dir_styles(json: &str) -> Vec<ComputedStyle> {
+    styles(json).iter().cloned().collect()
+}
+
+#[test]
+fn dir_sets_direction_and_is_inherited() {
+    let s = dir_styles(
+        r#"{"type": "div", "dir": "rtl", "children": [
+            {"type": "p", "children": [{"type": "span"}]},
+            {"type": "p", "dir": "ltr", "children": [{"type": "span"}]}]}"#,
+    );
+    let d: Vec<Direction> = s.iter().map(|s| s.direction).collect();
+    use Direction::{Ltr, Rtl};
+    assert_eq!(d, [Rtl, Rtl, Rtl, Ltr, Ltr]);
+    // Left to right when nothing sets it; `text-align` starts at the start.
+    let plain = one("");
+    assert_eq!(plain.direction, Ltr);
+    assert_eq!(plain.text_align, TextAlign::Start);
+    assert_eq!(one("text-start").text_align, TextAlign::Start);
+    assert_eq!(one("text-end").text_align, TextAlign::End);
+}
+
+#[test]
+fn dir_auto_takes_the_first_strong_character() {
+    let dir = |inner: &str| {
+        dir_styles(&format!(
+            r#"{{"type": "p", "dir": "auto", "children": [{inner}]}}"#
+        ))[0]
+            .direction
+    };
+    let t = |text: &str| format!(r##"{{"type": "#text", "text": "{text}"}}"##);
+    assert_eq!(dir(&t("שלום world")), Direction::Rtl);
+    assert_eq!(dir(&t("مرحبا")), Direction::Rtl);
+    assert_eq!(dir(&t("hello שלום")), Direction::Ltr);
+    // Digits, punctuation and spaces are weak or neutral: skipped.
+    assert_eq!(dir(&t("123, (!) שלום")), Direction::Rtl);
+    assert_eq!(dir(&t("2024 Ünïcode")), Direction::Ltr);
+    // No strong character: left to right.
+    assert_eq!(dir(&t("42 — 7")), Direction::Ltr);
+    assert_eq!(dir(""), Direction::Ltr);
+    // Text inside children counts, in document order…
+    assert_eq!(
+        dir(&format!(
+            r#"{{"type": "span", "children": [{}]}}, {}"#,
+            t(" "),
+            t("שלום")
+        )),
+        Direction::Rtl
+    );
+    // …but not inside a child with a `dir` of its own.
+    assert_eq!(
+        dir(&format!(
+            r#"{{"type": "span", "dir": "ltr", "children": [{}]}}, {}"#,
+            t("abc"),
+            t("שלום")
+        )),
+        Direction::Rtl
+    );
+    // Children of an `auto` element inherit what it resolved to.
+    let s = dir_styles(&format!(
+        r#"{{"type": "p", "dir": "auto", "children": [{}, {{"type": "span"}}]}}"#,
+        t("שלום")
+    ));
+    assert_eq!(s[1].direction, Direction::Rtl);
+}
+
+#[test]
+fn rtl_and_ltr_variants_follow_dir() {
+    let json = |dir: &str| {
+        format!(
+            r#"{{"type": "div", {dir} "children": [{{"type": "p",
+                "className": "rtl:text-right ltr:text-left md:rtl:pr-2 rtl:pl-3"}}]}}"#
+        )
+    };
+    let rtl = &dir_styles(&json(r#""dir": "rtl","#))[1];
+    assert_eq!(rtl.text_align, TextAlign::Right);
+    assert_eq!(rtl.padding_right, Length::Px(8.0));
+    assert_eq!(rtl.padding_left, Length::Px(12.0));
+    let ltr = &dir_styles(&json(""))[1];
+    assert_eq!(ltr.text_align, TextAlign::Left);
+    assert_eq!(ltr.padding_right, Length::ZERO);
+    assert_eq!(ltr.padding_left, Length::ZERO);
+    // md: still needs its width.
+    let narrow = styles_with(
+        &json(r#""dir": "rtl","#),
+        &Theme::new(),
+        Media::new(500.0, 800.0),
+    )
+    .unwrap();
+    assert_eq!(narrow.get(1).unwrap().padding_right, Length::ZERO);
+}
+
+#[test]
+fn logical_classes_flip_in_right_to_left_elements() {
+    let both = |class: &str| {
+        let json = |dir: &str| {
+            format!(
+                r#"{{"type": "div", "dir": "{dir}", "className": "{class}", "children": [{{"type": "p"}}, {{"type": "p"}}]}}"#
+            )
+        };
+        (dir_styles(&json("ltr")), dir_styles(&json("rtl")))
+    };
+    let (ltr, rtl) = both("ps-4 me-2 border-s-2 rounded-ss-lg");
+    assert_eq!(ltr[0].padding_left, Length::Px(16.0));
+    assert_eq!(rtl[0].padding_right, Length::Px(16.0));
+    assert_eq!(rtl[0].padding_left, Length::ZERO);
+    assert_eq!(ltr[0].margin_right, LengthAuto::Length(Length::Px(8.0)));
+    assert_eq!(rtl[0].margin_left, LengthAuto::Length(Length::Px(8.0)));
+    assert_eq!(ltr[0].border_left_width, Length::Px(2.0));
+    assert_eq!(rtl[0].border_right_width, Length::Px(2.0));
+    assert_eq!(rtl[0].border_right_style, BorderStyle::Solid);
+    assert_eq!(rtl[0].border_left_width, Length::ZERO);
+    assert_ne!(
+        ltr[0].border_top_left_radius,
+        ltr[0].border_top_right_radius
+    );
+    assert_eq!(
+        rtl[0].border_top_right_radius,
+        ltr[0].border_top_left_radius
+    );
+    // Physical classes stay put.
+    let (ltr, rtl) = both("pl-4 border-r-2");
+    assert_eq!(rtl[0].padding_left, ltr[0].padding_left);
+    assert_eq!(rtl[0].border_right_width, Length::Px(2.0));
+    // space-x and divide-x put the gap on each child's end side.
+    let (ltr, rtl) = both("space-x-4 divide-x-2");
+    assert_eq!(ltr[1].margin_right, LengthAuto::Length(Length::Px(16.0)));
+    assert_eq!(rtl[1].margin_left, LengthAuto::Length(Length::Px(16.0)));
+    assert_eq!(rtl[1].margin_right, LengthAuto::Length(Length::ZERO));
+    assert_eq!(rtl[1].border_left_width, Length::Px(2.0));
+    assert_eq!(rtl[1].border_right_width, Length::ZERO);
+    // A `style` direction counts too.
+    let s = dir_styles(r#"{"type": "div", "className": "ps-4", "style": {"direction": "rtl"}}"#);
+    assert_eq!(s[0].padding_right, Length::Px(16.0));
+}
+
+#[test]
+fn lang_is_inherited() {
+    let s = styles(
+        r##"{"type": "div", "lang": "en", "children": [
+            {"type": "p", "children": [{"type": "#text", "text": "x"}, {"type": "span"}]},
+            {"type": "p", "lang": "he", "children": [{"type": "span"}]}]}"##,
+    );
+    let langs: Vec<Option<&str>> = (0..s.len()).map(|i| s.lang(i)).collect();
+    assert_eq!(
+        langs,
+        [Some("en"), Some("en"), Some("en"), Some("he"), Some("he")]
+    );
+    assert_eq!(styles(r#"{"type": "div"}"#).lang(0), None);
+}
+
+#[test]
+fn rtl_variants_and_logical_classes_check_against_their_parse() {
+    // Unknown direction variants are still unsupported.
+    let e = error(r#"{"type": "div", "className": "rtl-only:p-1"}"#);
+    assert!(e.starts_with("ERR_TYPESET_UNSUPPORTED"), "{e}");
+    // Colours starting with s or e are not logical sides.
+    let s = dir_styles(
+        r#"{"type": "div", "dir": "rtl", "className": "border-2 border-slate-500 border-emerald-500 rounded-sm"}"#,
+    );
+    assert_eq!(s[0].border_left_width, Length::Px(2.0));
+    assert_eq!(s[0].border_top_left_radius, s[0].border_top_right_radius);
+}
+
+#[test]
+fn tables_collapse_and_cells_inherit_vertical_alignment() {
+    let s = dir_styles(
+        r#"{"type": "div", "className": "border-red-500", "children": [{"type": "table", "children": [
+            {"type": "tbody", "children": [{"type": "tr", "className": "align-top", "children": [
+                {"type": "td"}, {"type": "th", "className": "align-bottom"}]}]}]}]}"#,
+    );
+    let (table, tbody, td, th) = (&s[1], &s[2], &s[4], &s[5]);
+    // Preflight: collapsed, border colour from the parent; the browser's
+    // 2 px spacing underneath.
+    assert_eq!(table.border_collapse, BorderCollapse::Collapse);
+    assert_eq!(table.border_top_color, s[0].border_top_color);
+    assert_ne!(table.border_top_color, one("").border_top_color);
+    let two = BorderSpacing {
+        x: Length::Px(2.0),
+        y: Length::Px(2.0),
+    };
+    assert_eq!(table.border_spacing, two);
+    // Both inherit.
+    assert_eq!(td.border_collapse, BorderCollapse::Collapse);
+    assert_eq!(td.border_spacing, two);
+    // Groups and rows sit cells in the middle; cells inherit their row's.
+    assert_eq!(tbody.vertical_align, VerticalAlign::Middle);
+    assert_eq!(td.vertical_align, VerticalAlign::Top);
+    assert_eq!(th.vertical_align, VerticalAlign::Bottom);
+    assert_eq!(table.table_layout, TableLayout::Auto);
+}
+
+#[test]
+fn table_classes_set_layout_and_spacing() {
+    assert_eq!(one("table-fixed").table_layout, TableLayout::Fixed);
+    assert_eq!(
+        one("border-separate").border_collapse,
+        BorderCollapse::Separate
+    );
+    // The two axes are separate variables, in either order.
+    let s = one("border-spacing-x-3 border-spacing-2");
+    assert_eq!(
+        s.border_spacing,
+        BorderSpacing {
+            x: Length::Px(12.0),
+            y: Length::Px(8.0)
+        }
+    );
+    let s = one("border-spacing-y-[5px]");
+    assert_eq!(
+        s.border_spacing,
+        BorderSpacing {
+            x: Length::ZERO,
+            y: Length::Px(5.0)
+        }
+    );
+    // Captions and columns are not supported yet.
+    for class in [
+        "table-caption",
+        "table-column",
+        "table-column-group",
+        "caption-top",
+    ] {
+        let json = format!(r#"{{"type": "div", "className": "{class}"}}"#);
+        assert!(error(&json).contains("ERR_TYPESET_UNSUPPORTED"), "{class}");
+    }
+    // Negative spacing is no class.
+    assert!(
+        error(r#"{"type": "div", "className": "-border-spacing-2"}"#)
+            .contains("ERR_TYPESET_UNSUPPORTED")
+    );
+}
+
+#[test]
+fn orphans_and_widows_are_whole_line_counts() {
+    // 2 by default, inherited, and set by number or string in `style`.
+    let s = styles(
+        r##"{"type":"div","style":{"orphans":3,"widows":"4"},
+            "children":[{"type":"p"}]}"##,
+    );
+    let (div, p) = (s.get(0).unwrap(), s.get(1).unwrap());
+    assert_eq!((div.orphans, div.widows), (3, 4));
+    assert_eq!((p.orphans, p.widows), (3, 4));
+    assert_eq!((one("").orphans, one("").widows), (2, 2));
+    for bad in [r#"0"#, r#"1.5"#, r#""-2""#, r#""two""#] {
+        let e = error(&format!(
+            r##"{{"type":"div","style":{{"orphans":{bad}}}}}"##
+        ));
+        assert!(
+            e.starts_with("ERR_TYPESET_INVALID: style property \"orphans\""),
+            "{bad}: {e}"
+        );
+    }
+}
+
+#[test]
+fn box_decoration_slices_and_refuses_to_clone() {
+    use otf_typeset_style::{BoxDecorationBreak, BreakBetween};
+    assert_eq!(one("").box_decoration_break, BoxDecorationBreak::Slice);
+    assert_eq!(
+        one("box-decoration-slice").box_decoration_break,
+        BoxDecorationBreak::Slice
+    );
+    let s = styles(r##"{"type":"div","style":{"boxDecorationBreak":"slice"}}"##);
+    assert_eq!(
+        s.get(0).unwrap().box_decoration_break,
+        BoxDecorationBreak::Slice
+    );
+    // `clone`, as a class or in `style`, is unsupported, and says why.
+    for json in [
+        r##"{"type":"div","children":[{"type":"span","className":"box-decoration-clone"}]}"##,
+        r##"{"type":"div","children":[{"type":"span","style":{"boxDecorationBreak":"clone"}}]}"##,
+    ] {
+        let e = styles_with(json, &Theme::new(), A4).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
+        let text = e.to_string();
+        assert!(text.contains("box-decoration-break: clone"), "{text}");
+        assert!(text.ends_with(" at div > span[1]"), "{text}");
+    }
+    let e = error(r##"{"type":"div","style":{"boxDecorationBreak":"both"}}"##);
+    assert!(
+        e.starts_with("ERR_TYPESET_INVALID: style property \"boxDecorationBreak\""),
+        "{e}"
+    );
+    // Recto and verso come from `style`; Tailwind has no class for them.
+    let s = styles(r##"{"type":"div","style":{"breakBefore":"recto","breakAfter":"verso"}}"##);
+    let d = s.get(0).unwrap();
+    assert_eq!(
+        (d.break_before, d.break_after),
+        (BreakBetween::Recto, BreakBetween::Verso)
+    );
+    for class in ["break-before-recto", "break-after-verso"] {
+        let e = styles_with(
+            &format!(r##"{{"type":"div","className":"{class}"}}"##),
+            &Theme::new(),
+            A4,
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported, "{class}: {e}");
+    }
 }

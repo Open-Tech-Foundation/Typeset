@@ -2,9 +2,10 @@
 name = "otf-typeset-style"
 description = "Typeset styling: the Tailwind v4 class parser and table, the theme, and computed styles."
 readme = "README.md"
-# The Tailwind fixture (1.6 MB) is for this repository's tests only.
-exclude = ["tests/fixtures"]
-keywords = ["typesetting", "layout", "tailwind", "pdf", "svg"]
+# Only what a dependent builds against: no tests, goldens, fixtures or fonts
+# (src/fixture.rs is a test module over the excluded Tailwind fixture).
+include = ["/src/**/*.rs", "!/src/fixture.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/NOTICE"]
+keywords = ["typesetting", "layout", "tailwind", "css", "svg"]
 categories = ["text-processing", "rendering"]
 version.workspace = true
 edition.workspace = true

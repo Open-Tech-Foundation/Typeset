@@ -50,15 +50,30 @@ write UI.
 ```
 
 - **Node kinds:** container (any tag), text, image (`img`), vector
-  (`svg` with `path`, `rect`, `circle`, `line`, `polyline`, `polygon` and `g`,
-  styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
+  (`svg` with `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`,
+  `polygon` and `g`, styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
   icon sets such as Lucide, which agents use constantly.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
-  tfoot tr th td a img strong em b i u s small br hr code pre`. Any other tag
+  tfoot tr th td a img strong em b i u s small sub sup br hr code pre`. Any other tag
   is an error.
 - **`src`:** a key into `resources.images`, or the bytes themselves.
 - **`a href`:** `https://…` becomes a link; `#id` jumps to the node with that
   `id`.
+- **`dir`:** `"ltr"`, `"rtl"` or `"auto"`, inherited, `ltr` when no node
+  sets it. It sets the base direction of the paragraphs inside (and CSS
+  `direction`: `text-start`, logical classes such as `ps-*` and `space-x-*`,
+  flex rows and block placement follow it), and decides whether `rtl:` and
+  `ltr:` classes apply. `auto` takes the direction of the first strong
+  character of the text inside, skipping nodes with their own `dir`, as
+  HTML does; it suits user-supplied text such as names. On an inline
+  element a direction different from its paragraph's is unsupported (D4):
+  HTML would isolate it, and otf-fonts has no bidi isolation.
+- **`lang`:** a BCP 47 tag (`en`, `he-IL`, `sr-Latn`), checked for shape,
+  inherited. On a block it is its paragraphs' language for otf-fonts
+  (language forms) and for `text-transform` (Turkish and Azerbaijani `i`).
+  The root's is the document language: the PDF `/Lang` in T5. On an inline
+  element a language different from its paragraph's is unsupported (D4)
+  until otf-fonts takes a language per span (§8, item 7).
 - **Rust API:** build the tree directly, or deserialize it from JSON (our own
   small reader, with limits).
 
@@ -76,6 +91,8 @@ write UI.
   `leading-* tracking-*`, `underline line-through`,
   `uppercase lowercase capitalize`, `truncate line-clamp-*`, `whitespace-*`,
   `break-words`.
+- **SVG:** `fill-*`, `stroke-*` (colour and width); an `svg`'s
+  presentation attributes sit under every class, as in browsers.
 - **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `from/via/to-*`),
   `opacity-*`, `shadow-*`, `rotate-* scale-* translate-*`,
   `mix-blend-*`, `object-contain/cover`.
@@ -105,7 +122,21 @@ script; neither Tailwind nor Node is needed at build or run time.
 - **Grid (simple):** fixed, `fr` and `auto` tracks; `gap`; column and row
   spans; items placed in order. No named areas and no subgrid.
 - **Table:** fixed and automatic column widths, and `colspan`. `rowspan` comes
-  later.
+  later. Both border models: collapsing (preflight's default; borders on the
+  table, row groups, rows and cells merge per CSS 2 §17.6.2.1) and separate
+  with `border-spacing`. `thead` first and `tfoot` last; cells stretch to
+  their row and align their content by `vertical-align` (middle by default).
+  A `tr` directly in a `table` gets an implied `tbody`, as HTML's parser
+  gives it. Not yet, each an `ERR_TYPESET_UNSUPPORTED`: `rowSpan`,
+  `caption`, `col` and `colgroup` (and Tailwind's `table-caption`,
+  `table-column*` and `caption-*`); other misplaced table content (text, a
+  block, or a cell where a row or group belongs); dashed and dotted
+  collapsed borders. Collapsed outer borders lie wholly inside the table's
+  box. This is deliberate: CSS 2.1 §17.6.2 puts half of each outside, but
+  Chrome and Firefox both draw them inside (a table with 1 px collapsed
+  borders around two 20 px cells measures 43 px, its left line at its
+  edge, checked in both). Templates are written and checked in browsers, so
+  matching them wins over the letter of CSS 2.1.
 
 **Pagination:**
 - **Lines:** a block breaks between lines. Orphans and widows default to 2.
@@ -114,10 +145,39 @@ script; neither Tailwind nor Node is needed at build or run time.
   page, and a row stays whole unless it is taller than a page.
 - **Flex:** columns break between items; a flex row moves to the next page
   whole.
-- **Explicit breaks** come from the `break-*` classes.
+- **Explicit breaks** come from the `break-*` classes. A break to a side
+  (`break-*-left`, `-right`, and `recto` or `verso` in `style` objects,
+  which Tailwind has no class for) adds a blank page when the next page
+  would be on the other side. Recto is the right page left to right and the
+  left page under `dir="rtl"` (the root's direction). The first page is
+  recto, unless the first box asks for a side, which then makes the first
+  page that side with no blank page before it (CSS Paged Media 3 §3.3,
+  "Page Progression": the UA must suppress the empty first pages);
+  pages alternate from there. A blank page holds the `fixed` boxes and
+  nothing else, and counts for `<PageNumber/>`, `<PageCount/>` and
+  `max_pages`.
 - **Pages:** page size and margins are render options. `fixed` boxes repeat on
   every page (D6), and page placeholders are filled in after all pages are
   known (D7).
+- **How:** the flow is laid out once at the page area's width, then cut into
+  pages at break points: between lines, and between in-flow siblings
+  (blocks, flex column items, grid rows, table rows). A table row, a
+  `thead` or `tfoot`, an inline block, a flex row, an image or a transformed
+  box moves whole; a box taller than a page breaks inside it as a last
+  resort, and cuts through it if nothing else fits. A box cut by a break has
+  no border, radius or padding at the cut, and runs to the foot of the page
+  area, as Chrome draws it (`box-decoration-break: slice`, the default and
+  `box-decoration-slice`). `box-decoration-clone` is
+  `ERR_TYPESET_UNSUPPORTED`: its main use, an inline box repeating its
+  padding and border on each line, needs otf-fonts to space every line end
+  (§8), and for page breaks pagination would have to keep room for the
+  repeated edges. A margin at a break is dropped.
+- **Placeholders:** `<PageNumber/>` and `<PageCount/>` are laid out with a
+  guess, the flow is paginated, and the pass repeats with the real numbers
+  until they stop changing (at most three passes). In a `fixed` box they
+  take each page's own number.
+- **Limits:** `max_pages`, 1,000 by default, is `ERR_TYPESET_LIMIT` when the
+  flow needs more pages.
 
 ## 6. Output
 
@@ -157,12 +217,15 @@ that ES-Runtime and Rust callers build: it changes rarely and carries its own
 semver. The Tailwind table changes with every Tailwind release; keeping the
 two apart means a Tailwind update never touches the contract crate.
 
-**Allowed dependencies:** `otf-fonts` 0.6+, `otf-2d-engine-{geom,color,scene,draw}`,
+**Allowed dependencies:** `otf-fonts` 0.7+, `otf-2d-engine-{geom,color,scene,draw}`,
 `otf-2d-engine-cpu` and `otf-pixels` (feature `raster`), `otf-2d-engine-svg`
-(feature `svg`), `otf-pdf-write` (feature `pdf`). Nothing else at run time.
+(feature `svg`), `otf-pdf` 0.4+ with `write` (feature `pdf`). Nothing else at
+run time. `otf-pdf` reads compressed streams with `otf-compress`, whose Brotli
+decoder brings `alloc-no-stdlib` (BSD-3-Clause): `deny.toml` allows that
+licence for that one crate, as Fonts does.
 
 **Where the 2D-Engine crates come from:**
-- `geom`, `color`, `scene`, `draw` and `cpu` are on crates.io at 0.2.0; use
+- `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.3.0; use
   those, never local path dependencies. `otf-typeset-style` parses colours
   with `draw`'s `parse_color` (D8).
 - `otf-2d-engine-testing` stays `publish = false` on purpose. The golden
@@ -175,13 +238,14 @@ two apart means a Tailwind update never touches the contract crate.
 | Repo | Need | Needed by |
 |---|---|---|
 | Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph. *Done:* `layout_spans` in otf-fonts 0.6, which T3 uses | T3 |
-| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. 0.2.0 reads fonts through `otf-fonts-core` 0.5, so `render_image` parses every face a second time for the renderer, and both generations are built | T5 |
-| 2D-Engine | The CPU renderer fills an even-odd path solid across whole 256 px tiles inside it (a 976 × 736 border ring fills from x = 256 to 768). Typeset draws rings non-zero with the inner edge reversed, which renders right; a fix keeps even-odd usable for inline SVG's `fill-rule` (T4) | T4 |
+| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core` 0.7, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
+| 2D-Engine | The CPU renderer filled an even-odd path solid across whole 256 px tiles inside it. *Done:* fixed in 0.3.0. Border rings stay one non-zero path, because the same path clips multi-coloured borders and clips are non-zero (D-73) | T4 |
 | 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
-| 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write` | T3b |
+| Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); spacing at each line's start and end for an inline box broken across lines, for `box-decoration-clone`; and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
+| 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
 | PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
-| PDF | A release on 2D-Engine 0.2 and otf-fonts 0.5. `otf-pdf-write` 0.3.0 still depends on 2D-Engine 0.1 and otf-fonts 0.3, so its `Scene` is a different type from the 0.2 scenes Typeset paints, and both generations would be built | T5 |
+| PDF | A release on 2D-Engine 0.3 and otf-fonts 0.7. *Done:* otf-pdf 0.4.0, one copy of each with Typeset's | T5 |
 
 ## 9. Tasks
 
@@ -202,8 +266,8 @@ two apart means a Tailwind update never touches the contract crate.
   *Done:* the three goldens render byte for byte; layout tests check boxes
   against what browsers lay out; a `render` fuzz target runs hostile JSON
   through styles, layout and painting. Layout recurses once per nesting
-  level, about 2.5–4.5 KB of stack each in a release build (some 1.2 MB at
-  the default depth of 256); results are memoised, so nested flex containers
+  level, about 2.5–4.5 KB of stack each in a release build; the default
+  depth limit is 128, which fits a 2 MiB thread stack (4 MiB in debug); results are memoised, so nested flex containers
   cost polynomial, not exponential, time.
 - **T3b — SVG.** `render_svg` on `otf-2d-engine-svg`. *Check:* the T3 goldens,
   rasterized back, match their PNG output within tolerance; the output
@@ -214,6 +278,13 @@ two apart means a Tailwind update never touches the contract crate.
 - **T5 — Pages and PDF.** Fragmentation, repeating `fixed` boxes and `thead`,
   page placeholders, links, bookmarks, metadata, `render_pdf`. *Check:* 40-page
   statement golden. Every page's text extracts back through otf-pdf in order.
+  *Done:* `render_pdf` writes the statement as 40 letter pages; four
+  goldens (an overview of every page, and pages 1, 2 and 40) render byte
+  for byte; each page's text reads back through otf-pdf in order, with the
+  repeated header, table head and foot, and "Page k of 40". The invoice and
+  report render as one-page PDFs whose pixels match their image output.
+  Links, `#id` jumps, h1–h6 bookmarks, title, author and `lang` are checked
+  by reading the PDF back.
 - **T6 — Hardening.** Fuzzing the whole pipeline, limits under hostile trees,
   committed benches against react-pdf, Satori and Takumi on the same templates.
 - **T7 — Agent corpus.** A committed set of templates written by AI agents

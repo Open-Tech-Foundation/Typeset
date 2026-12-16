@@ -1,84 +1,256 @@
 //! Painting: a laid-out page into a 2D-Engine scene.
 //!
-//! Boxes paint in CSS's order, simplified (CSS 2 Appendix E): a box's
-//! background and borders, then its in-flow children, then its text, then
-//! its positioned children in document order. `z-index` is not read.
+//! Boxes paint in CSS's order (CSS 2 Appendix E). A stacking context (the
+//! page, a positioned box or flex item with a `z-index`, a box with
+//! opacity below 1 or a transform) paints its background and borders, then
+//! the stacking contexts inside it with negative `z-index`, then its
+//! in-flow content, then its positioned boxes and the contexts with
+//! `z-index` 0 or `auto` in document order, then those with positive
+//! `z-index`, lowest first. Positioned boxes paint with their stacking
+//! context, not their parent, under the clips of the boxes around them.
 
 use std::collections::HashMap;
 
 use otf_2d_engine_color::{BlendMode, Color as EngineColor};
-use otf_2d_engine_draw::Ink;
+use otf_2d_engine_draw::{Ink, parse_path};
 use otf_2d_engine_geom::{
     Affine, Path, PathBuilder, PathEl, Point, Rect as GeomRect, RectRadii, Vec2,
 };
 use otf_2d_engine_scene::{
-    Cap, ColorStop, Dash, EncodeError, Extend, FillRule, FontRef, Glyph, GlyphOptions, ImageRef,
-    Paint, PaintColor, Sampling, Scene, SceneBuilder, StrokeStyle,
+    Cap, ColorStop, Dash, EncodeError, Extend, FillRule, FontIdentity, FontRef, Glyph,
+    GlyphOptions, ImageRef, Join, Paint, PaintColor, Sampling, Scene, SceneBuilder, SceneUnit,
+    StrokeStyle,
 };
 use otf_fonts::FaceId;
-use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Page, Rect, Sides, Text};
+use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Rect, Sides, TableBorder, Text};
 use otf_typeset_style::{
-    BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, GradientDirection,
-    Interpolation, Length, LinearGradient, Overflow, Radius,
+    BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, DecorationStyle,
+    DecorationThickness, Display, GradientDirection, Interpolation, Length, LinearGradient,
+    Overflow, Radius, ZIndex, svg_paint,
 };
-use otf_typeset_tree::Error;
-
-/// A page painted: its scene and the fonts and images it draws, in the order
-/// of their scene handles.
-pub struct Painted {
-    /// The scene, in CSS px.
-    pub scene: Scene,
-    /// The faces glyph runs use: `FontRef::new(i)` is `fonts[i]`.
-    pub fonts: Vec<Face>,
-    /// The images drawn: `ImageRef::new(i)` is the `img` element
-    /// `images[i]` in document order.
-    pub images: Vec<usize>,
-}
+use otf_typeset_tree::{Error, LineCap, LineJoin, Paint as TreePaint, Shape, ShapeKind, Vector};
 
 fn encode(e: EncodeError) -> Error {
     Error::invalid(format!("painting: {e}"))
 }
 
-struct Painter<'p, 's> {
-    page: &'p Page,
-    sizes: &'p HashMap<usize, (f32, f32)>,
-    sb: SceneBuilder<'s>,
-    fonts: Vec<Face>,
+/// The font and image handles of one or more scenes: pages of one document
+/// share them, so a face or an image has one handle throughout.
+#[derive(Default)]
+pub(crate) struct Registry {
+    /// The faces: `FontRef::new(i)` is `fonts[i]`.
+    pub fonts: Vec<Face>,
     font_refs: HashMap<FaceId, u32>,
-    images: Vec<usize>,
+    /// The `img` elements: `ImageRef::new(i)` is `images[i]`.
+    pub images: Vec<usize>,
     image_refs: HashMap<usize, u32>,
 }
 
-/// Paints `page` into a new scene. `sizes` gives each `img` element's pixel
-/// size by its index in document order.
-pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<Painted, Error> {
-    let mut scene = Scene::new();
-    let (fonts, images) = {
+struct Painter<'p, 's> {
+    styles: &'p [ComputedStyle],
+    sizes: &'p HashMap<usize, (f32, f32)>,
+    sb: SceneBuilder<'s>,
+    reg: &'p mut Registry,
+    /// The font handles this scene has recorded.
+    declared: std::collections::HashSet<u32>,
+}
+
+/// Paints the page box `root` into a new scene, its handles from `reg`.
+pub(crate) fn paint_root(
+    styles: &[ComputedStyle],
+    root: &Fragment,
+    sizes: &HashMap<usize, (f32, f32)>,
+    reg: &mut Registry,
+) -> Result<Scene, Error> {
+    let mut scene = Scene::with_unit(SceneUnit::Pixel);
+    {
         let mut painter = Painter {
-            page,
+            styles,
             sizes,
             sb: SceneBuilder::new(&mut scene),
-            fonts: Vec::new(),
-            font_refs: HashMap::new(),
-            images: Vec::new(),
-            image_refs: HashMap::new(),
+            reg,
+            declared: std::collections::HashSet::new(),
         };
-        painter.fragment(&page.root, Affine::IDENTITY, 0.0, 0.0)?;
-        let Painter {
-            sb, fonts, images, ..
-        } = painter;
-        sb.finish().map_err(encode)?;
-        (fonts, images)
+        painter.context(root, Affine::IDENTITY, 0.0, 0.0)?;
+        painter.sb.finish().map_err(encode)?;
+    }
+    Ok(scene)
+}
+
+/// The paint an SVG shape draws with.
+#[derive(Clone)]
+struct SvgPaint {
+    fill: Color,
+    stroke: Color,
+    width: f32,
+    cap: LineCap,
+    join: LineJoin,
+}
+
+impl SvgPaint {
+    /// This paint under a shape's or group's own attributes.
+    fn with(&self, own: &TreePaint) -> Result<Self, Error> {
+        let color = |name: &str, text: &Option<String>, inherited: &Color| match text {
+            Some(text) => svg_paint(text)
+                .map_err(|why| Error::invalid(format!("svg {name} \"{text}\": {why}"))),
+            None => Ok(inherited.clone()),
+        };
+        Ok(Self {
+            fill: color("fill", &own.fill, &self.fill)?,
+            stroke: color("stroke", &own.stroke, &self.stroke)?,
+            width: own.stroke_width.map_or(self.width, |w| w as f32),
+            cap: own.stroke_linecap.unwrap_or(self.cap),
+            join: own.stroke_linejoin.unwrap_or(self.join),
+        })
+    }
+}
+
+/// A shape's outline in user units, and whether it takes a fill: all but
+/// `line` do, an open `path` or `polyline` as if closed (SVG 2 §13.2).
+fn shape_path(kind: &ShapeKind) -> Result<(Path, bool), Error> {
+    let mut b = PathBuilder::new();
+    let closed = match kind {
+        ShapeKind::Path { d } => {
+            let path = parse_path(d)
+                .map_err(|e| Error::invalid(format!("svg path \"{}\": {e}", short(d))))?;
+            return Ok((path, true));
+        }
+        ShapeKind::Rect {
+            x,
+            y,
+            width,
+            height,
+            rx,
+            ry,
+        } => {
+            // SVG 2 §10.2: a missing radius takes the other's value, and
+            // each is at most half the side.
+            let rx = rx.or(*ry).unwrap_or(0.0).min(width / 2.0);
+            let ry = ry.or(Some(rx)).unwrap_or(0.0).min(height / 2.0);
+            if *width <= 0.0 || *height <= 0.0 {
+                return Ok((b.build(), true));
+            }
+            if rx > 0.0 && ry > 0.0 {
+                let d = format!(
+                    "M{} {y}H{}A{rx} {ry} 0 0 1 {} {}V{}A{rx} {ry} 0 0 1 {} {}H{}A{rx} {ry} 0 0 1 {x} {}V{}A{rx} {ry} 0 0 1 {} {y}Z",
+                    x + rx,
+                    x + width - rx,
+                    x + width,
+                    y + ry,
+                    y + height - ry,
+                    x + width - rx,
+                    y + height,
+                    x + rx,
+                    y + height - ry,
+                    y + ry,
+                    x + rx,
+                );
+                let path = parse_path(&d).map_err(|e| Error::invalid(format!("svg rect: {e}")))?;
+                return Ok((path, true));
+            }
+            b.rect(GeomRect::new(*x, *y, x + width, y + height));
+            true
+        }
+        ShapeKind::Circle { cx, cy, r } => {
+            if *r > 0.0 {
+                b.circle(Point::new(*cx, *cy), *r);
+            }
+            true
+        }
+        ShapeKind::Ellipse { cx, cy, rx, ry } => {
+            if *rx > 0.0 && *ry > 0.0 {
+                b.ellipse(Point::new(*cx, *cy), Vec2::new(*rx, *ry));
+            }
+            true
+        }
+        ShapeKind::Line { x1, y1, x2, y2 } => {
+            b.move_to(Point::new(*x1, *y1));
+            b.line_to(Point::new(*x2, *y2));
+            false
+        }
+        ShapeKind::Polyline { points } | ShapeKind::Polygon { points } => {
+            for (i, [px, py]) in points.iter().enumerate() {
+                if i == 0 {
+                    b.move_to(Point::new(*px, *py));
+                } else {
+                    b.line_to(Point::new(*px, *py));
+                }
+            }
+            if matches!(kind, ShapeKind::Polygon { .. }) && !points.is_empty() {
+                b.close();
+            }
+            true
+        }
+        ShapeKind::Group { .. } => true,
+        other => {
+            return Err(Error::unsupported(format!("svg <{}>", other.name())));
+        }
     };
-    Ok(Painted {
-        scene,
-        fonts,
-        images,
-    })
+    Ok((b.build(), closed))
+}
+
+/// The start of `text`, for error messages.
+fn short(text: &str) -> String {
+    match text.char_indices().nth(40) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_owned(),
+    }
+}
+
+/// A text decoration's line: from `x0` to `x1`, its top edge at `top`.
+#[derive(Clone, Copy)]
+struct DecorationLine {
+    x0: f32,
+    x1: f32,
+    top: f32,
+    thickness: f32,
+    style: DecorationStyle,
+}
+
+/// A box painted with its stacking context rather than its parent.
+struct Layer<'f> {
+    frag: &'f Fragment,
+    /// The space its parent paints in.
+    outer: Affine,
+    /// Its parent's border box.
+    px: f32,
+    py: f32,
+    /// The clips of the boxes between it and its context.
+    clips: Vec<Path>,
+    z: i32,
+    /// It is a stacking context itself.
+    context: bool,
+}
+
+/// Whether a box has a transform (and so is a stacking context).
+fn transformed(style: &ComputedStyle) -> bool {
+    px(style.translate.x, 1.0) != 0.0
+        || px(style.translate.y, 1.0) != 0.0
+        || style.rotate != 0.0
+        || style.scale.x != 1.0
+        || style.scale.y != 1.0
 }
 
 /// The corner radii of a box `w` × `h`, scaled down together where they
 /// overlap (CSS Backgrounds 3 §5.5).
+/// A box's corner radii and border widths as this piece of it draws them:
+/// none at an edge a page break cut (`box-decoration-break: slice`).
+fn sliced(frag: &Fragment, style: &ComputedStyle, w: f32, h: f32) -> ([f32; 4], Sides) {
+    let mut r = radii(style, w, h);
+    let mut b = frag.border;
+    if frag.cut_before {
+        r[0] = 0.0;
+        r[1] = 0.0;
+        b.top = 0.0;
+    }
+    if frag.cut_after {
+        r[2] = 0.0;
+        r[3] = 0.0;
+        b.bottom = 0.0;
+    }
+    (r, b)
+}
+
 fn radii(style: &ComputedStyle, w: f32, h: f32) -> [f32; 4] {
     let r = |radius: Radius| match radius {
         Radius::Full => f32::INFINITY,
@@ -163,21 +335,46 @@ fn px(length: Length, base: f32) -> f32 {
 impl Painter<'_, '_> {
     fn style(&self, index: usize) -> &ComputedStyle {
         static INITIAL: std::sync::OnceLock<ComputedStyle> = std::sync::OnceLock::new();
-        self.page
-            .styles
+        self.styles
             .get(index)
             .unwrap_or_else(|| INITIAL.get_or_init(ComputedStyle::initial))
     }
 
-    /// Paints a fragment whose parent's border box is at (`px`, `py`) in
-    /// the space `outer` maps to the page.
-    fn fragment(
-        &mut self,
-        frag: &Fragment,
-        outer: Affine,
-        px0: f32,
-        py0: f32,
-    ) -> Result<(), Error> {
+    /// Whether a box makes a stacking context, and its `z-index` there
+    /// (`z-index` applies to positioned boxes and flex items).
+    fn stacking(&self, frag: &Fragment, in_flex: bool) -> (bool, i32) {
+        let style = self.style(frag.style);
+        let z = match style.z_index {
+            ZIndex::Index(z) if frag.positioned || in_flex => Some(z),
+            _ => None,
+        };
+        let context = z.is_some()
+            || style.opacity < 1.0
+            || transformed(style)
+            || style.mix_blend_mode != CssBlend::Normal;
+        (context, z.unwrap_or(0))
+    }
+
+    /// A box's content clip (`overflow-hidden`), at border box (`x`, `y`).
+    fn clip_of(&self, frag: &Fragment, x: f32, y: f32) -> Option<Path> {
+        let style = self.style(frag.style);
+        if style.overflow == Overflow::Visible {
+            return None;
+        }
+        let (w, h) = (frag.rect.width, frag.rect.height);
+        let (r, b) = sliced(frag, style, w, h);
+        Some(rounded(
+            x + b.left,
+            y + b.top,
+            (w - b.left - b.right).max(0.0),
+            (h - b.top - b.bottom).max(0.0),
+            inset_radii(r, &b),
+        ))
+    }
+
+    /// Paints a stacking context whose parent's border box is at (`px0`,
+    /// `py0`) in the space `outer` maps to the page.
+    fn context(&mut self, frag: &Fragment, outer: Affine, px0: f32, py0: f32) -> Result<(), Error> {
         let style = self.style(frag.style).clone();
         let (x, y) = (px0 + frag.rect.x, py0 + frag.rect.y);
         let (w, h) = (frag.rect.width, frag.rect.height);
@@ -190,14 +387,9 @@ impl Painter<'_, '_> {
             ));
         }
         // Transforms, about the box's centre (`origin-center`).
-        let tx = px(style.translate.x, w);
-        let ty = px(style.translate.y, h);
-        let transformed = tx != 0.0
-            || ty != 0.0
-            || style.rotate != 0.0
-            || style.scale.x != 1.0
-            || style.scale.y != 1.0;
-        let inner = if transformed {
+        let inner = if transformed(&style) {
+            let tx = px(style.translate.x, w);
+            let ty = px(style.translate.y, h);
             let c = Vec2::new(f64::from(x + w / 2.0), f64::from(y + h / 2.0));
             Affine::translate(-c)
                 .then(Affine::scale_non_uniform(
@@ -218,23 +410,129 @@ impl Painter<'_, '_> {
                 .push_layer(BlendMode::SrcOver, style.opacity, Affine::IDENTITY, None)
                 .map_err(encode)?;
         }
-        let r = radii(&style, w, h);
+        let (r, b) = sliced(frag, &style, w, h);
         self.background(&style, x, y, w, h, r, frag, inner)?;
-        self.borders(&style, x, y, w, h, r, &frag.border, inner)?;
-
-        let clipped = style.overflow != Overflow::Visible;
-        if clipped {
-            let b = &frag.border;
-            let clip = rounded(
-                x + b.left,
-                y + b.top,
-                (w - b.left - b.right).max(0.0),
-                (h - b.top - b.bottom).max(0.0),
-                inset_radii(r, b),
-            );
+        self.borders(&style, x, y, w, h, r, &b, inner)?;
+        let clip = self.clip_of(frag, x, y);
+        if let Some(clip) = &clip {
             self.sb
-                .push_layer(BlendMode::SrcOver, 1.0, inner, Some(&clip))
+                .push_layer(BlendMode::SrcOver, 1.0, inner, Some(clip))
                 .map_err(encode)?;
+        }
+        let mut layers = Vec::new();
+        self.collect(frag, inner, x, y, &mut Vec::new(), &mut layers);
+        // Stable: equal z-index keeps document order.
+        layers.sort_by_key(|l| l.z);
+        for layer in layers.iter().filter(|l| l.z < 0) {
+            self.layer(layer)?;
+        }
+        self.content(frag, &style, x, y, r, inner)?;
+        for layer in layers.iter().filter(|l| l.z >= 0) {
+            self.layer(layer)?;
+        }
+        if clip.is_some() {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        if layered {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        Ok(())
+    }
+
+    /// Finds the boxes inside `frag` that paint with its stacking context:
+    /// positioned boxes and nested contexts, not looking inside the latter.
+    fn collect<'f>(
+        &self,
+        frag: &'f Fragment,
+        outer: Affine,
+        x: f32,
+        y: f32,
+        clips: &mut Vec<Path>,
+        out: &mut Vec<Layer<'f>>,
+    ) {
+        let in_flex = self.style(frag.style).display == Display::Flex;
+        for child in &frag.children {
+            let (context, z) = self.stacking(child, in_flex);
+            if context || child.positioned {
+                out.push(Layer {
+                    frag: child,
+                    outer,
+                    px: x,
+                    py: y,
+                    clips: clips.clone(),
+                    z,
+                    context,
+                });
+                if context {
+                    continue;
+                }
+            }
+            let (cx, cy) = (x + child.rect.x, y + child.rect.y);
+            let clip = self.clip_of(child, cx, cy);
+            let clipped = clip.is_some();
+            if let Some(clip) = clip {
+                clips.push(clip);
+            }
+            self.collect(child, outer, cx, cy, clips, out);
+            if clipped {
+                clips.pop();
+            }
+        }
+    }
+
+    /// Paints a box that its stacking context collected, under the clips of
+    /// the boxes between them.
+    fn layer(&mut self, layer: &Layer<'_>) -> Result<(), Error> {
+        for clip in &layer.clips {
+            self.sb
+                .push_layer(BlendMode::SrcOver, 1.0, layer.outer, Some(clip))
+                .map_err(encode)?;
+        }
+        if layer.context {
+            self.context(layer.frag, layer.outer, layer.px, layer.py)?;
+        } else {
+            self.plain(layer.frag, layer.outer, layer.px, layer.py)?;
+        }
+        for _ in &layer.clips {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        Ok(())
+    }
+
+    /// Paints a box that is no stacking context: its background, borders
+    /// and content, leaving its positioned descendants to its context.
+    fn plain(&mut self, frag: &Fragment, outer: Affine, px0: f32, py0: f32) -> Result<(), Error> {
+        let style = self.style(frag.style).clone();
+        let (x, y) = (px0 + frag.rect.x, py0 + frag.rect.y);
+        let (w, h) = (frag.rect.width, frag.rect.height);
+        let (r, b) = sliced(frag, &style, w, h);
+        self.background(&style, x, y, w, h, r, frag, outer)?;
+        self.borders(&style, x, y, w, h, r, &b, outer)?;
+        let clip = self.clip_of(frag, x, y);
+        if let Some(clip) = &clip {
+            self.sb
+                .push_layer(BlendMode::SrcOver, 1.0, outer, Some(clip))
+                .map_err(encode)?;
+        }
+        self.content(frag, &style, x, y, r, outer)?;
+        if clip.is_some() {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        Ok(())
+    }
+
+    /// A box's in-flow content: its image, its in-flow children, its text.
+    fn content(
+        &mut self,
+        frag: &Fragment,
+        style: &ComputedStyle,
+        x: f32,
+        y: f32,
+        r: [f32; 4],
+        outer: Affine,
+    ) -> Result<(), Error> {
+        if let Content::Vector { vector, clip } = &frag.content {
+            self.vector(vector, *clip, x, y, style, outer)?;
         }
         if let Content::Image { node, dest, clip } = &frag.content {
             self.image(
@@ -244,23 +542,64 @@ impl Painter<'_, '_> {
                 x,
                 y,
                 inset_radii(r, &add(&frag.border, &frag.padding)),
-                inner,
+                outer,
             )?;
         }
-        for child in frag.children.iter().filter(|c| !c.positioned) {
-            self.fragment(child, inner, x, y)?;
+        let in_flex = style.display == Display::Flex;
+        for child in &frag.children {
+            let (context, _) = self.stacking(child, in_flex);
+            if !context && !child.positioned {
+                self.plain(child, outer, x, y)?;
+            }
+        }
+        if let Content::TableBorders(borders) = &frag.content {
+            self.table_borders(borders, x, y, outer)?;
         }
         if let Content::Text(text) = &frag.content {
-            self.text(text, x, y, inner)?;
+            self.text(text, x, y, outer)?;
         }
-        for child in frag.children.iter().filter(|c| c.positioned) {
-            self.fragment(child, inner, x, y)?;
-        }
-        if clipped {
-            self.sb.pop_layer().map_err(encode)?;
-        }
-        if layered {
-            self.sb.pop_layer().map_err(encode)?;
+        Ok(())
+    }
+
+    /// A collapsing table's lines, over its cells: solid, or two lines a
+    /// third as wide each for double (from 3 px, as in Chrome).
+    fn table_borders(
+        &mut self,
+        borders: &[TableBorder],
+        x: f32,
+        y: f32,
+        outer: Affine,
+    ) -> Result<(), Error> {
+        for border in borders {
+            let owner = self.style(border.owner);
+            let Some(color) = ink(&border.color, &owner.color) else {
+                continue;
+            };
+            if color.a <= 0.0 {
+                continue;
+            }
+            let r = border.rect;
+            let (bx, by) = (x + r.x, y + r.y);
+            let thick = if border.vertical { r.width } else { r.height };
+            let mut parts = Vec::with_capacity(2);
+            if border.style == BorderStyle::Double && thick >= 3.0 {
+                let third = thick / 3.0;
+                if border.vertical {
+                    parts.push((bx, by, third, r.height));
+                    parts.push((bx + thick - third, by, third, r.height));
+                } else {
+                    parts.push((bx, by, r.width, third));
+                    parts.push((bx, by + thick - third, r.width, third));
+                }
+            } else {
+                parts.push((bx, by, r.width, r.height));
+            }
+            for (px, py, pw, ph) in parts {
+                let area = rounded(px, py, pw, ph, [0.0; 4]);
+                self.sb
+                    .fill(FillRule::NonZero, outer, &solid(color), &area)
+                    .map_err(encode)?;
+            }
         }
         Ok(())
     }
@@ -503,18 +842,44 @@ impl Painter<'_, '_> {
         }
 
         // Solid (and mixed) borders: the ring between the border box and
-        // the padding box, the inner edge wound the other way.
-        let inner_r = inset_radii(r, b);
-        let ring = ring(
-            &rounded(x, y, w, h, r),
-            &rounded(
-                x + b.left,
-                y + b.top,
-                (w - b.left - b.right).max(0.0),
-                (h - b.top - b.bottom).max(0.0),
-                inner_r,
-            ),
-        );
+        // the padding box, the inner edge wound the other way. A `double`
+        // side 3 px or wider (thinner ones draw solid, as in Chrome) is
+        // its outer and inner thirds: two rings, which meet in the middle
+        // of every other side.
+        let inset = |d: &Sides| {
+            rounded(
+                x + d.left,
+                y + d.top,
+                (w - d.left - d.right).max(0.0),
+                (h - d.top - d.bottom).max(0.0),
+                inset_radii(r, d),
+            )
+        };
+        let double = |width: f32, style: BorderStyle| style == BorderStyle::Double && width >= 3.0;
+        let part = |width: f32, s: BorderStyle, fraction: f32| {
+            width * if double(width, s) { fraction } else { 0.5 }
+        };
+        let split = |fraction: f32| Sides {
+            top: part(b.top, style.border_top_style, fraction),
+            right: part(b.right, style.border_right_style, fraction),
+            bottom: part(b.bottom, style.border_bottom_style, fraction),
+            left: part(b.left, style.border_left_style, fraction),
+        };
+        let any_double = sides.iter().any(|(width, _, s)| double(*width, *s));
+        // The ring's contours from the outside in: one band, or two for a
+        // double border (where a side is single its middle contours
+        // coincide and the band is whole).
+        let contours = if any_double {
+            vec![
+                rounded(x, y, w, h, r),
+                inset(&split(1.0 / 3.0)),
+                inset(&split(2.0 / 3.0)),
+                inset(b),
+            ]
+        } else {
+            vec![rounded(x, y, w, h, r), inset(b)]
+        };
+        let ring = ring(&contours);
         if same_color {
             let Some(color) = first else { return Ok(()) };
             return self
@@ -561,6 +926,94 @@ impl Painter<'_, '_> {
         self.sb.pop_layer().map_err(encode)
     }
 
+    /// An inline `svg`: its `viewBox` scaled into the content box, centred
+    /// (`xMidYMid meet`), clipped to it (`svg { overflow: hidden }`), each
+    /// shape filled and then stroked (SVG 2 §13.1) with the paint it has or
+    /// inherits: from the shape, its groups, then the `svg`'s CSS.
+    fn vector(
+        &mut self,
+        vector: &Vector,
+        clip: Rect,
+        x: f32,
+        y: f32,
+        style: &ComputedStyle,
+        outer: Affine,
+    ) -> Result<(), Error> {
+        if clip.width <= 0.0 || clip.height <= 0.0 {
+            return Ok(());
+        }
+        let (cx, cy) = (f64::from(x + clip.x), f64::from(y + clip.y));
+        let (cw, ch) = (f64::from(clip.width), f64::from(clip.height));
+        let user = match vector.view_box {
+            Some(vb) => {
+                let s = (cw / vb.width).min(ch / vb.height);
+                Affine::translate(Vec2::new(-vb.x, -vb.y))
+                    .then(Affine::scale(s))
+                    .then(Affine::translate(Vec2::new(
+                        cx + (cw - vb.width * s) / 2.0,
+                        cy + (ch - vb.height * s) / 2.0,
+                    )))
+            }
+            None => Affine::translate(Vec2::new(cx, cy)),
+        }
+        .then(outer);
+        let area = rounded(x + clip.x, y + clip.y, clip.width, clip.height, [0.0; 4]);
+        self.sb
+            .push_layer(BlendMode::SrcOver, 1.0, outer, Some(&area))
+            .map_err(encode)?;
+        let base = SvgPaint {
+            fill: style.fill.clone(),
+            stroke: style.stroke.clone(),
+            width: px(style.stroke_width, 1.0),
+            cap: vector.paint.stroke_linecap.unwrap_or(LineCap::Butt),
+            join: vector.paint.stroke_linejoin.unwrap_or(LineJoin::Miter),
+        };
+        let mut stack: Vec<(&Shape, SvgPaint)> = vector
+            .children
+            .iter()
+            .rev()
+            .map(|s| (s, base.clone()))
+            .collect();
+        while let Some((shape, inherited)) = stack.pop() {
+            let paint = inherited.with(&shape.paint)?;
+            if let ShapeKind::Group { children } = &shape.kind {
+                stack.extend(children.iter().rev().map(|s| (s, paint.clone())));
+                continue;
+            }
+            let (path, fillable) = shape_path(&shape.kind)?;
+            if fillable
+                && let Some(color) = ink(&paint.fill, &style.color)
+                && color.a > 0.0
+            {
+                self.sb
+                    .fill(FillRule::NonZero, user, &solid(color), &path)
+                    .map_err(encode)?;
+            }
+            if let Some(color) = ink(&paint.stroke, &style.color)
+                && color.a > 0.0
+                && paint.width > 0.0
+            {
+                let mut stroke = StrokeStyle::new(paint.width);
+                let cap = match paint.cap {
+                    LineCap::Butt => Cap::Butt,
+                    LineCap::Round => Cap::Round,
+                    LineCap::Square => Cap::Square,
+                };
+                stroke.start_cap = cap;
+                stroke.end_cap = cap;
+                stroke.join = match paint.join {
+                    LineJoin::Miter => Join::Miter { limit: 4.0 },
+                    LineJoin::Round => Join::Round,
+                    LineJoin::Bevel => Join::Bevel,
+                };
+                self.sb
+                    .stroke(&stroke, user, &solid(color), &path)
+                    .map_err(encode)?;
+            }
+        }
+        self.sb.pop_layer().map_err(encode)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn image(
         &mut self,
@@ -575,13 +1028,13 @@ impl Painter<'_, '_> {
         if dest.width <= 0.0 || dest.height <= 0.0 || clip.width <= 0.0 || clip.height <= 0.0 {
             return Ok(());
         }
-        let index = match self.image_refs.get(&node) {
+        let index = match self.reg.image_refs.get(&node) {
             Some(i) => *i,
             None => {
-                let i = u32::try_from(self.images.len())
+                let i = u32::try_from(self.reg.images.len())
                     .map_err(|_| Error::invalid("too many images"))?;
-                self.images.push(node);
-                self.image_refs.insert(node, i);
+                self.reg.images.push(node);
+                self.reg.image_refs.insert(node, i);
                 i
             }
         };
@@ -623,28 +1076,51 @@ impl Painter<'_, '_> {
     }
 
     fn font(&mut self, face: &Face) -> Result<FontRef, Error> {
-        if let Some(i) = self.font_refs.get(&face.id) {
-            return Ok(FontRef::new(*i));
+        let i = match self.reg.font_refs.get(&face.id) {
+            Some(i) => *i,
+            None => {
+                let i = u32::try_from(self.reg.fonts.len())
+                    .map_err(|_| Error::invalid("too many fonts"))?;
+                self.reg.fonts.push(face.clone());
+                self.reg.font_refs.insert(face.id, i);
+                i
+            }
+        };
+        // Each scene records which face each handle stands for; renderers
+        // refuse a font that does not match it.
+        if self.declared.insert(i) {
+            let identity = FontIdentity::new(face.font.fingerprint(), face.font.index());
+            self.sb
+                .add_font(FontRef::new(i), identity)
+                .map_err(encode)?;
         }
-        let i = u32::try_from(self.fonts.len()).map_err(|_| Error::invalid("too many fonts"))?;
-        self.fonts.push(face.clone());
-        self.font_refs.insert(face.id, i);
         Ok(FontRef::new(i))
     }
 
     fn text(&mut self, text: &Text, x: f32, y: f32, outer: Affine) -> Result<(), Error> {
         let (ox, oy) = (x + text.x, y + text.y);
         for b in &text.boxes {
-            self.inline_box(text, b, ox, oy, outer)?;
+            self.inline_box(b, ox, oy, &text.lines, outer)?;
         }
-        let place = Affine::translate(Vec2::new(f64::from(ox), f64::from(oy))).then(outer);
-        for line in &text.layout.lines {
+        // Only the lines on this page.
+        let lines = text
+            .layout
+            .lines
+            .get(text.lines.clone())
+            .unwrap_or_default();
+        for line in lines {
             for run in &line.runs {
                 let span = match run.span {
                     Some(i) => text.spans.get(i),
                     None => Some(&text.base),
                 };
                 let Some(span) = span else { continue };
+                // Relative offsets of the inline boxes around it.
+                let place = Affine::translate(Vec2::new(
+                    f64::from(ox + span.offset.0),
+                    f64::from(oy + span.offset.1),
+                ))
+                .then(outer);
                 let Some(stack) = &span.stack else { continue };
                 let Some(face) = stack.faces.get(run.font) else {
                     continue;
@@ -703,10 +1179,11 @@ impl Painter<'_, '_> {
                 }
                 let start = run.glyphs.first().map_or(0.0, |g| g.x);
                 let end = run.glyphs.last().map_or(0.0, |g| g.x + g.advance);
-                let baseline = run.glyphs.first().map_or(line.baseline, |_| line.baseline);
+                let baseline = run.baseline;
                 for d in decorations {
-                    let owner = self.style(d.style);
-                    let Some(dcolor) = ink(&owner.color, &Color::black()) else {
+                    // The decorating box's colour, style and thickness.
+                    let owner = self.style(d.style).clone();
+                    let Some(dcolor) = ink(&owner.text_decoration_color, &owner.color) else {
                         continue;
                     };
                     let metric = if d.underline {
@@ -714,60 +1191,150 @@ impl Painter<'_, '_> {
                     } else {
                         run.strikeout
                     };
-                    let (offset, thickness) = match metric {
+                    let (offset, font_thickness) = match metric {
                         Some(m) => (m.offset, m.thickness.max(1.0)),
                         None if d.underline => (-0.1 * span.size, (span.size / 16.0).max(1.0)),
                         None => (0.3 * span.size, (span.size / 16.0).max(1.0)),
                     };
-                    let top = baseline - offset;
-                    let rect = rounded(start, top, (end - start).max(0.0), thickness, [0.0; 4]);
-                    self.sb
-                        .fill(FillRule::NonZero, place, &solid(dcolor), &rect)
-                        .map_err(encode)?;
+                    let thickness = match owner.text_decoration_thickness {
+                        DecorationThickness::Auto | DecorationThickness::FromFont => font_thickness,
+                        DecorationThickness::Length(Length::Percent(p)) => {
+                            p / 100.0 * px(owner.font_size, 16.0)
+                        }
+                        DecorationThickness::Length(l) => px(l, 0.0),
+                    };
+                    if thickness <= 0.0 || dcolor.a <= 0.0 {
+                        continue;
+                    }
+                    let line = DecorationLine {
+                        x0: start,
+                        x1: end,
+                        top: baseline - offset,
+                        thickness,
+                        style: owner.text_decoration_style,
+                    };
+                    self.decoration(&line, dcolor, place)?;
                 }
             }
         }
         Ok(())
     }
 
-    /// An inline box's background and border on each line it touches.
+    /// One text decoration line in its style: a filled bar (two for
+    /// `double`, the second a thickness below), dots, dashes or a wave.
+    fn decoration(
+        &mut self,
+        line: &DecorationLine,
+        color: EngineColor,
+        place: Affine,
+    ) -> Result<(), Error> {
+        let DecorationLine {
+            x0,
+            x1,
+            top,
+            thickness: t,
+            style,
+        } = *line;
+        let width = (x1 - x0).max(0.0);
+        let mid = f64::from(top + t / 2.0);
+        let bar = |top: f32| rounded(x0, top, width, t, [0.0; 4]);
+        let along = |dash: Option<Dash>, round: bool| {
+            let mut stroke = StrokeStyle::new(t);
+            if round {
+                stroke.start_cap = Cap::Round;
+                stroke.end_cap = Cap::Round;
+            }
+            stroke.dash = dash;
+            stroke
+        };
+        let straight = || {
+            let mut p = PathBuilder::new();
+            p.move_to(Point::new(f64::from(x0), mid));
+            p.line_to(Point::new(f64::from(x1), mid));
+            p.build()
+        };
+        match style {
+            DecorationStyle::Solid => self
+                .sb
+                .fill(FillRule::NonZero, place, &solid(color), &bar(top))
+                .map_err(encode),
+            DecorationStyle::Double => {
+                for top in [top, top + 2.0 * t] {
+                    self.sb
+                        .fill(FillRule::NonZero, place, &solid(color), &bar(top))
+                        .map_err(encode)?;
+                }
+                Ok(())
+            }
+            DecorationStyle::Dotted => self
+                .sb
+                .stroke(
+                    &along(Some(Dash::new(&[0.0, t * 2.0], 0.0)), true),
+                    place,
+                    &solid(color),
+                    &straight(),
+                )
+                .map_err(encode),
+            DecorationStyle::Dashed => self
+                .sb
+                .stroke(
+                    &along(Some(Dash::new(&[t * 3.0, t * 3.0], 0.0)), false),
+                    place,
+                    &solid(color),
+                    &straight(),
+                )
+                .map_err(encode),
+            DecorationStyle::Wavy => {
+                // Half-waves about 3 thicknesses long, a whole number of them
+                // so the wave ends with the text, swinging 1.5 thicknesses
+                // either side of the line.
+                let span = f64::from(width);
+                let count = (span / f64::from((3.0 * t).max(1.0))).ceil().max(1.0);
+                let half = span / count;
+                let amp = f64::from(1.5 * t);
+                let mut p = PathBuilder::new();
+                let mut x = f64::from(x0);
+                p.move_to(Point::new(x, mid));
+                let mut up = true;
+                for _ in 0..count as usize {
+                    let next = x + half;
+                    let peak = if up { mid - amp * 2.0 } else { mid + amp * 2.0 };
+                    p.quad_to(Point::new(x + half / 2.0, peak), Point::new(next, mid));
+                    x = next;
+                    up = !up;
+                }
+                self.sb
+                    .stroke(&along(None, false), place, &solid(color), &p.build())
+                    .map_err(encode)
+            }
+        }
+    }
+
+    /// An inline box's background and border on each line it touches,
+    /// sliced as CSS's `box-decoration-break: slice`: the left border and
+    /// corners only where the line holds its start edge, the right where
+    /// it holds its end.
     fn inline_box(
         &mut self,
-        text: &Text,
         b: &InlineBox,
         ox: f32,
         oy: f32,
+        lines: &std::ops::Range<usize>,
         outer: Affine,
     ) -> Result<(), Error> {
         let style = self.style(b.style).clone();
-        let n = text.layout.lines.len();
-        for (li, line) in text.layout.lines.iter().enumerate() {
-            let mut lo = f32::INFINITY;
-            let mut hi = f32::NEG_INFINITY;
-            for run in &line.runs {
-                if let Some(s) = run.span
-                    && b.spans.contains(&s)
-                {
-                    for g in &run.glyphs {
-                        lo = lo.min(g.x);
-                        hi = hi.max(g.x + g.advance);
-                    }
-                }
-            }
-            for atom in &line.atoms {
-                if b.spans.contains(&atom.span) {
-                    lo = lo.min(atom.x);
-                    hi = hi.max(atom.x + atom.width);
-                }
-            }
-            if lo > hi {
-                continue;
-            }
-            let _ = (li, n);
-            let top = line.baseline - b.ascent - b.padding.top - b.border.top;
-            let bottom = line.baseline + b.descent + b.padding.bottom + b.border.bottom;
-            let (x, y, w, h) = (ox + lo, oy + top, hi - lo, bottom - top);
-            let r = radii(&style, w, h);
+        for piece in b.pieces.iter().filter(|p| lines.contains(&p.line)) {
+            let top = piece.baseline - b.ascent - b.padding.top - b.border.top;
+            let bottom = piece.baseline + b.descent + b.padding.bottom + b.border.bottom;
+            let (x, y) = (ox + b.offset.0 + piece.x, oy + b.offset.1 + top);
+            let (w, h) = (piece.width, bottom - top);
+            let [tl, tr, br, bl] = radii(&style, w, h);
+            let r = [
+                if piece.left { tl } else { 0.0 },
+                if piece.right { tr } else { 0.0 },
+                if piece.right { br } else { 0.0 },
+                if piece.left { bl } else { 0.0 },
+            ];
             let area = rounded(x, y, w, h, r);
             if let Some(color) = ink(&style.background_color, &style.color)
                 && color.a > 0.0
@@ -783,19 +1350,35 @@ impl Painter<'_, '_> {
                     .fill(FillRule::NonZero, outer, &paint, &area)
                     .map_err(encode)?;
             }
-            self.borders(&style, x, y, w, h, r, &b.border, outer)?;
+            let sides = Sides {
+                left: if piece.left { b.border.left } else { 0.0 },
+                right: if piece.right { b.border.right } else { 0.0 },
+                ..b.border
+            };
+            self.borders(&style, x, y, w, h, r, &sides, outer)?;
         }
         Ok(())
     }
 }
 
-/// The area between `outer` and `inner` (one closed contour each) as one
-/// path filled non-zero: `inner` reversed. (Even-odd would say the same,
-/// but 2D-Engine 0.2's CPU renderer fills even-odd rings solid across
-/// whole tiles.)
-fn ring(outer: &Path, inner: &Path) -> Path {
+/// A ring's bands as one path, filled non-zero: contours from the outside
+/// in, every other one traced backwards. It also clips the sides' colours,
+/// and clips are always non-zero (2D-Engine D-73), so one path serves both.
+fn ring(contours: &[Path]) -> Path {
     let mut b = PathBuilder::new();
-    for el in outer.elements() {
+    for (i, path) in contours.iter().enumerate() {
+        if i % 2 == 0 {
+            append(path, &mut b);
+        } else {
+            reverse_into(path, &mut b);
+        }
+    }
+    b.build()
+}
+
+/// Appends `path`'s contours to `b` as they are.
+fn append(path: &Path, b: &mut PathBuilder) {
+    for el in path.elements() {
         match el {
             PathEl::MoveTo(p) => {
                 b.move_to(p);
@@ -814,8 +1397,6 @@ fn ring(outer: &Path, inner: &Path) -> Path {
             }
         }
     }
-    reverse_into(inner, &mut b);
-    b.build()
 }
 
 /// Appends `path`'s contours to `b`, each traced backwards.

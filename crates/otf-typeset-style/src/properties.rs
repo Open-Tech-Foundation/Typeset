@@ -123,6 +123,22 @@ fn keyword_of<T: Copy + 'static>(
     move |text| values::keyword(text, table, what)
 }
 
+/// What `clone` would ask for, and why Typeset does not have it.
+pub(crate) const DECORATION_CLONE: &str = "box-decoration-break: clone, which repeats the \
+     border, padding and rounded corners on each piece of a box broken across pages or lines \
+     (Typeset slices them; lines would need otf-fonts to space every line end)";
+
+/// Errors starting with this are unsupported values, not invalid ones.
+pub(crate) const UNSUPPORTED: &str = "unsupported: ";
+
+fn box_decoration_break(text: &str) -> Result<BoxDecorationBreak, String> {
+    match text.trim() {
+        "slice" => Ok(BoxDecorationBreak::Slice),
+        "clone" => Err(format!("{UNSUPPORTED}{DECORATION_CLONE}")),
+        other => Err(format!("\"{other}\" is not slice or clone")),
+    }
+}
+
 fn non_negative_number(text: &str) -> Result<f32, String> {
     match values::number(text) {
         Some(n) if n >= 0.0 => Ok(n),
@@ -167,6 +183,17 @@ fn line_clamp(text: &str) -> Result<LineClamp, String> {
             }
             _ => Err(format!("\"{other}\" is not a line count")),
         },
+    }
+}
+
+/// `orphans` and `widows`: a positive whole number of lines.
+fn line_count(name: &'static str) -> impl Fn(&str) -> Result<u32, String> {
+    move |text| match values::number(text.trim()) {
+        Some(n) if n >= 1.0 && n.fract() == 0.0 && n <= 10_000.0 => Ok(n as u32),
+        _ => Err(format!(
+            "\"{}\" is not a line count for {name}",
+            text.trim()
+        )),
     }
 }
 
@@ -266,31 +293,48 @@ properties! {
     GridTemplateColumns { field: grid_template_columns, ty: Tracks, css: "grid-template-columns", initial: Tracks::None, inherited: false, parse: values::tracks },
     GridTemplateRows { field: grid_template_rows, ty: Tracks, css: "grid-template-rows", initial: Tracks::None, inherited: false, parse: values::tracks },
     GridColumn { field: grid_column, ty: GridSpan, css: "grid-column", initial: GridSpan::Auto, inherited: false, parse: values::grid_span },
+    GridRow { field: grid_row, ty: GridSpan, css: "grid-row", initial: GridSpan::Auto, inherited: false, parse: values::grid_span },
     FontFamily { field: font_family, ty: Vec<String>, css: "font-family", initial: Vec::new(), inherited: true, parse: values::font_family },
     FontWeight { field: font_weight, ty: FontWeight, css: "font-weight", initial: FontWeight::Weight(400), inherited: true, parse: values::font_weight },
     FontStyle { field: font_style, ty: FontStyle, css: "font-style", initial: FontStyle::Normal, inherited: true, parse: keyword_of(FONT_STYLE, "font-style") },
     FontSize { field: font_size, ty: Length, css: "font-size", initial: Length::Px(16.0), inherited: true, parse: font_size },
     LineHeight { field: line_height, ty: LineHeight, css: "line-height", initial: LineHeight::Normal, inherited: true, parse: values::line_height },
     LetterSpacing { field: letter_spacing, ty: Length, css: "letter-spacing", initial: Length::ZERO, inherited: true, parse: letter_spacing },
-    TextAlign { field: text_align, ty: TextAlign, css: "text-align", initial: TextAlign::Left, inherited: true, parse: keyword_of(TEXT_ALIGN, "text-align") },
+    Direction { field: direction, ty: Direction, css: "direction", initial: Direction::Ltr, inherited: true, parse: keyword_of(DIRECTION, "direction") },
+    TextAlign { field: text_align, ty: TextAlign, css: "text-align", initial: TextAlign::Start, inherited: true, parse: keyword_of(TEXT_ALIGN, "text-align") },
     Color { field: color, ty: Color, css: "color", initial: Color::black(), inherited: true, parse: values::color },
     TextDecorationLine { field: text_decoration_line, ty: Decoration, css: "text-decoration-line", initial: Decoration::default(), inherited: false, parse: decoration },
+    Fill { field: fill, ty: Color, css: "fill", initial: Color::black(), inherited: true, parse: values::svg_paint },
+    Stroke { field: stroke, ty: Color, css: "stroke", initial: Color::transparent(), inherited: true, parse: values::svg_paint },
+    StrokeWidth { field: stroke_width, ty: Length, css: "stroke-width", initial: Length::Px(1.0), inherited: true, parse: values::stroke_width },
+    TextDecorationColor { field: text_decoration_color, ty: Color, css: "text-decoration-color", initial: Color::CurrentColor(1.0), inherited: false, parse: values::color },
+    TextDecorationStyle { field: text_decoration_style, ty: DecorationStyle, css: "text-decoration-style", initial: DecorationStyle::Solid, inherited: false, parse: keyword_of(DECORATION_STYLE, "text-decoration-style") },
+    TextDecorationThickness { field: text_decoration_thickness, ty: DecorationThickness, css: "text-decoration-thickness", initial: DecorationThickness::Auto, inherited: false, parse: values::decoration_thickness },
     TextTransform { field: text_transform, ty: TextTransform, css: "text-transform", initial: TextTransform::None, inherited: true, parse: keyword_of(TEXT_TRANSFORM, "text-transform") },
+    VerticalAlign { field: vertical_align, ty: VerticalAlign, css: "vertical-align", initial: VerticalAlign::Baseline, inherited: false, parse: values::vertical_align },
     TextOverflow { field: text_overflow, ty: TextOverflow, css: "text-overflow", initial: TextOverflow::Clip, inherited: false, parse: keyword_of(TEXT_OVERFLOW, "text-overflow") },
     WhiteSpace { field: white_space, ty: WhiteSpace, css: "white-space", initial: WhiteSpace::Normal, inherited: true, parse: keyword_of(WHITE_SPACE, "white-space") },
+    WordBreak { field: word_break, ty: WordBreak, css: "word-break", initial: WordBreak::Normal, inherited: true, parse: keyword_of(WORD_BREAK, "word-break") },
     OverflowWrap { field: overflow_wrap, ty: OverflowWrap, css: "overflow-wrap", initial: OverflowWrap::Normal, inherited: true, parse: keyword_of(OVERFLOW_WRAP, "overflow-wrap") },
     LineClamp { field: line_clamp, ty: LineClamp, css: "line-clamp", initial: LineClamp::None, inherited: false, parse: line_clamp },
     BackgroundColor { field: background_color, ty: Color, css: "background-color", initial: Color::transparent(), inherited: false, parse: values::color },
     BackgroundImage { field: background_image, ty: BackgroundImage, css: "background-image", initial: BackgroundImage::None, inherited: false, parse: values::background_image },
+    ZIndex { field: z_index, ty: ZIndex, css: "z-index", initial: ZIndex::Auto, inherited: false, parse: values::z_index },
     Opacity { field: opacity, ty: f32, css: "opacity", initial: 1.0, inherited: false, parse: opacity },
     Rotate { field: rotate, ty: f32, css: "rotate", initial: 0.0, inherited: false, parse: rotate },
     Scale { field: scale, ty: Scale, css: "scale", initial: Scale { x: 1.0, y: 1.0 }, inherited: false, parse: scale },
+    BorderCollapse { field: border_collapse, ty: BorderCollapse, css: "border-collapse", initial: BorderCollapse::Separate, inherited: true, parse: keyword_of(BORDER_COLLAPSE, "border-collapse") },
+    TableLayout { field: table_layout, ty: TableLayout, css: "table-layout", initial: TableLayout::Auto, inherited: false, parse: keyword_of(TABLE_LAYOUT, "table-layout") },
+    BorderSpacing { field: border_spacing, ty: BorderSpacing, css: "border-spacing", initial: BorderSpacing { x: Length::ZERO, y: Length::ZERO }, inherited: true, parse: values::border_spacing },
     Translate { field: translate, ty: Translate, css: "translate", initial: Translate { x: Length::ZERO, y: Length::ZERO }, inherited: false, parse: translate },
     MixBlendMode { field: mix_blend_mode, ty: BlendMode, css: "mix-blend-mode", initial: BlendMode::Normal, inherited: false, parse: keyword_of(BLEND_MODE, "mix-blend-mode") },
     ObjectFit { field: object_fit, ty: ObjectFit, css: "object-fit", initial: ObjectFit::Fill, inherited: false, parse: keyword_of(OBJECT_FIT, "object-fit") },
     BreakBefore { field: break_before, ty: BreakBetween, css: "break-before", initial: BreakBetween::Auto, inherited: false, parse: keyword_of(BREAK_BETWEEN, "break-before") },
     BreakAfter { field: break_after, ty: BreakBetween, css: "break-after", initial: BreakBetween::Auto, inherited: false, parse: keyword_of(BREAK_BETWEEN, "break-after") },
     BreakInside { field: break_inside, ty: BreakInside, css: "break-inside", initial: BreakInside::Auto, inherited: false, parse: keyword_of(BREAK_INSIDE, "break-inside") },
+    BoxDecorationBreak { field: box_decoration_break, ty: BoxDecorationBreak, css: "box-decoration-break", initial: BoxDecorationBreak::Slice, inherited: false, parse: box_decoration_break },
+    Orphans { field: orphans, ty: u32, css: "orphans", initial: 2, inherited: true, parse: line_count("orphans") },
+    Widows { field: widows, ty: u32, css: "widows", initial: 2, inherited: true, parse: line_count("widows") },
 }
 
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
@@ -430,6 +474,8 @@ pub(crate) fn unitless(name: &str) -> bool {
             | "flex"
             | "font-weight"
             | "line-clamp"
+            | "orphans"
+            | "widows"
             | "scale"
     )
 }
