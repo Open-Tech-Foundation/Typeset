@@ -284,6 +284,7 @@ properties! {
     LineClamp { field: line_clamp, ty: LineClamp, css: "line-clamp", initial: LineClamp::None, inherited: false, parse: line_clamp },
     BackgroundColor { field: background_color, ty: Color, css: "background-color", initial: Color::transparent(), inherited: false, parse: values::color },
     BackgroundImage { field: background_image, ty: BackgroundImage, css: "background-image", initial: BackgroundImage::None, inherited: false, parse: values::background_image },
+    ZIndex { field: z_index, ty: ZIndex, css: "z-index", initial: ZIndex::Auto, inherited: false, parse: values::z_index },
     Opacity { field: opacity, ty: f32, css: "opacity", initial: 1.0, inherited: false, parse: opacity },
     Rotate { field: rotate, ty: f32, css: "rotate", initial: 0.0, inherited: false, parse: rotate },
     Scale { field: scale, ty: Scale, css: "scale", initial: Scale { x: 1.0, y: 1.0 }, inherited: false, parse: scale },

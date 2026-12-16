@@ -1,8 +1,13 @@
 //! Painting: a laid-out page into a 2D-Engine scene.
 //!
-//! Boxes paint in CSS's order, simplified (CSS 2 Appendix E): a box's
-//! background and borders, then its in-flow children, then its text, then
-//! its positioned children in document order. `z-index` is not read.
+//! Boxes paint in CSS's order (CSS 2 Appendix E). A stacking context (the
+//! page, a positioned box or flex item with a `z-index`, a box with
+//! opacity below 1 or a transform) paints its background and borders, then
+//! the stacking contexts inside it with negative `z-index`, then its
+//! in-flow content, then its positioned boxes and the contexts with
+//! `z-index` 0 or `auto` in document order, then those with positive
+//! `z-index`, lowest first. Positioned boxes paint with their stacking
+//! context, not their parent, under the clips of the boxes around them.
 
 use std::collections::HashMap;
 
@@ -18,8 +23,8 @@ use otf_2d_engine_scene::{
 use otf_fonts::FaceId;
 use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Page, Rect, Sides, Text};
 use otf_typeset_style::{
-    BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, GradientDirection,
-    Interpolation, Length, LinearGradient, Overflow, Radius,
+    BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, Display,
+    GradientDirection, Interpolation, Length, LinearGradient, Overflow, Radius, ZIndex,
 };
 use otf_typeset_tree::Error;
 
@@ -63,7 +68,7 @@ pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<P
             images: Vec::new(),
             image_refs: HashMap::new(),
         };
-        painter.fragment(&page.root, Affine::IDENTITY, 0.0, 0.0)?;
+        painter.context(&page.root, Affine::IDENTITY, 0.0, 0.0)?;
         let Painter {
             sb, fonts, images, ..
         } = painter;
@@ -75,6 +80,30 @@ pub(crate) fn paint(page: &Page, sizes: &HashMap<usize, (f32, f32)>) -> Result<P
         fonts,
         images,
     })
+}
+
+/// A box painted with its stacking context rather than its parent.
+struct Layer<'f> {
+    frag: &'f Fragment,
+    /// The space its parent paints in.
+    outer: Affine,
+    /// Its parent's border box.
+    px: f32,
+    py: f32,
+    /// The clips of the boxes between it and its context.
+    clips: Vec<Path>,
+    z: i32,
+    /// It is a stacking context itself.
+    context: bool,
+}
+
+/// Whether a box has a transform (and so is a stacking context).
+fn transformed(style: &ComputedStyle) -> bool {
+    px(style.translate.x, 1.0) != 0.0
+        || px(style.translate.y, 1.0) != 0.0
+        || style.rotate != 0.0
+        || style.scale.x != 1.0
+        || style.scale.y != 1.0
 }
 
 /// The corner radii of a box `w` × `h`, scaled down together where they
@@ -169,15 +198,41 @@ impl Painter<'_, '_> {
             .unwrap_or_else(|| INITIAL.get_or_init(ComputedStyle::initial))
     }
 
-    /// Paints a fragment whose parent's border box is at (`px`, `py`) in
-    /// the space `outer` maps to the page.
-    fn fragment(
-        &mut self,
-        frag: &Fragment,
-        outer: Affine,
-        px0: f32,
-        py0: f32,
-    ) -> Result<(), Error> {
+    /// Whether a box makes a stacking context, and its `z-index` there
+    /// (`z-index` applies to positioned boxes and flex items).
+    fn stacking(&self, frag: &Fragment, in_flex: bool) -> (bool, i32) {
+        let style = self.style(frag.style);
+        let z = match style.z_index {
+            ZIndex::Index(z) if frag.positioned || in_flex => Some(z),
+            _ => None,
+        };
+        let context = z.is_some()
+            || style.opacity < 1.0
+            || transformed(style)
+            || style.mix_blend_mode != CssBlend::Normal;
+        (context, z.unwrap_or(0))
+    }
+
+    /// A box's content clip (`overflow-hidden`), at border box (`x`, `y`).
+    fn clip_of(&self, frag: &Fragment, x: f32, y: f32) -> Option<Path> {
+        let style = self.style(frag.style);
+        if style.overflow == Overflow::Visible {
+            return None;
+        }
+        let (w, h) = (frag.rect.width, frag.rect.height);
+        let b = &frag.border;
+        Some(rounded(
+            x + b.left,
+            y + b.top,
+            (w - b.left - b.right).max(0.0),
+            (h - b.top - b.bottom).max(0.0),
+            inset_radii(radii(style, w, h), b),
+        ))
+    }
+
+    /// Paints a stacking context whose parent's border box is at (`px0`,
+    /// `py0`) in the space `outer` maps to the page.
+    fn context(&mut self, frag: &Fragment, outer: Affine, px0: f32, py0: f32) -> Result<(), Error> {
         let style = self.style(frag.style).clone();
         let (x, y) = (px0 + frag.rect.x, py0 + frag.rect.y);
         let (w, h) = (frag.rect.width, frag.rect.height);
@@ -190,14 +245,9 @@ impl Painter<'_, '_> {
             ));
         }
         // Transforms, about the box's centre (`origin-center`).
-        let tx = px(style.translate.x, w);
-        let ty = px(style.translate.y, h);
-        let transformed = tx != 0.0
-            || ty != 0.0
-            || style.rotate != 0.0
-            || style.scale.x != 1.0
-            || style.scale.y != 1.0;
-        let inner = if transformed {
+        let inner = if transformed(&style) {
+            let tx = px(style.translate.x, w);
+            let ty = px(style.translate.y, h);
             let c = Vec2::new(f64::from(x + w / 2.0), f64::from(y + h / 2.0));
             Affine::translate(-c)
                 .then(Affine::scale_non_uniform(
@@ -221,21 +271,124 @@ impl Painter<'_, '_> {
         let r = radii(&style, w, h);
         self.background(&style, x, y, w, h, r, frag, inner)?;
         self.borders(&style, x, y, w, h, r, &frag.border, inner)?;
-
-        let clipped = style.overflow != Overflow::Visible;
-        if clipped {
-            let b = &frag.border;
-            let clip = rounded(
-                x + b.left,
-                y + b.top,
-                (w - b.left - b.right).max(0.0),
-                (h - b.top - b.bottom).max(0.0),
-                inset_radii(r, b),
-            );
+        let clip = self.clip_of(frag, x, y);
+        if let Some(clip) = &clip {
             self.sb
-                .push_layer(BlendMode::SrcOver, 1.0, inner, Some(&clip))
+                .push_layer(BlendMode::SrcOver, 1.0, inner, Some(clip))
                 .map_err(encode)?;
         }
+        let mut layers = Vec::new();
+        self.collect(frag, inner, x, y, &mut Vec::new(), &mut layers);
+        // Stable: equal z-index keeps document order.
+        layers.sort_by_key(|l| l.z);
+        for layer in layers.iter().filter(|l| l.z < 0) {
+            self.layer(layer)?;
+        }
+        self.content(frag, &style, x, y, r, inner)?;
+        for layer in layers.iter().filter(|l| l.z >= 0) {
+            self.layer(layer)?;
+        }
+        if clip.is_some() {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        if layered {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        Ok(())
+    }
+
+    /// Finds the boxes inside `frag` that paint with its stacking context:
+    /// positioned boxes and nested contexts, not looking inside the latter.
+    fn collect<'f>(
+        &self,
+        frag: &'f Fragment,
+        outer: Affine,
+        x: f32,
+        y: f32,
+        clips: &mut Vec<Path>,
+        out: &mut Vec<Layer<'f>>,
+    ) {
+        let in_flex = self.style(frag.style).display == Display::Flex;
+        for child in &frag.children {
+            let (context, z) = self.stacking(child, in_flex);
+            if context || child.positioned {
+                out.push(Layer {
+                    frag: child,
+                    outer,
+                    px: x,
+                    py: y,
+                    clips: clips.clone(),
+                    z,
+                    context,
+                });
+                if context {
+                    continue;
+                }
+            }
+            let (cx, cy) = (x + child.rect.x, y + child.rect.y);
+            let clip = self.clip_of(child, cx, cy);
+            let clipped = clip.is_some();
+            if let Some(clip) = clip {
+                clips.push(clip);
+            }
+            self.collect(child, outer, cx, cy, clips, out);
+            if clipped {
+                clips.pop();
+            }
+        }
+    }
+
+    /// Paints a box that its stacking context collected, under the clips of
+    /// the boxes between them.
+    fn layer(&mut self, layer: &Layer<'_>) -> Result<(), Error> {
+        for clip in &layer.clips {
+            self.sb
+                .push_layer(BlendMode::SrcOver, 1.0, layer.outer, Some(clip))
+                .map_err(encode)?;
+        }
+        if layer.context {
+            self.context(layer.frag, layer.outer, layer.px, layer.py)?;
+        } else {
+            self.plain(layer.frag, layer.outer, layer.px, layer.py)?;
+        }
+        for _ in &layer.clips {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        Ok(())
+    }
+
+    /// Paints a box that is no stacking context: its background, borders
+    /// and content, leaving its positioned descendants to its context.
+    fn plain(&mut self, frag: &Fragment, outer: Affine, px0: f32, py0: f32) -> Result<(), Error> {
+        let style = self.style(frag.style).clone();
+        let (x, y) = (px0 + frag.rect.x, py0 + frag.rect.y);
+        let (w, h) = (frag.rect.width, frag.rect.height);
+        let r = radii(&style, w, h);
+        self.background(&style, x, y, w, h, r, frag, outer)?;
+        self.borders(&style, x, y, w, h, r, &frag.border, outer)?;
+        let clip = self.clip_of(frag, x, y);
+        if let Some(clip) = &clip {
+            self.sb
+                .push_layer(BlendMode::SrcOver, 1.0, outer, Some(clip))
+                .map_err(encode)?;
+        }
+        self.content(frag, &style, x, y, r, outer)?;
+        if clip.is_some() {
+            self.sb.pop_layer().map_err(encode)?;
+        }
+        Ok(())
+    }
+
+    /// A box's in-flow content: its image, its in-flow children, its text.
+    fn content(
+        &mut self,
+        frag: &Fragment,
+        style: &ComputedStyle,
+        x: f32,
+        y: f32,
+        r: [f32; 4],
+        outer: Affine,
+    ) -> Result<(), Error> {
         if let Content::Image { node, dest, clip } = &frag.content {
             self.image(
                 *node,
@@ -244,23 +397,18 @@ impl Painter<'_, '_> {
                 x,
                 y,
                 inset_radii(r, &add(&frag.border, &frag.padding)),
-                inner,
+                outer,
             )?;
         }
-        for child in frag.children.iter().filter(|c| !c.positioned) {
-            self.fragment(child, inner, x, y)?;
+        let in_flex = style.display == Display::Flex;
+        for child in &frag.children {
+            let (context, _) = self.stacking(child, in_flex);
+            if !context && !child.positioned {
+                self.plain(child, outer, x, y)?;
+            }
         }
         if let Content::Text(text) = &frag.content {
-            self.text(text, x, y, inner)?;
-        }
-        for child in frag.children.iter().filter(|c| c.positioned) {
-            self.fragment(child, inner, x, y)?;
-        }
-        if clipped {
-            self.sb.pop_layer().map_err(encode)?;
-        }
-        if layered {
-            self.sb.pop_layer().map_err(encode)?;
+            self.text(text, x, y, outer)?;
         }
         Ok(())
     }

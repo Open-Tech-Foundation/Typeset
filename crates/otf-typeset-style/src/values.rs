@@ -435,6 +435,26 @@ pub enum OverflowWrap {
     BreakWord,
 }
 
+/// `z-index`: a box's place in its stacking context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZIndex {
+    /// `auto`: no stacking context of its own.
+    Auto,
+    /// A whole number: a stacking context, painted in that order.
+    Index(i32),
+}
+
+/// `z-index`: `auto` or a whole number.
+pub(crate) fn z_index(text: &str) -> Result<ZIndex, String> {
+    let text = text.trim();
+    if text == "auto" {
+        return Ok(ZIndex::Auto);
+    }
+    text.parse::<i32>()
+        .map(ZIndex::Index)
+        .map_err(|_| format!("\"{text}\" is not a z-index"))
+}
+
 /// `word-break`: where lines may break between letters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordBreak {

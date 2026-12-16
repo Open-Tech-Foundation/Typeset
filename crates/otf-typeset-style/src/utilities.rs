@@ -377,6 +377,7 @@ const ROOTS: &[&str] = &[
     "via",
     "to",
     "opacity",
+    "z",
     "rotate",
     "scale-x",
     "scale-y",
@@ -1602,6 +1603,24 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                 vec![(Target::Element, Effect::GradientColor(stop, color))],
                 sort(&[&name], count),
             )
+        }
+        "z" => {
+            if modifier.is_some() {
+                return Ok(None);
+            }
+            let z = match value {
+                Value::Named(n) if n == "auto" && !neg => values::ZIndex::Auto,
+                Value::Named(n) => match whole(n).and_then(|n| i32::try_from(n).ok()) {
+                    Some(n) => values::ZIndex::Index(if neg { -n } else { n }),
+                    None => return Ok(None),
+                },
+                Value::Arbitrary(text) => match class.parse(values::z_index(text))? {
+                    values::ZIndex::Index(n) if neg => values::ZIndex::Index(-n),
+                    z => z,
+                },
+                Value::None => return Ok(None),
+            };
+            one(ZIndex(z), &["z-index"], 1)?
         }
         "opacity" => {
             if neg || modifier.is_some() {

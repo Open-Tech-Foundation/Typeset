@@ -247,3 +247,112 @@ fn inline_box_backgrounds_cover_padding_not_margin() {
         "after the box"
     );
 }
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+/// The colour at the centre of a 20 × 20 page.
+fn centre(json: &str) -> [u8; 4] {
+    let data = rgba(&tree(json), &resources(), ImageOptions::new(20.0, 20.0));
+    pixel(&data, 20, 10, 10)
+}
+
+fn abs(class: &str, color: &str) -> String {
+    format!(r#"{{"type": "div", "className": "absolute inset-0 {class} bg-[{color}]"}}"#)
+}
+
+#[test]
+fn z_index_orders_overlapping_siblings() {
+    let page = |a: &str, b: &str| {
+        format!(
+            r#"{{"type": "div", "className": "relative h-full", "children": [{}, {}]}}"#,
+            abs(a, "#ff0000"),
+            abs(b, "#0000ff")
+        )
+    };
+    assert_eq!(centre(&page("", "")), BLUE, "document order");
+    assert_eq!(centre(&page("z-10", "")), RED, "z-10 rises");
+    assert_eq!(centre(&page("", "-z-10")), RED, "negative sinks");
+    assert_eq!(centre(&page("z-20", "z-10")), RED);
+}
+
+#[test]
+fn z_index_lifts_a_box_out_of_a_parent_without_its_own_context() {
+    // The badge's parent is positioned with no z-index, so the badge stacks
+    // in the page's context, above the later sibling card.
+    let json = format!(
+        r#"{{"type": "div", "className": "relative h-full", "children": [
+            {{"type": "div", "className": "relative h-full", "children": [{}]}},
+            {}]}}"#,
+        abs("z-10", "#ff0000"),
+        abs("", "#0000ff")
+    );
+    assert_eq!(centre(&json), RED);
+    // With `z-0` the parent is a context: the badge stays inside it,
+    // under the later card.
+    let contained = json.replacen(
+        r#""relative h-full", "children": [{"type": "div", "className": "absolute"#,
+        r#""relative z-0 h-full", "children": [{"type": "div", "className": "absolute"#,
+        1,
+    );
+    assert_ne!(contained, json);
+    assert_eq!(centre(&contained), BLUE);
+}
+
+#[test]
+fn negative_z_index_goes_behind_the_nearest_context() {
+    // The parent is no context: the child paints under the parent's own
+    // background, in the page's context.
+    let behind = format!(
+        r#"{{"type": "div", "className": "relative h-full bg-[#0000ff]", "children": [{}]}}"#,
+        abs("-z-10", "#ff0000")
+    );
+    assert_eq!(centre(&behind), BLUE);
+    // A parent with `z-0` is a context: the child is above its background.
+    let above = behind.replace("relative h-full", "relative z-0 h-full");
+    assert_eq!(centre(&above), RED);
+}
+
+#[test]
+fn z_index_applies_to_flex_items() {
+    // Two static flex items overlap through a negative margin; z-10 on the
+    // first puts it on top, as z-index applies to flex items.
+    let page = |z: &str| {
+        format!(
+            r#"{{"type": "div", "className": "flex h-full", "children": [
+                {{"type": "div", "className": "w-full shrink-0 {z} bg-[#ff0000]"}},
+                {{"type": "div", "className": "-ml-[20px] w-full shrink-0 bg-[#0000ff]"}}]}}"#
+        )
+    };
+    assert_eq!(centre(&page("")), BLUE);
+    assert_eq!(centre(&page("z-10")), RED);
+}
+
+#[test]
+fn a_lifted_box_keeps_its_containing_blocks_clip() {
+    // `relative overflow-hidden` is the absolute child's containing block:
+    // the child, lifted into the page's context by z-10, still clips to it.
+    let page = |clipper: &str| {
+        format!(
+            r#"{{"type": "div", "className": "relative h-full bg-white", "children": [
+                {{"type": "div", "className": "{clipper} h-2 overflow-hidden", "children": [
+                    {{"type": "div", "className": "absolute inset-0 z-10 h-20 bg-[#ff0000]"}}]}}]}}"#
+        )
+    };
+    let data = rgba(
+        &tree(&page("relative")),
+        &resources(),
+        ImageOptions::new(20.0, 20.0),
+    );
+    assert_eq!(pixel(&data, 20, 10, 4), RED, "inside the clip");
+    assert_eq!(pixel(&data, 20, 10, 15), WHITE, "outside it");
+    // A static overflow-hidden box is not the containing block, so (as in
+    // CSS) it does not clip the absolute child, which fills the page.
+    let data = rgba(
+        &tree(&page("static")),
+        &resources(),
+        ImageOptions::new(20.0, 20.0),
+    );
+    assert_eq!(pixel(&data, 20, 10, 15), RED);
+}

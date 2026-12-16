@@ -4,7 +4,7 @@
 
 use otf_typeset_style::{
     BorderStyle, BreakBetween, Color, ComputedStyle, Display, FontWeight, Length, LengthAuto,
-    LineHeight, Media, Size, Styles, TextAlign, Theme, compute,
+    LineHeight, Media, Size, Styles, TextAlign, Theme, ZIndex, compute,
 };
 use otf_typeset_tree::{Element, ErrorCode, Node, Tag, Tree};
 
@@ -266,11 +266,14 @@ fn unsupported_input_fails_loudly_with_its_path() {
     )
     .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported);
-    let e = error(r##"{"type":"div","style":{"zIndex":"2"}}"##);
+    let e = error(r##"{"type":"div","style":{"cursor":"pointer"}}"##);
     assert_eq!(
         e,
-        "ERR_TYPESET_UNSUPPORTED: style property \"zIndex\" at div"
+        "ERR_TYPESET_UNSUPPORTED: style property \"cursor\" at div"
     );
+    // zIndex is supported, in the style object as in classes.
+    let s = styles(r##"{"type":"div","style":{"zIndex":"-2"}}"##);
+    assert_eq!(s.get(0).unwrap().z_index, ZIndex::Index(-2));
     let e = error(r##"{"type":"div","style":{"width":"wide"}}"##);
     assert!(
         e.starts_with("ERR_TYPESET_INVALID: style property \"width\""),

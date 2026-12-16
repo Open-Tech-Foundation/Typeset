@@ -145,6 +145,7 @@ const SUPPORTED = [
   /^bg-linear-to-(t|tr|r|br|b|bl|l|tl)$/,
   new RegExp(`^(from|via|to)-(${COLOR}|\\d+%)$`),
   /^opacity-\d+$/,
+  /^-?z-(\d+|auto)$/,
   /^-?rotate-\d+$/,
   /^scale-(x-|y-)?\d+$/,
   new RegExp(`^-?translate-(x|y)-(${SPACING}|full|\\d+/\\d+)$`),
@@ -166,6 +167,7 @@ const EXTRA = [
   'p-[3px]', 'mt-[1.5em]', 'gap-[7px]', 'inset-[5px]', 'basis-[30%]', 'translate-x-[10px]',
   'text-[13px]', 'text-[1.25rem]', 'text-[#0f766e]', 'bg-[#ff000080]', 'bg-[rgb(10_20_30)]',
   'border-[3px]', 'border-[#123456]', 'rounded-[6px]', 'leading-[1.3]', 'leading-[18px]',
+  'z-15', '-z-10', 'z-[100]', '-z-[3]',
   'tracking-[0.1em]', 'align-[4px]', 'align-[-0.25em]', 'align-[10%]', 'opacity-[0.15]', 'rotate-[30deg]', 'grid-cols-[200px_1fr_auto]',
   'grid-rows-[auto_1fr]', 'col-span-[3]', 'line-clamp-[7]', 'font-[650]', 'text-green-600/20',
   'bg-red-500/[0.35]', 'border-blue-500/50', 'text-black/75', 'text-sm/6', 'text-lg/[1.75]',
@@ -192,7 +194,7 @@ const SETS = [
 
 // Classes Tailwind generates that Typeset must refuse (docs/PLAN.md D4).
 const UNSUPPORTED = [
-  'float-left', 'shadow-md', 'shadow-red-500', 'z-10', 'blur-sm', 'inline-flex', 'table',
+  'float-left', 'shadow-md', 'shadow-red-500', 'blur-sm', 'inline-flex', 'table',
   'sticky', 'overflow-scroll', 'hover:p-2', 'focus:underline', 'dark:bg-black', 'group-hover:flex',
   'peer-checked:block', 'before:content-none', 'animate-spin', 'transition', 'cursor-pointer',
   'grid-flow-col', 'col-start-2', 'row-span-2', 'order-1', 'aspect-square', 'ring-2',

@@ -9,6 +9,15 @@ versioning: [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **otf-typeset:** `z-index` (`z-*`, `-z-*`, `z-auto`, `z-[…]`, `zIndex`
+  in `style`) and CSS stacking contexts: the page, positioned boxes and
+  flex items with a `z-index`, and boxes with opacity below 1, a transform
+  or a blend mode. Each paints its negative `z-index` contexts, its
+  in-flow content, its positioned boxes and `z-index` 0 or `auto`
+  contexts in document order, then positive ones, lowest first.
+  Positioned boxes paint with their context, not their parent, so a
+  `z-10` badge rises above a later sibling's box, under its containing
+  blocks' clips.
 - **otf-typeset-style:** `vertical-align` (`align-baseline`, `align-top`,
   `align-middle`, `align-bottom`, `align-text-top`, `align-text-bottom`,
   `align-sub`, `align-super`, `align-[…]`), checked against the Tailwind
