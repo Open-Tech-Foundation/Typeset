@@ -8,6 +8,8 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 ### Added
 - **otf-typeset:** `render_pdf` and `PdfOptions` (docs/PLAN.md T5): the
   tree on as many pages as it needs, written through otf-pdf 0.4. Page
