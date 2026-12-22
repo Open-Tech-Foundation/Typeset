@@ -21,12 +21,46 @@ pub struct SvgOptions {
 }
 
 impl SvgOptions {
-    /// An SVG of a page `width` × `height` CSS px, with no ID prefix.
-    pub fn new(width: f32, height: f32) -> Self {
+    /// An SVG of a page of `size` (a [`PageSize`](crate::PageSize), or a
+    /// `(width, height)` pair in CSS px), with no ID prefix.
+    pub fn new(size: impl Into<crate::PageSize>) -> Self {
         Self {
-            page: PageOptions::new(width, height),
+            page: PageOptions::new(size),
             id_prefix: String::new(),
         }
+    }
+
+    /// Sets the stylesheet under the tree's own styles: [`Base::Browser`](crate::Base::Browser)
+    /// (the default), or [`Base::Tailwind`](crate::Base::Tailwind) for templates written with
+    /// Tailwind's classes.
+    #[must_use]
+    pub fn base(mut self, base: crate::Base) -> Self {
+        self.page.base = base;
+        self
+    }
+
+    /// Sets the colour scheme the tree is rendered for: in
+    /// [`ColorScheme::Dark`](crate::ColorScheme::Dark), `dark:` classes apply.
+    #[must_use]
+    pub fn color_scheme(mut self, color_scheme: crate::ColorScheme) -> Self {
+        self.page.color_scheme = color_scheme;
+        self
+    }
+
+    /// Turns the page so its longer side is horizontal, as CSS's
+    /// `landscape`. Already landscape, it stays as it is.
+    #[must_use]
+    pub fn landscape(mut self) -> Self {
+        self.page = self.page.landscape();
+        self
+    }
+
+    /// Turns the page so its longer side is vertical, as CSS's `portrait`.
+    /// Already portrait, it stays as it is.
+    #[must_use]
+    pub fn portrait(mut self) -> Self {
+        self.page = self.page.portrait();
+        self
     }
 
     /// Sets the ID prefix.
@@ -55,7 +89,7 @@ pub fn render_svg(
     options: &SvgOptions,
 ) -> Result<String, Error> {
     let page = &options.page;
-    let rendered = render_page(tree, resources, page)?;
+    let rendered = render_page(tree, resources, page, None)?;
     let fonts: Vec<_> = rendered
         .fonts
         .iter()

@@ -30,12 +30,13 @@
 //! )?;
 //! assert_eq!(built.root().name(), "div");
 //!
-//! let error = Tree::from_json(br#"{ "type": "div", "children": [{ "type": "section" }] }"#)
+//! let error = Tree::from_json(br#"{ "type": "div", "children": [{ "type": "form" }] }"#)
 //!     .unwrap_err();
-//! assert_eq!(
-//!     error.to_string(),
-//!     r#"ERR_TYPESET_UNSUPPORTED: tag "section" at div > section[1]"#
-//! );
+//! assert!(error
+//!     .to_string()
+//!     .starts_with(r#"ERR_TYPESET_UNSUPPORTED: tag "form" at div > form[1]. Hint: "#));
+//! assert_eq!(error.subject(), Some("form"));
+//! assert!(error.hint().is_some_and(|h| h.contains("not interactive")));
 //! # Ok::<(), otf_typeset_tree::Error>(())
 //! ```
 //!
@@ -61,10 +62,12 @@
 
 mod convert;
 mod error;
+pub mod gaps;
 mod json;
 mod limits;
 mod node;
 mod path;
+mod schema;
 mod validate;
 
 pub use error::{Error, ErrorCode};
@@ -74,6 +77,7 @@ pub use node::{
     ShapeKind, StyleValue, Tag, Text, Vector, ViewBox, is_language_tag,
 };
 pub use path::{NodePath, Segment};
+pub use schema::{SHAPE_NAMES, json_schema};
 
 /// A checked tree: every rule and limit holds.
 #[derive(Clone, Debug, PartialEq)]

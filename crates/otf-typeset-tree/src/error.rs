@@ -41,11 +41,12 @@ impl fmt::Display for ErrorCode {
 
 /// Why a tree could not be read, styled, laid out or rendered.
 ///
-/// It displays as the code, the message and, where there is one, the path of
-/// the node at fault:
+/// It displays as the code, the message, where there is one the path of the
+/// node at fault, and where there is one a hint: a supported alternative.
 ///
 /// ```text
-/// ERR_TYPESET_UNSUPPORTED: tag "section" at div > section[1]
+/// ERR_TYPESET_UNSUPPORTED: tag "form" at div > form[1]
+/// ERR_TYPESET_UNSUPPORTED: class "float-left" at div > p[2]. Hint: lay it out with `flex` …
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
@@ -53,6 +54,8 @@ pub struct Error {
     message: String,
     path: Option<NodePath>,
     limit: Option<Limit>,
+    subject: Option<String>,
+    hint: Option<String>,
 }
 
 impl Error {
@@ -63,6 +66,8 @@ impl Error {
             message: message.into(),
             path: None,
             limit: None,
+            subject: None,
+            hint: None,
         }
     }
 
@@ -94,6 +99,35 @@ impl Error {
         self
     }
 
+    /// The same error, naming what was at fault: a class, a `style`
+    /// property, a tag or an attribute, as written.
+    #[must_use]
+    pub fn with_subject(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+
+    /// The same error, with a hint: what to write instead, or that nothing
+    /// takes its place yet. `None` leaves any hint it had.
+    #[must_use]
+    pub fn with_hint(mut self, hint: Option<impl Into<String>>) -> Self {
+        if let Some(hint) = hint {
+            self.hint = Some(hint.into());
+        }
+        self
+    }
+
+    /// What was at fault, as written: a class, a `style` property, a tag or
+    /// an attribute.
+    pub fn subject(&self) -> Option<&str> {
+        self.subject.as_deref()
+    }
+
+    /// What to write instead, or that nothing takes its place yet.
+    pub fn hint(&self) -> Option<&str> {
+        self.hint.as_deref()
+    }
+
     /// What kind of failure this is.
     pub fn code(&self) -> ErrorCode {
         self.code
@@ -123,6 +157,9 @@ impl fmt::Display for Error {
         {
             write!(f, " at {path}")?;
         }
+        if let Some(hint) = &self.hint {
+            write!(f, ". Hint: {hint}")?;
+        }
         Ok(())
     }
 }
@@ -138,16 +175,35 @@ mod tests {
     fn displays_code_message_and_path() {
         let mut path = NodePath::new();
         path.push(Segment::root("div"));
-        path.push(Segment::child("section", 1));
-        let error = Error::unsupported("tag \"section\"").at(&path);
+        path.push(Segment::child("form", 1));
+        let error = Error::unsupported("tag \"form\"").at(&path);
         assert_eq!(
             error.to_string(),
-            "ERR_TYPESET_UNSUPPORTED: tag \"section\" at div > section[1]"
+            "ERR_TYPESET_UNSUPPORTED: tag \"form\" at div > form[1]"
         );
         assert_eq!(error.code(), ErrorCode::Unsupported);
-        assert_eq!(error.message(), "tag \"section\"");
+        assert_eq!(error.message(), "tag \"form\"");
         assert_eq!(error.path(), Some(&path));
         assert_eq!(error.limit(), None);
+    }
+
+    #[test]
+    fn carries_a_subject_and_a_hint() {
+        let mut path = NodePath::new();
+        path.push(Segment::root("div"));
+        let error = Error::unsupported("class \"float-left\"")
+            .at(&path)
+            .with_subject("float-left")
+            .with_hint(Some("use `flex`"));
+        assert_eq!(error.subject(), Some("float-left"));
+        assert_eq!(error.hint(), Some("use `flex`"));
+        assert_eq!(
+            error.to_string(),
+            "ERR_TYPESET_UNSUPPORTED: class \"float-left\" at div. Hint: use `flex`"
+        );
+        // No hint keeps the one there was.
+        assert_eq!(error.with_hint(None::<String>).hint(), Some("use `flex`"));
+        assert_eq!(Error::invalid("x").hint(), None);
     }
 
     #[test]

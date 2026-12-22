@@ -8,6 +8,169 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **otf-typeset:** `PageSize`, with the CSS Paged Media 3 §7.1 keywords
+  (`A5`, `A4`, `A3`, `B5`, `B4`, `JisB5`, `JisB4`, `Letter`, `Legal`,
+  `Ledger`) at their spec sizes, and `PageSize::custom(width, height,
+  unit)` in `Unit::Px`, `Pt`, `Mm` or `In`; a `(width, height)` pair is a
+  size in CSS px. `PdfOptions`, `ImageOptions`, `SvgOptions` and
+  `PageOptions` gain `landscape()` and `portrait()`, both idempotent.
+  `PdfOptions::a4()` and `letter()` stay as shortcuts. A page side that
+  is zero, negative or not finite is `ERR_TYPESET_INVALID` from every
+  render function (only `render_image` checked it before). New golden:
+  `a3-landscape`.
+- **otf-typeset-tree:** the tags `section`, `article`, `header`, `footer`,
+  `nav`, `main`, `aside`, `figure`, `figcaption`, `blockquote`, `address`
+  and `mark`. `a href` also takes `mailto:` and `tel:` URLs, checked for
+  shape (RFC 6068 addresses and `?name=value` headers; RFC 3966 global
+  numbers, or local ones with `phone-context`); a malformed one is
+  `ERR_TYPESET_INVALID`, another scheme still `ERR_TYPESET_UNSUPPORTED`.
+- **otf-typeset-style:** the new tags take the HTML spec's UA styles under
+  preflight: the sectioning and grouping tags are blocks with no margin,
+  `address` is italic and `mark` is black on yellow. `display` in `style`
+  objects and the classes `table`, `table-header-group`,
+  `table-row-group`, `table-footer-group`, `table-row` and `table-cell`
+  make tables of any element (`table-caption`, `table-column`,
+  `table-column-group` and `inline-table` stay unsupported). Radial
+  gradients: `bg-radial`, `bg-radial/srgb`, `bg-radial/oklab` and
+  `bg-radial-[…]` with any shape, size and `at` position, with the
+  `from/via/to-*` stops, checked against Tailwind 4.3.5 like every class,
+  and `radial-gradient()` in `style` objects. `bg-conic` stays
+  unsupported.
+- **otf-typeset:** radial gradients are drawn in images, SVG and PDF,
+  ellipses included, with stops past 100% growing the shape. `PdfOptions`
+  gains `subject` and `keywords`; `mailto:` and `tel:` links are written
+  as URI links. A `bundled-fonts` feature, on by default, compiles in
+  otf-fonts-bundled's Noto Sans and symbol subsets (OFL-1.1, allowed in
+  `deny.toml` for that crate only): they set text when no font was added
+  and draw characters the added fonts lack, and never win over an added
+  font, even for a `font-family` that names "Noto Sans".
+  `Fonts::set_bundled` turns them off. New goldens: `radial-gradients`
+  and `article`; no existing golden changed.
+
+- **otf-typeset:** `validate(tree, resources, options)` lists every
+  problem rendering would stop at before layout, in document order:
+  option checks (scale, page size, output pixels, margins), each class
+  (in the order written), `style` property, SVG attribute and breakpoint,
+  then each image. It runs the same checks as rendering, in the same
+  order, so its first diagnostic is the error `render_*` returns, and an
+  empty list means rendering gets to layout. `validate_json` also gives
+  the reader's error for JSON. A `Diagnostic` has a stable `code`, the
+  node `path`, the `subject` at fault (class, property, tag or
+  attribute), `message`, `hint` and `limit`, and `to_json` /
+  `list_to_json`. `ValidateOptions` comes from any options type.
+- **otf-typeset, otf-typeset-layout:** `validate` also reports what
+  layout checks before measuring: misplaced table content and dashed or
+  dotted collapsed borders, an inline element's `lang` or `dir` that
+  differs from its paragraph's, `align-top`, `align-bottom`,
+  `align-text-top`/`-bottom` on text and nested `align-middle` on inline
+  boxes, `mix-blend-*`, SVG paint and paths, images without the `raster`
+  feature, and text with no font. Layout makes the same checks first,
+  through `otf_typeset_layout::check`'s code, so render errors stay the
+  first diagnostic. Only more pages than `max_pages` and an `#id` link to
+  no page are left to rendering. `otf_typeset_style::compute_checked`
+  computes styles without what failed, for checking past it.
+- **otf-typeset-tree, otf-typeset-style:** a hint table for every known
+  gap: tags and attributes (`otf_typeset_tree::gaps`), classes, variants,
+  `style` properties and what only layout refuses
+  (`otf_typeset_style::gaps`), such as floats → `flex`, `shadow-*` → not
+  yet supported, `col-start-*` → place in source order,
+  `box-decoration-clone` → not supported, `hover:` → not interactive.
+  Every `Error` gains `subject()` and `hint()`, and displays the hint
+  (`… at div > p[2]. Hint: …`): render errors carry them too, layout and
+  paint refusals included. Every class Tailwind 4.3.5 has and Typeset
+  refuses has a hint.
+- **otf-typeset:** `reference::supported()`, what Typeset supports as data
+  (tags, classes by group, variants, `style` properties, page sizes,
+  limits and gaps with hints), built by asking the class parser itself.
+  `docs/SUPPORTED.md` (written for people and AI agents),
+  `docs/supported.json` (for build-time checks) and
+  `docs/tree.schema.json` are generated from it; `tsr reference` writes
+  them, and `tsr ci` fails when they are out of date. `tsr
+  reference:tailwind` (in CI) checks every class the reference lists is
+  one Tailwind generates.
+- **otf-typeset-tree:** `json_schema()`, a JSON Schema (2020-12) for the
+  input tree built from the tag and shape tables; a test reads every
+  property it declares back through the reader. `SHAPE_NAMES` lists the
+  SVG elements.
+- **otf-typeset-style:** `check(tree, theme, base, media)`, every problem
+  `compute` would stop at; `reference::check_class` for one class.
+
+- **otf-typeset, otf-typeset-style:** Tailwind is an optional layer over a
+  CSS core. `Base` picks the styles tags start from, on all four option
+  types (`base(Base)`): `Base::Browser`, the HTML spec's stylesheet, or
+  `Base::Tailwind`, preflight on top. A `tailwind` feature, on by default,
+  gates `className`, the class table and the default theme; without it a
+  `className` is `ERR_TYPESET_UNSUPPORTED` with a hint, and the tree and
+  its `style` objects work in full. `tsr test:css` (in `tsr ci`, and its
+  own CI job) builds and tests that. New golden: `browser-defaults`; no
+  existing golden changed.
+- **otf-typeset, otf-typeset-style:** a colour scheme, CSS's
+  `prefers-color-scheme`: `color_scheme(ColorScheme)` on all four option
+  types and on `Media`, `Light` by default. Tailwind's `dark:` classes
+  apply when it is `Dark`, combined with other variants too
+  (`md:dark:`, `print:dark:`). It changes no colour by itself, the image
+  background included. `hover:`, `focus:` and the like stay errors with
+  hints. New goldens: `scheme-card-light` and `scheme-card-dark`.
+- **otf-typeset-style, otf-typeset-layout:** list markers: `display:
+  list-item`, `list-style-type` (`disc`, `circle`, `square`, `decimal`,
+  `lower-` and `upper-alpha`, `-latin` and `-roman`, `none`) and the
+  `list-style` shorthand, with the classes `list-disc`, `list-decimal`,
+  `list-none`, `list-outside` and `list-item`. `Fragment` gains `marker`.
+  `list-style-position: inside` stays unsupported. `box-sizing:
+  content-box` and `border-box`, with `box-border` and `box-content`.
+
+### Changed
+- **otf-typeset (breaking):** the default base is `Base::Browser`, so a
+  tree of `style` objects looks like plain HTML. Templates written with
+  Tailwind's classes need `.base(Base::Tailwind)` on their options to
+  render as before.
+- **otf-typeset-style (breaking):** `compute` takes a `Base` after the
+  theme. A border's initial value is CSS's `medium none` under
+  `Base::Browser`: a style alone draws 3 px, a width alone nothing.
+- **otf-typeset-layout:** `line-height: normal` rounds each font's ascent,
+  descent and line gap to whole pixels, as Chromium does
+  (`SimpleFontData::PlatformInit`), so text set with it takes the height
+  it has in a browser. Set line heights, which every Tailwind text class
+  and `Base::Tailwind` give, are unchanged. Changed golden:
+  `browser-defaults`.
+- **otf-typeset-style:** under `Base::Browser`, a `font-family` of exactly
+  `monospace` (`code` and `pre` have it) starts from 13 px, as in Chrome
+  and Firefox. A size that follows its parent's scales with it (`code` in
+  an `h1` is 26 px); one set in `px` or `rem` does not.
+- **otf-typeset-layout:** `mix-blend-*` other than `normal` is refused on
+  every element with a box, inline ones included, when the box tree is
+  built; inline boxes ignored it before. Text with no font is one error
+  for the document, with no node path.
+- **otf-typeset-tree:** errors' hints move from the message into
+  `hint()`: `property "class" on <p> (use "className")` is now
+  `property "class" on <p>`, with the hint "Use `className`.", and so for
+  `caption`, `col`, `colgroup` and `rowSpan`.
+- **otf-typeset:** image errors name the `img` by its path. A bad page
+  size in `render_image` gives the same message as the other render
+  functions.
+- **otf-typeset:** `PdfOptions::new`, `ImageOptions::new`,
+  `SvgOptions::new` and `PageOptions::new` take one size: a `PageSize`, or
+  a `(width, height)` pair in CSS px. `new(1200.0, 630.0)` becomes
+  `new((1200.0, 630.0))`.
+
+### Fixed
+- **otf-typeset-style:** `th` takes a `text-align` set on an ancestor, as
+  in browsers, and is centred only when there is none.
+- **otf-typeset-style:** classes Tailwind 4.3.5 does not generate are
+  refused, as D4 says: `h-*`, `min-h-*`, `max-h-*` and `size-*` with the
+  container scale (`h-md`; it is for widths only), `basis-min`,
+  `basis-max`, `basis-fit`, `basis-screen`, `size-screen`, and
+  `font-weight-*` (which set the font family to a weight). The generated
+  reference's check against Tailwind found them.
+- **otf-typeset-style:** a gradient with no `in` now blends in Oklab, as
+  CSS Images 4 says, unless every colour is sRGB-interpolating (hex,
+  named, `rgb()`, `hsl()`, `hwb()`, `transparent`, `currentcolor`; CSS
+  Color 4 §13.3); it blended in sRGB before. Tailwind's own gradient
+  classes always say `in oklab`, so they are unchanged.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added

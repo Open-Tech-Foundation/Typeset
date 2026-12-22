@@ -7,7 +7,7 @@ use otf_typeset_style::{
 };
 use otf_typeset_tree::Error;
 
-use crate::block::{Ctx, Sizing, definite, len, place};
+use crate::block::{Ctx, Sizing, definite_box, len, place};
 use crate::boxtree::BoxNode;
 use crate::fragment::{Content, Fragment, Rect};
 
@@ -430,6 +430,15 @@ impl<'a, 'b> Ctx<'a, 'b> {
         } else {
             (style.height, style.min_height, style.max_height)
         };
+        let floor = {
+            let (pad, bord) = self.frame(node, width);
+            if row {
+                pad.horizontal() + bord.horizontal()
+            } else {
+                pad.vertical() + bord.vertical()
+            }
+        };
+        let size = |s: Size| definite_box(style, s, main_avail, floor);
         let basis = match style.flex_basis {
             Size::Auto => main_size,
             other => other,
@@ -443,11 +452,11 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 Ok(laid.frag.rect.height)
             }
         };
-        let base = match definite(basis, main_avail) {
+        let base = match size(basis) {
             Some(b) => b,
             None => content(self)?,
         };
-        let min = match definite(min_size, main_avail) {
+        let min = match size(min_size) {
             Some(m) => m,
             None if style.overflow == Overflow::Visible && min_size == Size::Auto => {
                 // The automatic minimum size: the content's minimum, no
@@ -456,18 +465,18 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 // the specified size and the maximum.)
                 let content_min = if row {
                     let (min, _) = self.content_sizes(node)?;
-                    definite(style.max_width, main_avail).map_or(min, |m| min.min(m))
+                    size(style.max_width).map_or(min, |m| min.min(m))
                 } else {
                     content(self)?
                 };
-                match definite(main_size, main_avail) {
+                match size(main_size) {
                     Some(s) => content_min.min(s),
                     None => content_min,
                 }
             }
             None => 0.0,
         };
-        let max = definite(max_size, main_avail).unwrap_or(f32::INFINITY);
+        let max = size(max_size).unwrap_or(f32::INFINITY);
         let hypothetical = base.min(max).max(min);
         Ok(Item {
             node,

@@ -1,9 +1,11 @@
 //! Layout from JSON trees and Tailwind classes to boxes, checked against
 //! what a browser lays out for the same markup.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_layout::{Content, Fonts, Fragment, LayoutOptions, Page, Rect, layout};
-use otf_typeset_style::{Media, Theme, compute};
+use otf_typeset_style::{Base, Media, Theme, compute};
 use otf_typeset_tree::{Error, ErrorCode, ImageSource, Tree};
 
 const FONT: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -24,7 +26,7 @@ fn images(_: usize, src: &ImageSource) -> Result<(f32, f32), Error> {
 
 fn try_lay(json: &str, w: f32, h: f32) -> Result<Page, Error> {
     let tree = Tree::from_json(json.as_bytes())?;
-    let styles = compute(&tree, &Theme::new(), Media::new(w, h))?;
+    let styles = compute(&tree, &Theme::new(), Base::Tailwind, Media::new(w, h))?;
     layout(
         &tree,
         &styles,
@@ -429,8 +431,8 @@ fn inline_box_padding_takes_room_on_the_line() {
 
 #[test]
 fn unsupported_layout_is_an_error_with_a_path() {
-    // The `table` class (only the tag lays out as a table).
-    let e = try_lay(&div("", &div("table", "")), 400.0, 300.0).unwrap_err();
+    // A table caption: not laid out yet.
+    let e = try_lay(&div("", &div("table-caption", "")), 400.0, 300.0).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
     assert!(e.path().is_some(), "{e}");
 }
@@ -764,17 +766,19 @@ fn bad_input_is_an_error() {
     .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("img"), "{e}");
-    // Text with no fonts at all.
+    // Text with no fonts at all (the bundled ones, if built in, off).
     let tree = Tree::from_json(br##"{"type": "p", "children": [{"type": "#text", "text": "x"}]}"##)
         .unwrap();
-    let styles = compute(&tree, &Theme::new(), Media::new(100.0, 100.0)).unwrap();
-    let e = layout(
+    let styles = compute(
         &tree,
-        &styles,
-        &Fonts::new(),
-        &LayoutOptions::new(100.0, 100.0),
+        &Theme::new(),
+        Base::Tailwind,
+        Media::new(100.0, 100.0),
     )
-    .unwrap_err();
+    .unwrap();
+    let mut none = Fonts::new();
+    none.set_bundled(false);
+    let e = layout(&tree, &styles, &none, &LayoutOptions::new(100.0, 100.0)).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("no fonts"), "{e}");
 }
@@ -1124,4 +1128,54 @@ fn rows_straight_in_a_table_get_an_implied_tbody() {
     close(rect(&page, 5), (0.0, 4.0, 10.0, 8.0));
     close(rect(&page, 8), (0.0, 12.0, 10.0, 8.0));
     close(rect(&page, 11), (0.0, 20.0, 10.0, 2.0));
+}
+
+#[test]
+fn table_displays_make_tables_of_any_element() {
+    // The same table from tags, from classes on divs and from `style`
+    // objects on divs: nodes table 0, tbody 1, tr 2, cells 3 and 5, a
+    // second row 7 with cells 8 and 10.
+    let cell = |w: u32, h: u32| div(&format!("w-[{w}px] h-[{h}px]"), "");
+    let make = |table: &str, group: &str, row: &str, cell_of: &dyn Fn(&str) -> String| {
+        let tr = |a: String, b: String| row.replace("{}", &[a, b].join(","));
+        let rows = [
+            tr(cell_of(&cell(50, 10)), cell_of(&cell(150, 12))),
+            tr(cell_of(&cell(80, 6)), cell_of(&cell(20, 6))),
+        ];
+        table.replace("{}", &group.replace("{}", &rows.join(",")))
+    };
+    let tags = make(
+        &el("table", "border-separate border-spacing-0", "{}"),
+        &el("tbody", "", "{}"),
+        &el("tr", "", "{}"),
+        &|c| el("td", "", c),
+    );
+    let classes = make(
+        &div("table border-separate border-spacing-0", "{}"),
+        &div("table-row-group", "{}"),
+        &div("table-row", "{}"),
+        &|c| div("table-cell align-middle", c),
+    );
+    let styled = |display: &str, extra: &str, children: &str| {
+        format!(
+            r#"{{"type": "div", "className": "{extra}", "style": {{"display": "{display}"}}, "children": [{children}]}}"#
+        )
+    };
+    let objects = make(
+        &styled("table", "border-separate border-spacing-0", "{}"),
+        &styled("table-row-group", "", "{}"),
+        &styled("table-row", "", "{}"),
+        &|c| styled("table-cell", "align-middle", c),
+    );
+    let want = lay(&tags);
+    // Columns as wide as their widest cells: 80 and 150.
+    close(rect(&want, 3), (0.0, 0.0, 80.0, 12.0));
+    close(rect(&want, 5), (80.0, 0.0, 150.0, 12.0));
+    close(rect(&want, 0), (0.0, 0.0, 230.0, 18.0));
+    for json in [classes, objects] {
+        let got = lay(&json);
+        for node in [0, 1, 2, 3, 5, 7, 8, 10] {
+            close(rect(&got, node), rect(&want, node));
+        }
+    }
 }

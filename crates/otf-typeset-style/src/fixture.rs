@@ -196,9 +196,42 @@ fn unsupported_classes_fail_loudly() {
                     e.message().contains(class) || e.message().contains("variant"),
                     "{class}: {e}"
                 );
+                // Every refused Tailwind class is a known gap, with a hint.
+                assert_eq!(e.subject(), Some(class), "{class}");
+                assert!(e.hint().is_some(), "{class} has no hint: {e}");
             }
         }
     }
+}
+
+/// No gap covers a class that works: the reference would list it as
+/// refused. Checked against every class the fixture compares.
+#[test]
+fn gaps_cover_no_supported_class() {
+    use otf_typeset_tree::gaps::GapKind;
+    let fixture = fixture();
+    let mut wrong = Vec::new();
+    for entry in fixture["entries"].as_array().unwrap() {
+        for class in entry["classes"].as_str().unwrap().split(' ') {
+            let utility = class.rsplit(':').next().unwrap_or(class);
+            for gap in crate::gaps::GAPS
+                .iter()
+                .filter(|g| g.kind == GapKind::Class)
+            {
+                if gap.covers(utility) {
+                    wrong.push(format!("{class}: {:?}", gap.patterns));
+                }
+            }
+        }
+    }
+    wrong.sort();
+    wrong.dedup();
+    assert!(
+        wrong.is_empty(),
+        "{} supported classes in gaps:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 #[test]

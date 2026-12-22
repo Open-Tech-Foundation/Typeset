@@ -61,7 +61,8 @@ impl Shift {
             Self::Px(px) => Ok(Self::Px(px + by)),
             Self::Middle => Err(Error::unsupported(
                 "vertical-align inside an align-middle inline box",
-            )),
+            )
+            .with_hint(otf_typeset_style::gaps::layout_hint("nested align-middle"))),
         }
     }
 
@@ -485,9 +486,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
             spans.push(span);
         }
         let options = options(cstyle, self.lang(container), width, base_size);
-        let layout = layout_spans(&text, &base, &spans, &options)
+        let mut layout = layout_spans(&text, &base, &spans, &options)
             .map_err(|e| self.err(Error::invalid(format!("text layout: {e}"))))?;
         drop(spans);
+        self.round_normal_lines(&mut layout, &specs, &stacks, cstyle, &base_stack);
 
         let height = layout.height;
         let block_width = layout.width;
@@ -544,7 +546,12 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 }
                 let s = self.style(e.style);
                 let stack = self.fonts.stack(s, "").map_err(|e| self.err(e))?;
-                let (ascent, descent) = content_area(&stack, font_px(s));
+                let (ascent, descent) = if s.line_height == LineHeight::Normal {
+                    let m = normal_metrics(&stack, 0, font_px(s));
+                    (m.ascent, m.descent)
+                } else {
+                    content_area(&stack, font_px(s))
+                };
                 boxes.push(InlineBox {
                     style: e.style,
                     node: Some(e.node),
@@ -597,6 +604,92 @@ impl<'a, 'b> Ctx<'a, 'b> {
         })
     }
 
+    /// Sets the lines holding `line-height: normal` text again, with each
+    /// font's metrics in whole pixels ([`normal_metrics`]); Fonts keeps the
+    /// fractions. Lines with a set line height only move with those above.
+    ///
+    /// The line box is CSS 2 §10.8.1's, as Fonts builds it: the strut, then
+    /// each run's box and each atom's, at the shift Fonts gave it. Under
+    /// `normal`, a fallback font brings a box of its own (Chromium's
+    /// `InlineBoxState::AccumulateUsedFonts`).
+    fn round_normal_lines(
+        &self,
+        layout: &mut otf_fonts::Layout,
+        specs: &[SpanSpec],
+        stacks: &[Option<Rc<Stack>>],
+        base: &ComputedStyle,
+        base_stack: &Stack,
+    ) {
+        let style_of = |span: Option<usize>| {
+            span.and_then(|i| Some((self.style(specs.get(i)?.style), stacks.get(i)?.as_deref()?)))
+                .unwrap_or((base, base_stack))
+        };
+        let mut moved = 0.0f32;
+        for line in &mut layout.lines {
+            let mut texts = vec![(base, base_stack, 0, 0.0)];
+            for run in &line.runs {
+                let (style, stack) = style_of(run.span);
+                let raise = line.baseline - run.baseline;
+                texts.push((style, stack, 0, raise));
+                if run.font != 0 {
+                    texts.push((style, stack, run.font, raise));
+                }
+            }
+            if line.runs.is_empty() && line.atoms.is_empty() {
+                // An empty line takes the style of the span it is in.
+                let at = line.range.start;
+                let span = specs
+                    .iter()
+                    .position(|s| s.range.contains(&at))
+                    .or_else(|| specs.len().checked_sub(1));
+                let (style, stack) = style_of(span);
+                texts.push((style, stack, 0, 0.0));
+            }
+            let is_normal = |s: &ComputedStyle| s.line_height == LineHeight::Normal;
+            let (by, height) = if texts.iter().any(|(s, ..)| is_normal(s)) {
+                let (mut above, mut below) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+                for (style, stack, font, raise) in texts {
+                    let size = font_px(style);
+                    let (up, down) = if is_normal(style) {
+                        normal_metrics(stack, font, size).line_box()
+                    } else {
+                        // Fallback fonts do not change a set line height.
+                        let (a, d) = content_area(stack, size);
+                        let height = normal_or(style, a + d);
+                        let up = (height - (a + d)) / 2.0 + a;
+                        (up, height - up)
+                    };
+                    above = above.max(up + raise);
+                    below = below.max(down - raise);
+                }
+                for atom in &line.atoms {
+                    let raise = line.baseline - atom.baseline;
+                    above = above.max(atom.ascent + raise);
+                    below = below.max(atom.descent - raise);
+                }
+                (line.top + moved + above - line.baseline, above + below)
+            } else {
+                (moved, line.height)
+            };
+            if by != 0.0 {
+                line.baseline += by;
+                for run in &mut line.runs {
+                    run.baseline += by;
+                    for glyph in &mut run.glyphs {
+                        glyph.y += by;
+                    }
+                }
+                for atom in &mut line.atoms {
+                    atom.baseline += by;
+                }
+            }
+            line.top += moved;
+            moved += height - line.height;
+            line.height = height;
+        }
+        layout.height += moved;
+    }
+
     /// Whether an inline box draws anything of its own.
     fn painted(&self, style: usize) -> bool {
         let s = self.style(style);
@@ -629,9 +722,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
             VerticalAlign::Middle => {
                 return match parent.shift {
                     Shift::Px(0.0) => Ok(Shift::Middle),
-                    _ => Err(Error::unsupported(
-                        "align-middle inside a shifted inline box",
-                    )),
+                    _ => Err(
+                        Error::unsupported("align-middle inside a shifted inline box")
+                            .with_hint(otf_typeset_style::gaps::layout_hint("nested align-middle")),
+                    ),
                 };
             }
             VerticalAlign::Sub => -(parent_size / 5.0 + 1.0),
@@ -644,8 +738,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     LineHeight::Length(l) => len(l, 0.0),
                     LineHeight::Normal => {
                         let stack = self.fonts.stack(s, "").map_err(|e| self.err(e))?;
-                        let (a, d) = content_area(&stack, size);
-                        a + d
+                        normal_metrics(&stack, 0, size).line_spacing()
                     }
                 };
                 p / 100.0 * line_height
@@ -656,7 +749,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     return Err(Error::unsupported(
                         "align-text-top and align-text-bottom on inline text \
                          (images and inline blocks can take them)",
-                    ));
+                    )
+                    .with_hint(otf_typeset_style::gaps::layout_hint("align-text-top")));
                 };
                 let stack = self
                     .fonts
@@ -795,9 +889,84 @@ fn line_height(value: LineHeight) -> FontLineHeight {
     }
 }
 
+/// A style's line height in px, `normal` being `normal` px.
+pub(crate) fn normal_or(style: &ComputedStyle, normal: f32) -> f32 {
+    match style.line_height {
+        LineHeight::Normal => normal,
+        LineHeight::Number(n) => n.max(0.0) * font_px(style),
+        LineHeight::Length(l) => len(l, 0.0).max(0.0),
+    }
+}
+
+/// The advance of a space in a stack's first font at `size`.
+pub(crate) fn space(stack: &Stack, size: f32) -> f32 {
+    stack
+        .faces
+        .first()
+        .and_then(|f| {
+            let font = f.font.instance(size, &f.variations).ok()?;
+            font.advance(f.font.glyph_id(' ')?)
+        })
+        .unwrap_or(0.25 * size)
+}
+
+/// A font's vertical metrics in whole CSS px, for `line-height: normal`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NormalMetrics {
+    pub ascent: f32,
+    pub descent: f32,
+    pub line_gap: f32,
+}
+
+impl NormalMetrics {
+    /// The metrics rounded each on its own, as Chromium does:
+    /// `FontMetrics::AscentDescentWithHacks` rounds the ascent and descent
+    /// (blink/renderer/platform/fonts/font_metrics.cc), and
+    /// `SimpleFontData::PlatformInit` sets the line spacing to
+    /// `lroundf(ascent) + lroundf(descent) + lroundf(line_gap)`
+    /// (simple_font_data.cc); read at commit 18c9d6d8 of 2026-12-22.
+    ///
+    /// Left out: on Linux and Android, with subpixel positioning, Chromium
+    /// moves 1 px from the ascent to a descent that was rounded down. The
+    /// line stays as tall, and other platforms do not do it.
+    pub fn new(ascent: f32, descent: f32, line_gap: f32) -> Self {
+        Self {
+            ascent: ascent.round(),
+            descent: descent.round(),
+            line_gap: line_gap.round(),
+        }
+    }
+
+    /// The height of a line of this font alone.
+    pub fn line_spacing(self) -> f32 {
+        self.ascent + self.descent + self.line_gap
+    }
+
+    /// How far its line box reaches above and below the baseline: the line
+    /// gap goes half above, in whole pixels, and the rest below
+    /// (Chromium's `CalculateLeadingSpace`,
+    /// blink/renderer/core/layout/inline/line_utils.cc).
+    pub fn line_box(self) -> (f32, f32) {
+        let above = self.ascent + (self.line_gap / 2.0).floor();
+        (above, self.line_spacing() - above)
+    }
+}
+
+/// The [`NormalMetrics`] of a stack's `font`-th font at `size`.
+pub(crate) fn normal_metrics(stack: &Stack, font: usize, size: f32) -> NormalMetrics {
+    stack
+        .faces
+        .get(font)
+        .and_then(|f| f.font.metrics(size).ok())
+        .map_or_else(
+            || NormalMetrics::new(0.8 * size, 0.2 * size, 0.0),
+            |m| NormalMetrics::new(m.ascent, -m.descent, m.line_gap),
+        )
+}
+
 /// The ascent and descent of a stack's first font at `size`: an inline box's
 /// content area.
-fn content_area(stack: &Stack, size: f32) -> (f32, f32) {
+pub(crate) fn content_area(stack: &Stack, size: f32) -> (f32, f32) {
     stack
         .faces
         .first()

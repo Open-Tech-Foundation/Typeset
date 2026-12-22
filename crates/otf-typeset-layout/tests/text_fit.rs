@@ -1,6 +1,8 @@
 //! The text-fit check: a styled tree's inline content mapped to otf-fonts'
 //! `layout_spans`, case by case, against what CSS specifies for the same
 //! Tailwind markup. Layout only; nothing is painted.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -14,7 +16,7 @@ use std::sync::Arc;
 use otf_fonts::Font;
 use otf_fonts_layout::{Layout, Line, PositionedRun};
 use otf_typeset_layout::{Content, Fonts, Fragment, LayoutOptions, Page, Rect, Text, layout};
-use otf_typeset_style::{ComputedStyle, LineHeight, Media, Styles, Theme, compute};
+use otf_typeset_style::{Base, ComputedStyle, LineHeight, Media, Styles, Theme, compute};
 use otf_typeset_tree::{Error, ErrorCode, ImageSource, Node, Tag, Tree};
 
 const LATIN: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -43,7 +45,12 @@ struct Laid {
 
 fn try_lay(json: &str) -> Result<Laid, Error> {
     let tree = Tree::from_json(json.as_bytes())?;
-    let styles = compute(&tree, &Theme::new(), Media::new(400.0, 300.0))?;
+    let styles = compute(
+        &tree,
+        &Theme::new(),
+        Base::Tailwind,
+        Media::new(400.0, 300.0),
+    )?;
     let page = layout(
         &tree,
         &styles,
@@ -958,7 +965,11 @@ fn an_inline_element_cannot_change_the_paragraph_language_or_direction() {
         e.to_string().contains(r#"lang "fr" on an inline element"#),
         "{e}"
     );
-    assert!(e.to_string().ends_with("at p > span[1]"), "{e}");
+    assert_eq!(
+        e.path().map(ToString::to_string).as_deref(),
+        Some("p > span[1]")
+    );
+    assert!(e.hint().is_some_and(|h| h.contains("on a block")), "{e}");
     // The same language, and a block child with its own, are fine.
     lay(&span(r#""lang": "en","#));
     lay(&format!(
@@ -970,6 +981,7 @@ fn an_inline_element_cannot_change_the_paragraph_language_or_direction() {
     let e = try_lay(&span(r#""dir": "rtl","#)).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported);
     assert!(e.to_string().contains("bidi isolation"), "{e}");
+    assert!(e.hint().is_some_and(|h| h.contains("on a block")), "{e}");
     lay(&span(r#""dir": "ltr","#));
     // `auto` resolving to the paragraph's direction is fine, too.
     lay(&span(r#""dir": "auto","#));

@@ -884,6 +884,10 @@ impl<'s, 'p> Slice<'s, 'p> {
         out.padding = f.padding;
         out.positioned = f.positioned;
         out.fixed = f.fixed;
+        // The marker is on the item's first line, so on its first page.
+        if !cut_before {
+            out.marker.clone_from(&f.marker);
+        }
         out.cut_before = cut_before || f.cut_before;
         out.cut_after = cut_after || f.cut_after;
         // Where the repeated `thead` and `tfoot` go, relative to the table.

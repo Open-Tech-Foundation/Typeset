@@ -5,8 +5,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use otf_typeset::{
-    Limits, PageOptions, PdfOptions, Resources, Sides, SvgOptions, Tree, render_pdf, render_scenes,
-    render_svg,
+    Base, ColorScheme, Limits, PageOptions, PdfOptions, Resources, Sides, SvgOptions, Tree,
+    render_pdf, render_scenes, render_svg, validate,
 };
 
 const FONT: &[u8] = include_bytes!("../../crates/otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -31,23 +31,41 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     RESOURCES.with(|r| {
-        for (w, h) in [(400.0, 300.0), (1.0, 1.0)] {
+        for (w, h, base) in [
+            (400.0, 300.0, Base::Tailwind),
+            (300.0, 200.0, Base::Browser),
+            (1.0, 1.0, Base::Browser),
+        ] {
             // Paginated, with margins; few pages, so a runaway height stops
             // at the limit quickly.
-            let pages = PageOptions::new(w, h)
+            let pages = PageOptions::new((w, h))
+                .base(base)
+                .color_scheme(if w == 400.0 {
+                    ColorScheme::Dark
+                } else {
+                    ColorScheme::Light
+                })
                 .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
                 .max_pages(16);
-            if let Err(e) = render_scenes(&tree, r, &pages) {
-                let _ = e.to_string();
+            // `validate` finds first what rendering stops at; when it finds
+            // nothing, only the page limit can stop rendering.
+            let found = validate(&tree, r, &pages);
+            match render_scenes(&tree, r, &pages) {
+                Err(e) => match found.first() {
+                    Some(first) => assert_eq!(e.to_string(), first.to_string()),
+                    // Past every check, only what needs the layout fails.
+                    None => assert_eq!(e.limit(), Some(otf_typeset::Limit::Pages), "{e}"),
+                },
+                Ok(_) => assert!(found.is_empty(), "rendered, but {}", found[0]),
             }
             // The SVG writer reads the same scene: whatever it is given, it
             // writes a document or fails cleanly.
-            if let Err(e) = render_svg(&tree, r, &SvgOptions::new(w, h)) {
+            if let Err(e) = render_svg(&tree, r, &SvgOptions::new((w, h)).base(base)) {
                 let _ = e.to_string();
             }
         }
         // The PDF writer, with its links, bookmarks and metadata.
-        if let Err(e) = render_pdf(&tree, r, &PdfOptions::new(400.0, 300.0).max_pages(16)) {
+        if let Err(e) = render_pdf(&tree, r, &PdfOptions::new((400.0, 300.0)).max_pages(16)) {
             let _ = e.to_string();
         }
     });

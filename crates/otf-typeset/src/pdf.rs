@@ -1,6 +1,7 @@
 //! `render_pdf` (docs/PLAN.md T5): the pages as a PDF through otf-pdf's
-//! writer, with links, `#id` jumps, bookmarks from `h1`–`h6`, the title and
-//! author, and the root's `lang` as the document language.
+//! writer, with links, `#id` jumps, bookmarks from `h1`–`h6`, the title,
+//! author, subject and keywords, and the root's `lang` as the document
+//! language.
 
 use std::collections::HashMap;
 
@@ -21,8 +22,11 @@ use crate::{PageOptions, Resources, Sides, lay_out, paint};
 /// let options = PdfOptions::a4()
 ///     .margins(Sides::all(48.0))
 ///     .title("Statement")
-///     .author("Open Tech Foundation");
+///     .author("Open Tech Foundation")
+///     .subject("Account statement for March 2026")
+///     .keywords(["statement", "2026"]);
 /// assert_eq!(options.page.margins.top, 48.0);
+/// assert_eq!(options.keywords, ["statement", "2026"]);
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -33,26 +37,66 @@ pub struct PdfOptions {
     pub title: Option<String>,
     /// The document's author (`/Author`).
     pub author: Option<String>,
+    /// What the document is about (`/Subject`).
+    pub subject: Option<String>,
+    /// Keywords, written to `/Keywords` joined by `", "`.
+    pub keywords: Vec<String>,
 }
 
 impl PdfOptions {
-    /// Pages `width` × `height` CSS px (1/96 inch), with no margins.
-    pub fn new(width: f32, height: f32) -> Self {
+    /// Pages of `size` (a [`PageSize`](crate::PageSize), or a
+    /// `(width, height)` pair in CSS px), with no margins.
+    pub fn new(size: impl Into<crate::PageSize>) -> Self {
         Self {
-            page: PageOptions::new(width, height),
+            page: PageOptions::new(size),
             title: None,
             author: None,
+            subject: None,
+            keywords: Vec::new(),
         }
     }
 
-    /// A4 pages, 210 × 297 mm.
-    pub fn a4() -> Self {
-        Self::new(210.0 * 96.0 / 25.4, 297.0 * 96.0 / 25.4)
+    /// Sets the stylesheet under the tree's own styles: [`Base::Browser`](crate::Base::Browser)
+    /// (the default), or [`Base::Tailwind`](crate::Base::Tailwind) for templates written with
+    /// Tailwind's classes.
+    #[must_use]
+    pub fn base(mut self, base: crate::Base) -> Self {
+        self.page.base = base;
+        self
     }
 
-    /// US Letter pages, 8.5 × 11 inches.
+    /// Sets the colour scheme the tree is rendered for: in
+    /// [`ColorScheme::Dark`](crate::ColorScheme::Dark), `dark:` classes apply.
+    #[must_use]
+    pub fn color_scheme(mut self, color_scheme: crate::ColorScheme) -> Self {
+        self.page.color_scheme = color_scheme;
+        self
+    }
+
+    /// Turns the page so its longer side is horizontal, as CSS's
+    /// `landscape`. Already landscape, it stays as it is.
+    #[must_use]
+    pub fn landscape(mut self) -> Self {
+        self.page = self.page.landscape();
+        self
+    }
+
+    /// Turns the page so its longer side is vertical, as CSS's `portrait`.
+    /// Already portrait, it stays as it is.
+    #[must_use]
+    pub fn portrait(mut self) -> Self {
+        self.page = self.page.portrait();
+        self
+    }
+
+    /// A4 pages, 210 × 297 mm: `PdfOptions::new(PageSize::A4)`.
+    pub fn a4() -> Self {
+        Self::new(crate::PageSize::A4)
+    }
+
+    /// US Letter pages, 8.5 × 11 inches: `PdfOptions::new(PageSize::Letter)`.
     pub fn letter() -> Self {
-        Self::new(816.0, 1056.0)
+        Self::new(crate::PageSize::Letter)
     }
 
     /// Sets the margins around the page area.
@@ -82,16 +126,35 @@ impl PdfOptions {
         self.author = Some(author.into());
         self
     }
+
+    /// Sets the subject.
+    #[must_use]
+    pub fn subject(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+
+    /// Sets the keywords, replacing any set before.
+    #[must_use]
+    pub fn keywords<I, S>(mut self, keywords: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.keywords = keywords.into_iter().map(Into::into).collect();
+        self
+    }
 }
 
 /// Lays `tree` out, breaks it into pages and writes them as a PDF.
 ///
 /// Text is real text: fonts are subset and embedded, and it extracts and
 /// searches. JPEG and PNG images go in as their files, without decoding
-/// and re-encoding where the writer allows it. An `a` with an `https://`
-/// `href` becomes a link over its boxes; one with `#id` jumps to the
-/// element with that `id`. Each `h1`–`h6` becomes a bookmark, nested by
-/// level. The root's `lang` is the document's language.
+/// and re-encoding where the writer allows it. An `a` with an `https://`,
+/// `mailto:` or `tel:` `href` becomes a link over its boxes; one with `#id`
+/// jumps to the element with that `id`. Each `h1`–`h6` becomes a bookmark,
+/// nested by level. The title, author, subject and keywords go in the
+/// document information, and the root's `lang` is its language.
 ///
 /// The output is the same bytes for the same input.
 ///
@@ -105,7 +168,7 @@ pub fn render_pdf(
     resources: &Resources,
     options: &PdfOptions,
 ) -> Result<Vec<u8>, Error> {
-    let laid = lay_out(tree, resources, &options.page, true)?;
+    let laid = lay_out(tree, resources, &options.page, true, None)?;
     let mut reg = paint::Registry::default();
     let mut scenes = Vec::with_capacity(laid.pages.len());
     for root in &laid.pages {
@@ -170,6 +233,8 @@ pub fn render_pdf(
     let info = Info {
         title: options.title.clone(),
         author: options.author.clone(),
+        subject: options.subject.clone(),
+        keywords: (!options.keywords.is_empty()).then(|| options.keywords.join(", ")),
         producer: Some(format!("otf-typeset {}", env!("CARGO_PKG_VERSION"))),
         ..Info::default()
     };

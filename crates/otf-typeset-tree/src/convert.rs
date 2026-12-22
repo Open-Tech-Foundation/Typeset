@@ -6,6 +6,7 @@
 //! tags, ranges) are `validate`'s, which every tree passes through however it
 //! was built.
 
+use crate::gaps::{self, GapKind};
 use std::collections::HashMap;
 
 use crate::error::Error;
@@ -231,14 +232,12 @@ impl Fields {
         match self.entries.into_iter().flatten().next() {
             None => Ok(()),
             Some((key, _)) => {
-                let hint = match key.as_str() {
-                    "class" => " (use \"className\")",
-                    "rowSpan" | "rowspan" => " (row spans are not supported yet)",
-                    _ => "",
-                };
-                Err(Error::unsupported(format!(
-                    "property \"{key}\" on <{name}>{hint}"
-                )))
+                let hint = gaps::hint(gaps::GAPS, GapKind::Attribute, &key);
+                Err(
+                    Error::unsupported(format!("property \"{key}\" on <{name}>"))
+                        .with_subject(key)
+                        .with_hint(hint),
+                )
             }
         }
     }
@@ -328,12 +327,9 @@ fn open_node(value: Value) -> Result<Opened, Error> {
                 return Err(Error::unsupported(format!("<{other}> outside <svg>")));
             }
             None => {
-                let hint = match other {
-                    "caption" => " (table captions are not supported yet)",
-                    "col" | "colgroup" => " (table columns are not supported yet)",
-                    _ => "",
-                };
-                return Err(Error::unsupported(format!("tag \"{other}\"{hint}")));
+                return Err(Error::unsupported(format!("tag \"{other}\""))
+                    .with_subject(other)
+                    .with_hint(gaps::hint(gaps::GAPS, GapKind::Tag, other)));
             }
         },
     };

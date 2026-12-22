@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use otf_2d_engine_draw::parse_path;
 use otf_typeset_style::{
-    ComputedStyle, Direction, Display, Position, Styles, VerticalAlign, svg_paint,
+    BlendMode, BorderStyle, ComputedStyle, Direction, Display, Length, ListStyleType, Position,
+    Radius, Styles, TextAlign, TextTransform, VerticalAlign, WhiteSpace, svg_paint,
 };
 use otf_typeset_tree::{
-    Error, ImageSource, Node, NodePath, Paint, Segment, Shape, ShapeKind, Text, Tree, Vector,
+    Error, ImageSource, Node, NodePath, Paint, Segment, Shape, ShapeKind, Tag, Text, Tree, Vector,
 };
 
 /// A box.
@@ -26,6 +27,22 @@ pub(crate) struct BoxNode {
     pub kind: BoxKind,
     /// `absolute` or `fixed`: out of flow.
     pub out_of_flow: bool,
+    /// A `list-item`'s marker, hanging beside it.
+    pub marker: Option<Box<Marker>>,
+}
+
+/// A list item's marker: a box of its own, laid out apart from the item.
+#[derive(Debug)]
+pub(crate) enum Marker {
+    /// Its number, as a one-line paragraph.
+    Text(BoxNode),
+    /// A disc, circle or square, by the style that paints it: a background
+    /// or border in the item's colour.
+    Symbol {
+        style: usize,
+        /// A circle's 1 px line runs along the shape's edge.
+        hollow: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -157,6 +174,13 @@ pub(crate) struct Builder<'a> {
     /// Elements that are links or have an `id`: their inline boxes are
     /// kept, so their areas are known.
     pub anchors: std::collections::HashSet<usize>,
+    /// When checking: the problems met, each skipped so building goes on.
+    /// `None` stops at the first.
+    pub problems: Option<Vec<Error>>,
+    /// The `list-item` counter of each list being read, innermost last:
+    /// `ul` and `ol` start one at 0, each list item adds 1 (HTML's
+    /// `counter-reset: list-item`).
+    counters: Vec<u32>,
 }
 
 /// What one child turns into.
@@ -184,6 +208,26 @@ impl<'a> Builder<'a> {
             numbers,
             next_number: 0,
             anchors: std::collections::HashSet::new(),
+            problems: None,
+            counters: vec![0],
+        }
+    }
+
+    /// A problem, at the current node unless it names its own: kept when
+    /// checking, so the caller goes on without what failed; returned
+    /// otherwise.
+    fn report(&mut self, error: Error) -> Result<(), Error> {
+        let error = if error.path().is_some() {
+            error
+        } else {
+            error.at(&self.path)
+        };
+        match &mut self.problems {
+            Some(problems) => {
+                problems.push(error);
+                Ok(())
+            }
+            None => Err(error),
         }
     }
 
@@ -226,6 +270,7 @@ impl<'a> Builder<'a> {
                     segment: None,
                     kind: BoxKind::Inline(items),
                     out_of_flow: false,
+                    marker: None,
                 })
             }
         })
@@ -244,6 +289,9 @@ impl<'a> Builder<'a> {
                  language until otf-fonts takes one per span)",
                 own.as_deref().unwrap_or("none"),
                 theirs.map_or("no language".to_owned(), |l| format!("\"{l}\"")),
+            ))
+            .with_hint(otf_typeset_style::gaps::layout_hint(
+                "lang on an inline element",
             )));
         }
         let (own, theirs) = (self.style(index).direction, self.style(parent).direction);
@@ -257,6 +305,9 @@ impl<'a> Builder<'a> {
                  supported; set dir on a block)",
                 name(own),
                 name(theirs),
+            ))
+            .with_hint(otf_typeset_style::gaps::layout_hint(
+                "dir on an inline element",
             )));
         }
         Ok(())
@@ -316,6 +367,15 @@ impl<'a> Builder<'a> {
             self.skip_children(node);
             return Ok(Built::None);
         }
+        if style.mix_blend_mode != BlendMode::Normal && style.opacity > 0.0 {
+            self.report(
+                Error::unsupported(
+                    "mix-blend-mode other than normal (2D-Engine composites source-over only)",
+                )
+                .with_subject("mix-blend-mode")
+                .with_hint(otf_typeset_style::gaps::layout_hint("mix-blend-mode")),
+            )?;
+        }
         let id = self.id();
         let make = |kind, out_of_flow| BoxNode {
             id,
@@ -324,10 +384,26 @@ impl<'a> Builder<'a> {
             segment: Some(segment.clone()),
             kind,
             out_of_flow,
+            marker: None,
         };
+        let marker = if display == Display::ListItem {
+            self.marker(index)
+        } else {
+            None
+        };
+        let is_list = matches!(node, Node::Element(e) if matches!(e.tag, Tag::Ul | Tag::Ol));
+        if is_list {
+            self.counters.push(0);
+        }
         let kind = match node {
             Node::Image(image) => {
-                let (width, height) = (self.image_size)(index, &image.src)?;
+                let (width, height) = match (self.image_size)(index, &image.src) {
+                    Ok(size) => size,
+                    Err(e) => {
+                        self.report(e)?;
+                        (0.0, 0.0)
+                    }
+                };
                 BoxKind::Image {
                     node: index,
                     width,
@@ -371,17 +447,22 @@ impl<'a> Builder<'a> {
                     {
                         // The line box's top and bottom come out of
                         // layout_spans after every span is placed.
-                        return Err(Error::unsupported(
-                            "vertical-align: top or bottom (align-top, align-bottom)",
-                        ));
+                        self.report(
+                            Error::unsupported(
+                                "vertical-align: top or bottom (align-top, align-bottom)",
+                            )
+                            .with_hint(otf_typeset_style::gaps::layout_hint("align-top")),
+                        )?;
                     }
                     if blocks {
                         // A block inside an inline element: the element
                         // becomes a block, a simplification of CSS's split.
                         self.flow(items, index)
                     } else {
-                        if let Some(parent) = parent {
-                            self.same_paragraph(index, parent)?;
+                        if let Some(parent) = parent
+                            && let Err(e) = self.same_paragraph(index, parent)
+                        {
+                            self.report(e)?;
                         }
                         let mut all = vec![InlineItem::Open {
                             style: index,
@@ -398,7 +479,11 @@ impl<'a> Builder<'a> {
                 }
             },
         };
-        let b = make(kind, out_of_flow);
+        if is_list {
+            self.counters.pop();
+        }
+        let mut b = make(kind, out_of_flow);
+        b.marker = marker;
         if out_of_flow {
             return Ok(Built::Block(b));
         }
@@ -406,9 +491,10 @@ impl<'a> Builder<'a> {
         if atomic && matches!(vertical_align, VerticalAlign::Top | VerticalAlign::Bottom) {
             // The line box's top and bottom come out of layout_spans, after
             // the atom's place on the baseline is fixed.
-            return Err(Error::unsupported(
-                "vertical-align: top or bottom (align-top, align-bottom)",
-            ));
+            self.report(
+                Error::unsupported("vertical-align: top or bottom (align-top, align-bottom)")
+                    .with_hint(otf_typeset_style::gaps::layout_hint("align-top")),
+            )?;
         }
         Ok(match (display, &b.kind) {
             (Display::InlineBlock | Display::Inline, _) => {
@@ -416,6 +502,63 @@ impl<'a> Builder<'a> {
             }
             _ => Built::Block(b),
         })
+    }
+
+    /// Counts a list item and makes its marker, if its style has one.
+    fn marker(&mut self, item: usize) -> Option<Box<Marker>> {
+        let n = match self.counters.last_mut() {
+            Some(n) => {
+                *n = n.saturating_add(1);
+                *n
+            }
+            None => 1,
+        };
+        let kind = self.style(item).list_style_type;
+        if kind == ListStyleType::None {
+            return None;
+        }
+        let style = self.anonymous(item, Display::Block);
+        let Some(text) = kind.text(n) else {
+            let s = self.styles.get_mut(style)?;
+            let hollow = kind == ListStyleType::Circle;
+            if kind != ListStyleType::Square {
+                let round = Radius::Length(Length::Percent(50.0));
+                s.border_top_left_radius = round;
+                s.border_top_right_radius = round;
+                s.border_bottom_right_radius = round;
+                s.border_bottom_left_radius = round;
+            }
+            if hollow {
+                s.border_top_style = BorderStyle::Solid;
+                s.border_right_style = BorderStyle::Solid;
+                s.border_bottom_style = BorderStyle::Solid;
+                s.border_left_style = BorderStyle::Solid;
+            } else {
+                s.background_color = s.color.clone();
+            }
+            return Some(Box::new(Marker::Symbol { style, hollow }));
+        };
+        if let Some(s) = self.styles.get_mut(style) {
+            // CSS Lists 3 §3.2's rules for `::marker`, and no alignment: the
+            // marker's box is as wide as its text.
+            s.white_space = WhiteSpace::Pre;
+            s.text_transform = TextTransform::None;
+            s.text_align = TextAlign::Start;
+        }
+        let id = self.id();
+        Some(Box::new(Marker::Text(BoxNode {
+            id,
+            style,
+            node: None,
+            segment: None,
+            kind: BoxKind::Inline(vec![InlineItem::Text {
+                text,
+                style,
+                slot: None,
+            }]),
+            out_of_flow: false,
+            marker: None,
+        })))
     }
 
     /// A table part's children, which must be the parts it holds: row
@@ -447,6 +590,9 @@ impl<'a> Builder<'a> {
                     "{what} directly in {holder} (Typeset makes no anonymous table boxes)"
                 ))
                 .at(&path)
+                .with_hint(otf_typeset_style::gaps::layout_hint(
+                    "misplaced table content",
+                ))
             };
             if let Node::Text(text) = child {
                 let blank = match text {
@@ -456,7 +602,9 @@ impl<'a> Builder<'a> {
                 if blank {
                     continue;
                 }
-                return Err(misplaced("text", &self.path));
+                let e = misplaced("text", &self.path);
+                self.report(e)?;
+                continue;
             }
             let col_span = match child {
                 Node::Element(e) => e.col_span.unwrap_or(1).max(1),
@@ -479,12 +627,15 @@ impl<'a> Builder<'a> {
                     };
                     if !fits || b.out_of_flow {
                         let what = format!("<{}> with display {display:?}", child.name());
-                        return Err(misplaced(&what, &self.path));
+                        let e = misplaced(&what, &self.path);
+                        self.report(e)?;
+                        continue;
                     }
                     out.push((b, col_span));
                 }
                 Built::Inline(_) => {
-                    return Err(misplaced(&format!("inline <{}>", child.name()), &self.path));
+                    let e = misplaced(&format!("inline <{}>", child.name()), &self.path);
+                    self.report(e)?;
                 }
             }
         }
@@ -493,7 +644,7 @@ impl<'a> Builder<'a> {
 
     /// Reads every paint value and path in an `svg` now, so a bad one fails
     /// with the path of the shape it is on, not when painting.
-    fn check_vector(&self, vector: &Vector) -> Result<(), Error> {
+    fn check_vector(&mut self, vector: &Vector) -> Result<(), Error> {
         let paint = |p: &Paint| -> Result<(), Error> {
             for (name, value) in [("fill", &p.fill), ("stroke", &p.stroke)] {
                 if let Some(text) = value {
@@ -504,18 +655,24 @@ impl<'a> Builder<'a> {
             }
             Ok(())
         };
-        paint(&vector.paint).map_err(|e| e.at(&self.path))?;
+        if let Err(e) = paint(&vector.paint) {
+            self.report(e)?;
+        }
         // Each shape with its path, children numbered among same-named
         // siblings, as validation numbers them.
         let mut stack: Vec<(&Shape, NodePath)> = Vec::new();
         push_shapes(&mut stack, &vector.children, &self.path);
         while let Some((shape, path)) = stack.pop() {
-            paint(&shape.paint).map_err(|e| e.at(&path))?;
+            if let Err(e) = paint(&shape.paint) {
+                self.report(e.at(&path))?;
+            }
             match &shape.kind {
                 ShapeKind::Path { d } => {
-                    parse_path(d).map_err(|why| {
-                        Error::invalid(format!("svg path \"{}\": {why}", short(d))).at(&path)
-                    })?;
+                    if let Err(why) = parse_path(d) {
+                        self.report(
+                            Error::invalid(format!("svg path \"{}\": {why}", short(d))).at(&path),
+                        )?;
+                    }
                 }
                 ShapeKind::Group { children } => push_shapes(&mut stack, children, &path),
                 _ => {}
@@ -545,6 +702,7 @@ impl<'a> Builder<'a> {
                 segment: None,
                 kind: BoxKind::TableGroup(std::mem::take(run)),
                 out_of_flow: false,
+                marker: None,
             });
         };
         for (part, _) in parts {
@@ -685,6 +843,7 @@ impl<'a> Builder<'a> {
             segment: None,
             kind: BoxKind::Inline(items),
             out_of_flow: false,
+            marker: None,
         });
     }
 
@@ -745,6 +904,7 @@ impl<'a> Builder<'a> {
             segment: None,
             kind: BoxKind::Inline(taken),
             out_of_flow: false,
+            marker: None,
         });
     }
 }

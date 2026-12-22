@@ -1,11 +1,13 @@
 //! Pagination (docs/PLAN.md §5): where documents break into pages, what
 //! repeats, and what page placeholders read.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_layout::{
     Content, Fonts, Fragment, LayoutOptions, Pages, Rect, Sides, layout_pages,
 };
-use otf_typeset_style::{Media, Theme, compute};
+use otf_typeset_style::{Base, Media, Theme, compute};
 use otf_typeset_tree::{Error, ErrorCode, Limit, Tree};
 
 const FONT: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -19,7 +21,12 @@ fn fonts() -> Fonts {
 /// Pages with a 200 × 300 page area and these margins.
 fn try_paginate(json: &str, margins: Sides, max_pages: usize) -> Result<Pages, Error> {
     let tree = Tree::from_json(json.as_bytes())?;
-    let styles = compute(&tree, &Theme::new(), Media::new(200.0, 300.0))?;
+    let styles = compute(
+        &tree,
+        &Theme::new(),
+        Base::Tailwind,
+        Media::new(200.0, 300.0),
+    )?;
     layout_pages(
         &tree,
         &styles,

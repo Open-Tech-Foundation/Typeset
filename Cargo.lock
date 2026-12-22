@@ -583,6 +583,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "otf-fonts-bundled"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae304d63294ddc8521996cd24503a89054653013bf3623e6eebf3e9775eef34a"
+dependencies = [
+ "otf-fonts-core",
+]
+
+[[package]]
 name = "otf-fonts-core"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -798,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "otf-typeset"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "otf-2d-engine-color 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "otf-2d-engine-cpu",
@@ -813,14 +822,16 @@ dependencies = [
  "otf-typeset-layout",
  "otf-typeset-style",
  "otf-typeset-tree",
+ "serde_json",
 ]
 
 [[package]]
 name = "otf-typeset-layout"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "otf-2d-engine-draw",
  "otf-fonts",
+ "otf-fonts-bundled",
  "otf-fonts-layout",
  "otf-typeset-style",
  "otf-typeset-tree",
@@ -828,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "otf-typeset-style"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "otf-2d-engine-draw",
  "otf-typeset-tree",
@@ -837,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "otf-typeset-tree"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "png"

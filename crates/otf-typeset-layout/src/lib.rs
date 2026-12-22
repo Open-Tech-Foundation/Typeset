@@ -6,8 +6,8 @@
 //! flow with collapsing margins, inline text through Fonts' rich-text
 //! layout (inline boxes, inline blocks and images on the line), flexbox,
 //! grid, tables, inline SVG, and `relative`, `absolute` and `fixed`
-//! positioning, left to right or right to left (`dir`). Every box is
-//! `box-sizing: border-box`, as Tailwind's preflight makes it.
+//! positioning, left to right or right to left (`dir`), with list markers
+//! beside their items and either `box-sizing`.
 //!
 //! [`layout_pages`] breaks the same layout into pages: between lines
 //! (orphans and widows), blocks, flex column items, grid rows and table
@@ -27,14 +27,14 @@
 //!
 //! ```no_run
 //! use otf_typeset_layout::{Fonts, LayoutOptions, layout};
-//! use otf_typeset_style::{Media, Theme, compute};
+//! use otf_typeset_style::{Base, Media, Theme, compute};
 //! use otf_typeset_tree::Tree;
 //!
 //! let mut fonts = Fonts::new();
 //! fonts.add(std::fs::read("Inter.ttf")?)?;
-//! let tree = Tree::from_json(br##"{"type": "p", "className": "p-4 text-xl",
+//! let tree = Tree::from_json(br##"{"type": "p", "style": {"padding": 16},
 //!     "children": [{"type": "#text", "text": "Hello"}]}"##)?;
-//! let styles = compute(&tree, &Theme::new(), Media::new(400.0, 200.0))?;
+//! let styles = compute(&tree, &Theme::new(), Base::Browser, Media::new(400.0, 200.0))?;
 //! let page = layout(&tree, &styles, &fonts, &LayoutOptions::new(400.0, 200.0))?;
 //! assert_eq!(page.root.children.len(), 1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -43,6 +43,7 @@
 
 mod block;
 mod boxtree;
+mod check;
 mod flex;
 mod fonts;
 mod fragment;
@@ -51,13 +52,12 @@ mod inline;
 mod paginate;
 mod table;
 
-use std::collections::HashMap;
-
 use otf_typeset_style::{ComputedStyle, Position, Styles};
-use otf_typeset_tree::{Error, ImageSource, NodePath, Tree};
+use otf_typeset_tree::{Error, ImageSource, Tree};
 
 use crate::block::{Ctx, Pending, Sizing, place};
 use crate::boxtree::{BoxKind, BoxNode, Builder, InlineItem};
+pub use crate::check::check;
 pub use crate::fonts::{Face, Fonts, Stack};
 pub use crate::fragment::{
     Content, Fragment, InlineBox, InlinePiece, Page, Placeholder, Rect, Sides, SpanDecoration,
@@ -208,18 +208,13 @@ pub(crate) fn run(
 
     let mut page = Fragment::new(page_style, None, sheet);
     {
-        let mut ctx = Ctx {
-            styles: &styles,
-            langs: &langs,
-            anchors: &anchors,
-            fonts: fonts::FontCache::new(fonts),
-            path: NodePath::new(),
-            intrinsic: HashMap::new(),
-            pending: vec![Vec::new()],
-            laid: HashMap::new(),
-            next_placeholder: 0,
-            decorations: Vec::new(),
-        };
+        let mut ctx = Ctx::new(&styles, &langs, &anchors, fonts);
+        // What the styles and fonts decide, before measuring: the checks
+        // `check` reports, stopping at the first.
+        if let Some(root) = &root {
+            let paths = check::node_paths(tree);
+            check::walk(root, &ctx, &paths, &mut Err)?;
+        }
         if fixed_only {
             if let Some(root) = &root {
                 let mut found = Vec::new();

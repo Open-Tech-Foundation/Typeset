@@ -2,7 +2,7 @@
 
 *An [Open Tech Foundation](https://opentechf.org/) project · draft 2026-12-15*
 
-> Lay out a tree of boxes and text, styled with Tailwind classes, into pages
+> Lay out a tree of HTML-like tags, styled with CSS or Tailwind classes, into pages
 > and images: PDF, SVG, PNG, JPEG, WebP, AVIF. Pure Rust, no `unsafe`, no
 > JavaScript, no I/O. Bad input is an error that names the node, never a panic.
 
@@ -22,16 +22,19 @@ write UI.
   floats, no scripting. Full-fidelity layout belongs to the browser project.
 - **Running JS.** The caller evaluates its templates; Typeset receives plain
   data (§3).
-- **Fetching.** Images and fonts arrive as bytes.
+- **Fetching.** Images and fonts arrive as bytes. Typeset never reads
+  system fonts; with the default `bundled-fonts` feature, Noto Sans and its
+  symbol subsets (from `otf-fonts-bundled`, OFL-1.1) are compiled in as a
+  fallback after the caller's fonts, never ahead of them.
 
 ## 2. Decisions
 
 | # | Decision |
 |---|---|
 | D1 | Input is a data tree of four node kinds; tag names only pick default styles. |
-| D2 | Styling is Tailwind v4 utilities in `className`, plus a `style` object for one-off values. No CSS file. |
+| D2 | Styling is CSS properties in a `style` object, over a base stylesheet the options pick: `Base::Browser` (the default, the HTML spec's) or `Base::Tailwind` (its preflight on top). Tailwind v4 utilities in `className` are an optional layer over that core, behind the `tailwind` feature (on by default). No CSS file. |
 | D3 | A `theme` option extends or overrides the default theme (colours, fonts, spacing, breakpoints), like Tailwind's `@theme`. |
-| D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. |
+| D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. Known gaps carry a hint, a supported alternative where there is one; `validate` lists every problem before layout at once, and `docs/SUPPORTED.md` is generated from the same tables. |
 | D5 | Layout: block, inline, flex, simple grid, tables, absolute/fixed. Fragmentation is designed in from the start, not added later. |
 | D6 | `fixed` boxes repeat on every page and are placed on the whole sheet, margins included, so headers and footers sit in the margins. This departs from CSS, where they are placed inside the page area; it is documented. |
 | D7 | Page numbers are placeholders (`<PageNumber/>`, `<PageCount/>`) filled in after pagination. No callbacks into the caller. |
@@ -54,11 +57,14 @@ write UI.
   `polygon` and `g`, styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
   icon sets such as Lucide, which agents use constantly.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
-  tfoot tr th td a img strong em b i u s small sub sup br hr code pre`. Any other tag
-  is an error.
+  tfoot tr th td a img strong em b i u s small sub sup br hr code pre section
+  article header footer nav main aside figure figcaption blockquote address
+  mark`, from the base styles (§4). Any other tag is an error.
 - **`src`:** a key into `resources.images`, or the bytes themselves.
-- **`a href`:** `https://…` becomes a link; `#id` jumps to the node with that
-  `id`.
+- **`a href`:** `https://…`, `mailto:…` and `tel:…` become links, checked
+  for shape (a `mailto:` holds addresses and `?name=value` headers, RFC 6068;
+  a `tel:` a global `+` number or a local one with `phone-context`, RFC 3966);
+  `#id` jumps to the node with that `id`. Other schemes are unsupported.
 - **`dir`:** `"ltr"`, `"rtl"` or `"auto"`, inherited, `ltr` when no node
   sets it. It sets the base direction of the paragraphs inside (and CSS
   `direction`: `text-start`, logical classes such as `ps-*` and `space-x-*`,
@@ -79,6 +85,29 @@ write UI.
 
 ## 4. Styling
 
+**Base styles** (`base`, an option of every output):
+- **`Base::Browser`**, the default: the HTML spec's UA stylesheet (§15.3).
+  Headings are large and bold, paragraphs, lists and quotations have
+  margins, `ul` nests disc, circle and square, `ol` counts, links with an
+  `href` are blue and underlined, and boxes are `content-box`. The page has
+  no margin of its own (margins are a page option). One rule is not the
+  spec's but Chrome's and Firefox's: a `font-family` of exactly `monospace`
+  starts from 13 px, and sizes that only follow their parent's (`em`, `%`,
+  none) scale by 13/16 with it.
+- **`Base::Tailwind`**: Tailwind's preflight over it, which its classes are
+  written for: no margins or list markers, `border-box`, 0 px solid borders.
+- In both, a page never breaks right after a heading, and `th` takes an
+  alignment set above it, as browsers have it.
+
+**The CSS core** is every property in `docs/SUPPORTED.md`, in `style`
+objects. It is complete without Tailwind: with the `tailwind` feature off,
+a non-empty `className` is `ERR_TYPESET_UNSUPPORTED` with a hint. CI builds
+and tests that (`tsr test:css`).
+
+**List markers** hang outside the item (`list-style-position: inside` is
+unsupported): bullets are shapes at the size and place Chrome draws them,
+numbers (decimal, alpha, roman) are text ending a space before the item.
+
 **Tailwind v4 subset:**
 - **Layout:** `block flex grid inline inline-block hidden`, `relative absolute
   fixed`, `inset-*`, `overflow-hidden`.
@@ -93,7 +122,11 @@ write UI.
   `break-words`.
 - **SVG:** `fill-*`, `stroke-*` (colour and width); an `svg`'s
   presentation attributes sit under every class, as in browsers.
-- **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `from/via/to-*`),
+- **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `bg-radial` with
+  `/srgb`, `/oklab` and arbitrary shape, size and `at` position,
+  `from/via/to-*`; `bg-conic` is unsupported), the table `display` values
+  (`table`, `table-row`, `table-cell` and the row groups; not
+  `table-caption`, `table-column` or `inline-table`),
   `opacity-*`, `shadow-*`, `rotate-* scale-* translate-*`,
   `mix-blend-*`, `object-contain/cover`.
 - **Print:** `break-before-* break-after-* break-inside-*`.
@@ -103,13 +136,41 @@ write UI.
   modifier (`text-green-600/20`) are supported.
 - Breakpoint variants (`md:`, `lg:`) are checked against the page or image
   width, and `print:` always applies.
-- `hover:`, `focus:`, `dark:` and the other state variants are errors (D4).
+- `dark:` applies when the `color_scheme` option is `Dark` (default
+  `Light`), the core's `prefers-color-scheme`. The scheme sets no colour
+  itself, and the image background stays what its option says.
+- `hover:`, `focus:` and the other state variants are errors (D4).
 - Units: CSS px (1/96 in) and `rem` = 16 px; the default spacing step is
   0.25 rem.
 
 **Checked against Tailwind:** a committed fixture maps each supported class to
 the CSS that Tailwind v4 generates for it. The fixture is produced by a dev-only
 script; neither Tailwind nor Node is needed at build or run time.
+
+**Hints, validation and the reference:**
+- Every known gap is in a table with a hint: tags and attributes in
+  `otf-typeset-tree`, classes, variants, `style` properties and what only
+  layout refuses in `otf-typeset-style`. Errors carry the hint, render
+  errors included.
+- `validate` runs every check the tree, its computed styles, the images
+  and the fonts decide, in the order rendering makes them, but collects
+  every problem instead of stopping: options, styles, images, then what
+  layout checks before measuring (table structure and collapsed borders,
+  an inline element's `lang` and `dir`, `vertical-align` on inline boxes,
+  `mix-blend-*`, SVG paint and paths, text with no font). The first
+  diagnostic is always the error a render returns. A test replays the
+  fuzz corpus to keep them in step, and the render fuzz target asserts it.
+- Only what needs the layout itself is left to rendering:
+  - more pages than `max_pages`;
+  - an `#id` link whose target lands on no page (a `hidden` element, say).
+
+  When `validate` finds nothing, rendering fails only for these (or when
+  an output writer does).
+- `docs/SUPPORTED.md`, `docs/supported.json` and `docs/tree.schema.json`
+  are generated from the engine's tables, the class list by probing the
+  class parser itself; `tsr ci` fails when they are stale, and `tsr
+  reference:tailwind` fails if they list a class Tailwind does not
+  generate.
 
 ## 5. Layout and pagination
 
@@ -156,7 +217,12 @@ script; neither Tailwind nor Node is needed at build or run time.
   pages alternate from there. A blank page holds the `fixed` boxes and
   nothing else, and counts for `<PageNumber/>`, `<PageCount/>` and
   `max_pages`.
-- **Pages:** page size and margins are render options. `fixed` boxes repeat on
+- **Pages:** page size and margins are render options. Sizes are the CSS
+  Paged Media 3 §7.1 keywords (A5, A4, A3, B5, B4, JIS-B5, JIS-B4, letter,
+  legal, ledger, upright as the spec gives them) or a width and height in
+  px, pt, mm or inches; `landscape()` and `portrait()` turn them, as
+  `size: A4 landscape` does, and turning twice is turning once. A side
+  that is zero, negative or not finite is `ERR_TYPESET_INVALID`. `fixed` boxes repeat on
   every page (D6), and page placeholders are filled in after all pages are
   known (D7).
 - **How:** the flow is laid out once at the page area's width, then cut into
@@ -183,7 +249,7 @@ script; neither Tailwind nor Node is needed at build or run time.
 
 | Function | Output |
 |---|---|
-| `render_pdf(tree, options)` | Pages via `PdfWriter::add_scene`. Also: links, `#id` jumps, bookmarks from `h1`–`h6`, metadata (title, author, `lang`) |
+| `render_pdf(tree, options)` | Pages via `PdfWriter::add_scene`. Also: links (`https:`, `mailto:`, `tel:`), `#id` jumps, bookmarks from `h1`–`h6`, metadata (title, author, subject, keywords, `lang`) |
 | `render_svg(tree, options)` | One page as an SVG string: paths, gradients, clips, opacity and blend groups; images as data URIs; text as glyph outlines |
 | `render_image(tree, options)` | One page at `width × height`; PNG, JPEG, WebP or AVIF through otf-pixels; a device-pixel ratio option |
 | `render_scenes(tree, options)` | The page scenes, for callers that draw or write them themselves |
@@ -207,7 +273,7 @@ writer allows it.
 ```
 otf-typeset-tree    node types, node paths, limits, JSON reader, the shared
                     error and path types
-otf-typeset-style   class parser, Tailwind table, theme, computed styles
+otf-typeset-style   base styles, CSS properties, theme, computed styles; feature: tailwind (classes)
 otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
 otf-typeset         painting into Scene; features: pdf, svg, raster
 ```
@@ -222,7 +288,9 @@ two apart means a Tailwind update never touches the contract crate.
 (feature `svg`), `otf-pdf` 0.4+ with `write` (feature `pdf`). Nothing else at
 run time. `otf-pdf` reads compressed streams with `otf-compress`, whose Brotli
 decoder brings `alloc-no-stdlib` (BSD-3-Clause): `deny.toml` allows that
-licence for that one crate, as Fonts does.
+licence for that one crate, as Fonts does. The default `bundled-fonts` feature adds
+`otf-fonts-bundled`, whose Noto fonts are OFL-1.1 font data: `deny.toml`
+allows that licence for that crate only, as Fonts does.
 
 **Where the 2D-Engine crates come from:**
 - `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.3.0; use
@@ -241,6 +309,7 @@ licence for that one crate, as Fonts does.
 | 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core` 0.7, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
 | 2D-Engine | The CPU renderer filled an even-odd path solid across whole 256 px tiles inside it. *Done:* fixed in 0.3.0. Border rings stay one non-zero path, because the same path clips multi-coloured borders and clips are non-zero (D-73) | T4 |
 | 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
+| 2D-Engine | **Compositing in sRGB, as browsers do.** The CPU renderer composites in linear light (D-71 decodes even gradient colours to it), so translucent fills come out lighter than in Chrome: white at 60 % over black is 203 in Typeset's PNG, 153 in Chrome. Solid colours, `opacity-*` and gradients to `transparent` alike; SVG and PDF output are unaffected. Needs an sRGB compositing mode for the raster output; `translucent_fills_composite_as_in_browsers` is the ignored test that tracks it | — |
 | Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); spacing at each line's start and end for an inline box broken across lines, for `box-decoration-clone`; and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
 | 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |

@@ -14,12 +14,12 @@
 use std::ops::Range;
 
 use otf_typeset_style::{
-    BorderCollapse, BorderStyle, Color, ComputedStyle, Direction, Display, Size, TableLayout,
-    VerticalAlign,
+    BorderCollapse, BorderStyle, Color, ComputedStyle, Direction, Display, Length, Size,
+    TableLayout, VerticalAlign,
 };
 use otf_typeset_tree::Error;
 
-use crate::block::{Ctx, Sizing, definite, len, place};
+use crate::block::{Ctx, Sizing, definite, definite_box, len, place};
 use crate::boxtree::{BoxKind, BoxNode};
 use crate::fragment::{Content, Fragment, Rect, TableBorder};
 
@@ -178,6 +178,19 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let style = self.style(b.style);
         style.border_collapse == BorderCollapse::Collapse
             && (matches!(b.kind, BoxKind::Table(_)) || style.display == Display::TableCell)
+    }
+
+    /// For a collapsing table: resolves its borders as layout will, for
+    /// the styles it refuses there (dashed and dotted lines).
+    pub(crate) fn check_collapsed(&self, table: &'b BoxNode) -> Result<(), Error> {
+        let BoxKind::Table(parts) = &table.kind else {
+            return Ok(());
+        };
+        if self.style(table.style).border_collapse != BorderCollapse::Collapse {
+            return Ok(());
+        }
+        let (rows, groups, ncols) = self.rows(parts);
+        self.resolve_lines(table, &rows, &groups, ncols).map(|_| ())
     }
 
     /// Rows in display order (the first header group first, the first
@@ -350,7 +363,10 @@ impl<'a, 'b> Ctx<'a, 'b> {
         if styled.any(|e| matches!(e.style, BorderStyle::Dashed | BorderStyle::Dotted)) {
             return Err(Error::unsupported(
                 "dashed or dotted borders in a collapsing table (border-collapse: collapse)",
-            ));
+            )
+            .with_hint(otf_typeset_style::gaps::layout_hint(
+                "dashed or dotted collapsed borders",
+            )));
         }
         Ok(lines)
     }
@@ -370,7 +386,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
         for row in rows {
             for &(cell, col, span) in &row.cells {
                 let (mut cmin, mut cmax) = self.intrinsic(cell)?;
-                let specified = definite(self.style(cell.style).width, width);
+                let specified = self.cell_width(cell, width);
                 if let Some(w) = specified {
                     cmin = cmin.max(w);
                     cmax = cmin.max(w);
@@ -698,12 +714,28 @@ impl<'a, 'b> Ctx<'a, 'b> {
         })
     }
 
+    /// A cell's own `width`, as a border-box width. A percentage is a share
+    /// of the table, padding and borders included, whatever `box-sizing`.
+    fn cell_width(&self, cell: &BoxNode, base: Option<f32>) -> Option<f32> {
+        let style = self.style(cell.style);
+        if matches!(style.width, Size::Length(Length::Percent(_))) {
+            return definite(style.width, base);
+        }
+        let (pad, bord) = self.frame(cell, 0.0);
+        definite_box(
+            style,
+            style.width,
+            base,
+            pad.horizontal() + bord.horizontal(),
+        )
+    }
+
     /// `table-layout: fixed`: the first row's widths, the rest shared.
     fn fixed_columns(&self, rows: &[Row<'b>], ncols: usize, assignable: f32) -> Vec<f32> {
         let mut cols: Vec<Option<f32>> = vec![None; ncols];
         if let Some(first) = rows.first() {
             for &(cell, col, span) in &first.cells {
-                if let Some(w) = definite(self.style(cell.style).width, Some(assignable)) {
+                if let Some(w) = self.cell_width(cell, Some(assignable)) {
                     let each = w / span as f32;
                     for c in cols.get_mut(col..col + span).into_iter().flatten() {
                         *c = Some(each);

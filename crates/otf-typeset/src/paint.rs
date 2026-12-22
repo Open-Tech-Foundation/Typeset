@@ -25,8 +25,9 @@ use otf_fonts::FaceId;
 use otf_typeset_layout::{Content, Face, Fragment, InlineBox, Rect, Sides, TableBorder, Text};
 use otf_typeset_style::{
     BackgroundImage, BlendMode as CssBlend, BorderStyle, Color, ComputedStyle, DecorationStyle,
-    DecorationThickness, Display, GradientDirection, Interpolation, Length, LinearGradient,
-    Overflow, Radius, ZIndex, svg_paint,
+    DecorationThickness, Display, GradientDirection, GradientStop, Interpolation, Length,
+    LinearGradient, Overflow, PositionAxis, RadialExtent, RadialGradient, RadialShape, RadialSize,
+    Radius, ZIndex, svg_paint,
 };
 use otf_typeset_tree::{Error, LineCap, LineJoin, Paint as TreePaint, Shape, ShapeKind, Vector};
 
@@ -383,8 +384,10 @@ impl Painter<'_, '_> {
         }
         if style.mix_blend_mode != CssBlend::Normal {
             return Err(Error::unsupported(
-                "mix-blend-mode other than normal (2D-Engine 0.2 composites source-over only)",
-            ));
+                "mix-blend-mode other than normal (2D-Engine composites source-over only)",
+            )
+            .with_subject("mix-blend-mode")
+            .with_hint(otf_typeset_style::gaps::layout_hint("mix-blend-mode")));
         }
         // Transforms, about the box's centre (`origin-center`).
         let inner = if transformed(&style) {
@@ -545,6 +548,9 @@ impl Painter<'_, '_> {
                 outer,
             )?;
         }
+        if let Some(marker) = &frag.marker {
+            self.plain(marker, outer, x, y)?;
+        }
         let in_flex = style.display == Display::Flex;
         for child in &frag.children {
             let (context, _) = self.stacking(child, in_flex);
@@ -627,24 +633,260 @@ impl Painter<'_, '_> {
                 .fill(FillRule::NonZero, outer, &solid(color), &area)
                 .map_err(encode)?;
         }
-        if let BackgroundImage::Linear(gradient) = &style.background_image {
-            // Positioned on the padding box, painted over the border box.
-            let b = &frag.border;
-            let paint = self.gradient(
-                gradient,
-                &style.color,
-                x + b.left,
-                y + b.top,
-                (w - b.left - b.right).max(0.0),
-                (h - b.top - b.bottom).max(0.0),
-            )?;
-            if let Some(paint) = paint {
-                self.sb
-                    .fill(FillRule::NonZero, outer, &paint, &area)
-                    .map_err(encode)?;
+        // Positioned on the padding box, painted over the border box.
+        let b = &frag.border;
+        self.background_image(
+            style,
+            x + b.left,
+            y + b.top,
+            (w - b.left - b.right).max(0.0),
+            (h - b.top - b.bottom).max(0.0),
+            &area,
+            outer,
+        )
+    }
+
+    /// Fills `area` with `style`'s gradient, laid over the gradient box at
+    /// (`x`, `y`), `w` × `h`.
+    #[allow(clippy::too_many_arguments)]
+    fn background_image(
+        &mut self,
+        style: &ComputedStyle,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        area: &Path,
+        outer: Affine,
+    ) -> Result<(), Error> {
+        let (paint, shape) = match &style.background_image {
+            BackgroundImage::None => return Ok(()),
+            BackgroundImage::Linear(g) => match self.gradient(g, &style.color, x, y, w, h)? {
+                Some(paint) => (paint, Affine::IDENTITY),
+                None => return Ok(()),
+            },
+            BackgroundImage::Radial(g) => match self.radial(g, &style.color, x, y, w, h)? {
+                Some(drawn) => drawn,
+                None => return Ok(()),
+            },
+        };
+        // An ellipse is a circle under `shape`; the area goes in with the
+        // inverse, so it lands where it was.
+        let area = match shape.inverse() {
+            Some(inverse) if shape != Affine::IDENTITY => area.transformed(inverse),
+            _ => area.clone(),
+        };
+        self.sb
+            .fill(FillRule::NonZero, shape.then(outer), &paint, &area)
+            .map_err(encode)
+    }
+
+    /// A `radial-gradient()` over the box at (`x`, `y`), `w` × `h` (CSS
+    /// Images 3 §3.2): its paint, and the transform that stretches its
+    /// circle into an ellipse.
+    #[allow(clippy::too_many_arguments)]
+    fn radial(
+        &mut self,
+        g: &RadialGradient,
+        current: &Color,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) -> Result<Option<(Paint, Affine)>, Error> {
+        let axis = |a: PositionAxis, size: f32| {
+            let offset = px(a.offset, size);
+            if a.from_end { size - offset } else { offset }
+        };
+        let (cx, cy) = (axis(g.center.x, w), axis(g.center.y, h));
+        // Distances to the sides, and the corners as offsets from the centre.
+        let (left, right, top, bottom) = (cx.abs(), (w - cx).abs(), cy.abs(), (h - cy).abs());
+        let corners = [(left, top), (right, top), (left, bottom), (right, bottom)];
+        let hypot = |(a, b): (f32, f32)| (a * a + b * b).sqrt();
+        let pick = |farthest: bool| {
+            let mut best = corners[0];
+            for c in corners {
+                let better = if farthest {
+                    hypot(c) > hypot(best)
+                } else {
+                    hypot(c) < hypot(best)
+                };
+                if better {
+                    best = c;
+                }
+            }
+            best
+        };
+        let sides = |farthest: bool| {
+            if farthest {
+                (left.max(right), top.max(bottom))
+            } else {
+                (left.min(right), top.min(bottom))
+            }
+        };
+        let (rx, ry) = match (g.shape, g.size) {
+            (_, RadialSize::Radius(r)) => {
+                let r = px(r, w);
+                (r, r)
+            }
+            (_, RadialSize::Radii(a, b)) => (px(a, w), px(b, h)),
+            (RadialShape::Circle, RadialSize::Extent(e)) => {
+                let r = match e {
+                    RadialExtent::ClosestSide => left.min(right).min(top).min(bottom),
+                    RadialExtent::FarthestSide => left.max(right).max(top).max(bottom),
+                    RadialExtent::ClosestCorner => hypot(pick(false)),
+                    RadialExtent::FarthestCorner => hypot(pick(true)),
+                };
+                (r, r)
+            }
+            (RadialShape::Ellipse, RadialSize::Extent(e)) => match e {
+                RadialExtent::ClosestSide => sides(false),
+                RadialExtent::FarthestSide => sides(true),
+                // Through the corner, with the aspect ratio of the
+                // matching side size.
+                RadialExtent::ClosestCorner | RadialExtent::FarthestCorner => {
+                    let farthest = e == RadialExtent::FarthestCorner;
+                    let (sx, sy) = sides(farthest);
+                    let (dx, dy) = pick(farthest);
+                    if sx <= 0.0 || sy <= 0.0 {
+                        (0.0, 0.0)
+                    } else {
+                        let k = sx / sy;
+                        let ry = ((dx / k).powi(2) + dy * dy).sqrt();
+                        (k * ry, ry)
+                    }
+                }
+            },
+        };
+        if g.stops.is_empty() {
+            return Ok(None);
+        }
+        // A shape with no size paints as its last colour (CSS Images 3
+        // §3.2.3), as a zero-height ellipse does and as near as matters for
+        // the others.
+        if rx <= 0.01 || ry <= 0.01 || !rx.is_finite() || !ry.is_finite() {
+            let last = g.stops.last().map(|s| &s.color);
+            let color = last
+                .and_then(|c| ink(c, current))
+                .unwrap_or(EngineColor::TRANSPARENT);
+            return Ok(Some((solid(color), Affine::IDENTITY)));
+        }
+        // The gradient ray runs right from the centre; stops past 100% go
+        // further out, so the circle grows to reach the last one.
+        let stops = self.stops(&g.stops, g.interpolation, current, rx, true)?;
+        let Some((stops, reach)) = stops else {
+            return Ok(None);
+        };
+        let center = Point::new(f64::from(x + cx), f64::from(y + cy));
+        let paint = Paint::RadialGradient {
+            center,
+            radius: f64::from(rx * reach),
+            focal: None,
+            stops,
+            extend: Extend::Pad,
+        };
+        let shape = if (ry - rx).abs() <= f32::EPSILON * rx {
+            Affine::IDENTITY
+        } else {
+            let c = Vec2::new(center.x, center.y);
+            Affine::translate(-c)
+                .then(Affine::scale_non_uniform(1.0, f64::from(ry / rx)))
+                .then(Affine::translate(c))
+        };
+        Ok(Some((paint, shape)))
+    }
+
+    /// A gradient's stops along a ray `length` px long (CSS Images 3
+    /// §3.5.3). With `stretch`, stops past the ray's end stretch it: the
+    /// second value is how far (at least 1), and positions are fractions of
+    /// that reach; without, they are clamped to the end.
+    fn stops(
+        &mut self,
+        list: &[GradientStop],
+        interpolation: Interpolation,
+        current: &Color,
+        length: f32,
+        stretch: bool,
+    ) -> Result<Option<(otf_2d_engine_scene::StopsRef, f32)>, Error> {
+        let n = list.len();
+        if n == 0 {
+            return Ok(None);
+        }
+        let mut pos: Vec<Option<f32>> = list
+            .iter()
+            .map(|s| s.position.map(|p| px(p, length) / length.max(f32::EPSILON)))
+            .collect();
+        if let Some(first) = pos.first_mut()
+            && first.is_none()
+        {
+            *first = Some(0.0);
+        }
+        if let Some(last) = pos.last_mut()
+            && last.is_none()
+        {
+            *last = Some(1.0);
+        }
+        let mut max = f32::NEG_INFINITY;
+        for p in pos.iter_mut().flatten() {
+            max = max.max(*p);
+            *p = max;
+        }
+        let mut i = 0;
+        while i < n {
+            if pos.get(i).copied().flatten().is_none() {
+                let start_i = i - 1;
+                let mut end_i = i;
+                while pos.get(end_i).copied().flatten().is_none() {
+                    end_i += 1;
+                }
+                let a = pos.get(start_i).copied().flatten().unwrap_or(0.0);
+                let b = pos.get(end_i).copied().flatten().unwrap_or(1.0);
+                let steps = (end_i - start_i) as f32;
+                for k in i..end_i {
+                    if let Some(p) = pos.get_mut(k) {
+                        *p = Some(a + (b - a) * (k - start_i) as f32 / steps);
+                    }
+                }
+                i = end_i;
+            }
+            i += 1;
+        }
+        let reach = if stretch {
+            pos.last().copied().flatten().unwrap_or(1.0).max(1.0)
+        } else {
+            1.0
+        };
+        let colors: Vec<EngineColor> = list
+            .iter()
+            .map(|s| ink(&s.color, current).unwrap_or(EngineColor::TRANSPARENT))
+            .collect();
+        let mut stops = Vec::new();
+        for k in 0..n {
+            let (Some(Some(p)), Some(color)) = (pos.get(k), colors.get(k)) else {
+                continue;
+            };
+            let p = p / reach;
+            stops.push(ColorStop::new(p.clamp(0.0, 1.0), *color));
+            // Oklab is not a space the engine blends in: steps along the
+            // way, blended here, make the gradient follow it.
+            if interpolation == Interpolation::Oklab
+                && let (Some(Some(q)), Some(next)) = (pos.get(k + 1), colors.get(k + 1))
+                && q / reach > p
+            {
+                let q = q / reach;
+                const STEPS: u32 = 16;
+                for step in 1..STEPS {
+                    let t = step as f32 / STEPS as f32;
+                    let at = p + (q - p) * t;
+                    stops.push(ColorStop::new(
+                        at.clamp(0.0, 1.0),
+                        oklab_mix(*color, *next, t),
+                    ));
+                }
             }
         }
-        Ok(())
+        let stops = self.sb.intern_stops(&stops).map_err(encode)?;
+        Ok(Some((stops, reach)))
     }
 
     /// A `linear-gradient()` over the box at (`x`, `y`), `w` × `h` (CSS
@@ -691,80 +933,12 @@ impl Painter<'_, '_> {
             f64::from(cy - c * length / 2.0),
         );
 
-        // Stop positions (CSS Images 3 §3.5.3).
-        let n = g.stops.len();
-        if n == 0 {
+        // Stop positions (CSS Images 3 §3.5.3). A linear gradient's line
+        // stays put: stops past its end are clamped to it.
+        let Some((stops, _)) = self.stops(&g.stops, g.interpolation, current, length, false)?
+        else {
             return Ok(None);
-        }
-        let mut pos: Vec<Option<f32>> = g
-            .stops
-            .iter()
-            .map(|s| s.position.map(|p| px(p, length) / length.max(f32::EPSILON)))
-            .collect();
-        if let Some(first) = pos.first_mut()
-            && first.is_none()
-        {
-            *first = Some(0.0);
-        }
-        if let Some(last) = pos.last_mut()
-            && last.is_none()
-        {
-            *last = Some(1.0);
-        }
-        let mut max = f32::NEG_INFINITY;
-        for p in pos.iter_mut().flatten() {
-            max = max.max(*p);
-            *p = max;
-        }
-        let mut i = 0;
-        while i < n {
-            if pos.get(i).copied().flatten().is_none() {
-                let start_i = i - 1;
-                let mut end_i = i;
-                while pos.get(end_i).copied().flatten().is_none() {
-                    end_i += 1;
-                }
-                let a = pos.get(start_i).copied().flatten().unwrap_or(0.0);
-                let b = pos.get(end_i).copied().flatten().unwrap_or(1.0);
-                let steps = (end_i - start_i) as f32;
-                for k in i..end_i {
-                    if let Some(p) = pos.get_mut(k) {
-                        *p = Some(a + (b - a) * (k - start_i) as f32 / steps);
-                    }
-                }
-                i = end_i;
-            }
-            i += 1;
-        }
-        let colors: Vec<EngineColor> = g
-            .stops
-            .iter()
-            .map(|s| ink(&s.color, current).unwrap_or(EngineColor::TRANSPARENT))
-            .collect();
-        let mut stops = Vec::new();
-        for k in 0..n {
-            let (Some(Some(p)), Some(color)) = (pos.get(k), colors.get(k)) else {
-                continue;
-            };
-            stops.push(ColorStop::new(p.clamp(0.0, 1.0), *color));
-            // Oklab is not a space the engine blends in: steps along the
-            // way, blended here, make the gradient follow it.
-            if g.interpolation == Interpolation::Oklab
-                && let (Some(Some(q)), Some(next)) = (pos.get(k + 1), colors.get(k + 1))
-                && q > p
-            {
-                const STEPS: u32 = 16;
-                for step in 1..STEPS {
-                    let t = step as f32 / STEPS as f32;
-                    let at = p + (q - p) * t;
-                    stops.push(ColorStop::new(
-                        at.clamp(0.0, 1.0),
-                        oklab_mix(*color, *next, t),
-                    ));
-                }
-            }
-        }
-        let stops = self.sb.intern_stops(&stops).map_err(encode)?;
+        };
         Ok(Some(Paint::LinearGradient {
             start,
             end,
@@ -1343,13 +1517,7 @@ impl Painter<'_, '_> {
                     .fill(FillRule::NonZero, outer, &solid(color), &area)
                     .map_err(encode)?;
             }
-            if let BackgroundImage::Linear(g) = &style.background_image
-                && let Some(paint) = self.gradient(g, &style.color, x, y, w, h)?
-            {
-                self.sb
-                    .fill(FillRule::NonZero, outer, &paint, &area)
-                    .map_err(encode)?;
-            }
+            self.background_image(&style, x, y, w, h, &area, outer)?;
             let sides = Sides {
                 left: if piece.left { b.border.left } else { 0.0 },
                 right: if piece.right { b.border.right } else { 0.0 },

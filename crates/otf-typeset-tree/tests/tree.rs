@@ -218,7 +218,7 @@ fn errors_name_the_node_by_path() {
         error(
             r##"{ "type": "div", "id": "invoice", "children": [{ "type": "p", "class": "x" }] }"##
         ),
-        r##"ERR_TYPESET_UNSUPPORTED: property "class" on <p> (use "className") at div#invoice > p[1]"##
+        r##"ERR_TYPESET_UNSUPPORTED: property "class" on <p> at div#invoice > p[1]. Hint: Use `className`."##
     );
     // Shapes have paths too.
     assert_eq!(
@@ -238,15 +238,15 @@ fn errors_name_the_node_by_path() {
 #[test]
 fn the_first_error_in_document_order_wins() {
     assert_eq!(
-        error(r##"{ "type": "div", "children": [{ "type": "aside" }, { "type": "nav" }] }"##),
-        r##"ERR_TYPESET_UNSUPPORTED: tag "aside" at div > aside[1]"##
+        error(r##"{ "type": "div", "children": [{ "type": "dialog" }, { "type": "menu" }] }"##),
+        r##"ERR_TYPESET_UNSUPPORTED: tag "dialog" at div > dialog[1]. Hint: Send only the content to draw: a tree of `div`, `p`, `span` and the other supported tags. Styles go in `className` or `style`."##
     );
 }
 
 #[test]
 fn unsupported_input_is_refused_never_dropped() {
     for (json, message) in [
-        (r##"{ "type": "section" }"##, r##"tag "section""##),
+        (r##"{ "type": "form" }"##, r##"tag "form""##),
         (r##"{ "type": "Div" }"##, r##"tag "Div""##),
         (
             r##"{ "type": "path", "d": "M0 0" }"##,
@@ -838,26 +838,96 @@ fn table_parts_not_yet_supported_are_errors() {
     for (json, message) in [
         (
             r#"{"type": "table", "children": [{"type": "caption"}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: tag \"caption\" (table captions are not supported yet) at table > caption[1]",
+            "ERR_TYPESET_UNSUPPORTED: tag \"caption\" at table > caption[1]",
         ),
         (
             r#"{"type": "table", "children": [{"type": "colgroup", "children": [{"type": "col"}]}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: tag \"colgroup\" (table columns are not supported yet) at table > colgroup[1]",
+            "ERR_TYPESET_UNSUPPORTED: tag \"colgroup\" at table > colgroup[1]",
         ),
         (
             r#"{"type": "table", "children": [{"type": "col"}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: tag \"col\" (table columns are not supported yet) at table > col[1]",
+            "ERR_TYPESET_UNSUPPORTED: tag \"col\" at table > col[1]",
         ),
         (
             r#"{"type": "tr", "children": [{"type": "td", "rowSpan": 2}]}"#,
-            "ERR_TYPESET_UNSUPPORTED: property \"rowSpan\" on <td> (row spans are not supported yet) at tr > td[1]",
+            "ERR_TYPESET_UNSUPPORTED: property \"rowSpan\" on <td> at tr > td[1]",
         ),
         (
             r#"{"type": "th", "rowspan": 2}"#,
-            "ERR_TYPESET_UNSUPPORTED: property \"rowspan\" on <th> (row spans are not supported yet) at th",
+            "ERR_TYPESET_UNSUPPORTED: property \"rowspan\" on <th> at th",
         ),
     ] {
         let e = Tree::from_json(json.as_bytes()).unwrap_err();
-        assert_eq!(e.to_string(), message);
+        let hint = e.hint().unwrap_or_else(|| panic!("no hint: {e}"));
+        assert!(hint.contains("not supported yet"), "{hint}");
+        assert_eq!(e.to_string(), format!("{message}. Hint: {hint}"));
+        assert!(
+            e.subject()
+                .is_some_and(|s| message.contains(&format!("\"{s}\""))),
+            "{e}"
+        );
     }
+}
+
+#[test]
+fn mailto_and_tel_links_are_checked() {
+    let link = |href: &str| Href::parse(href);
+    for good in [
+        "mailto:billing@opentechf.org",
+        "mailto:a@x.org,b@y.example?subject=Invoice%2042&body=Hi",
+        "MAILTO:a%40x.org",
+        "mailto:user@[192.0.2.1]",
+        "tel:+1-555-0100",
+        "tel:+44(20)7946.0958",
+        "tel:+1-555-0100;ext=42",
+        "tel:7946-0958;phone-context=+44-20",
+        "TEL:+4930123456",
+    ] {
+        assert_eq!(link(good), Ok(Href::Url(good.into())), "{good}");
+    }
+    for (bad, why) in [
+        ("mailto:", "no address"),
+        ("mailto:?subject=x", "no address"),
+        ("mailto:billing", "no @"),
+        ("mailto:@x.org", "is not an address"),
+        ("mailto:a@", "is not an address"),
+        ("mailto:a@-x.org", "is not a domain"),
+        ("mailto:a@x..org", "is not a domain"),
+        ("mailto:a b@x.org", "must be percent-encoded"),
+        ("mailto:a@x.org?subject", "has no ="),
+        ("mailto:a@x.org?=x", "has no name"),
+        ("mailto:a@x.org%2", "two hex digits"),
+        ("tel:", "is not a phone number"),
+        ("tel:+", "is not a phone number"),
+        ("tel:+1 555 0100", "must be percent-encoded"),
+        ("tel:+1-555-CALL", "is not a phone number"),
+        ("tel:555-0100", "without a phone-context"),
+        ("tel:555;phone-context=", "an empty phone-context"),
+        ("tel:+1555;=x", "has no name"),
+    ] {
+        let e = link(bad).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Invalid, "{bad}: {e}");
+        let text = e.to_string();
+        assert!(
+            text.contains(&format!("href \"{bad}\"")) && text.contains(why),
+            "{bad}: {text}"
+        );
+    }
+    // Other schemes stay unsupported.
+    for other in ["sms:+15550100", "ftp://x.org", "http://x.org", "data:,x"] {
+        assert_eq!(
+            link(other).unwrap_err().code(),
+            ErrorCode::Unsupported,
+            "{other}"
+        );
+    }
+    // Through JSON, with the node's path.
+    let tree = Tree::from_json(
+        br##"{ "type": "p", "children": [{ "type": "a", "href": "mailto:a@x.org" }] }"##,
+    );
+    assert!(tree.is_ok());
+    let e =
+        Tree::from_json(br##"{ "type": "p", "children": [{ "type": "a", "href": "tel:12" }] }"##)
+            .unwrap_err();
+    assert!(e.to_string().ends_with("at p > a[1]"), "{e}");
 }

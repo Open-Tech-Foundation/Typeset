@@ -7,7 +7,7 @@
     clippy::indexing_slicing
 )]
 
-use otf_typeset::Resources;
+use otf_typeset::{Base, ColorScheme, Resources};
 
 pub const FONT: &[u8] = include_bytes!("../fonts/Cantarell-VF.otf");
 
@@ -603,13 +603,207 @@ pub fn icon_sheet() -> String {
 }
 
 /// Every golden document: its name, JSON and page size.
-pub fn cases() -> Vec<(&'static str, String, f32, f32)> {
+/// Radial gradients: Tailwind's `bg-radial` with each kind of shape, size,
+/// centre and blending space, and a `style` object with stops past the end.
+/// Every stop is opaque: translucent fills composite in linear light here
+/// and in sRGB in browsers (docs/PLAN.md §8), which `tsr svg:check` would
+/// measure instead of the gradients.
+pub const RADIAL_GRADIENTS: &str = r##"{"type": "div", "className": "grid h-full w-full grid-cols-3 gap-4 bg-slate-950 p-6",
+  "children": [
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial from-sky-400 to-indigo-900 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "bg-radial"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial/srgb from-sky-400 to-indigo-900 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "bg-radial/srgb"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial-[circle_at_top_left] from-amber-300 via-rose-500 to-violet-900 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "circle at top left"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial-[closest-side] from-emerald-200 from-20% to-emerald-800 to-90% p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "closest-side, 20% to 90%"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-radial-[ellipse_at_bottom] from-slate-300 to-slate-700 p-3",
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "ellipse at bottom"}]}]},
+    {"type": "div", "className": "flex items-end rounded-xl bg-slate-800 p-3",
+     "style": {"backgroundImage": "radial-gradient(circle 40px at right 25% top 30%, #fde047, #f97316 60%, #1e293b 200%)"},
+     "children": [{"type": "p", "className": "text-xs font-semibold text-white", "children": [{"type": "#text", "text": "40px circle, stop at 200%"}]}]}]}"##;
+
+/// An article in the semantic tags, with the HTML defaults they take after
+/// preflight: `mark`, `address`, `br`, and a check mark the test font lacks,
+/// which the bundled Noto symbols draw.
+pub const ARTICLE: &str = r##"{"type": "div", "className": "h-full w-full bg-white p-8 text-slate-800",
+  "children": [
+    {"type": "header", "className": "flex items-baseline justify-between border-b border-slate-200 pb-3", "children": [
+      {"type": "h1", "className": "text-2xl font-bold text-slate-900", "children": [{"type": "#text", "text": "Field notes"}]},
+      {"type": "nav", "className": "flex gap-4 text-sm text-sky-700", "children": [
+        {"type": "a", "href": "#notes", "children": [{"type": "#text", "text": "Notes"}]},
+        {"type": "a", "href": "mailto:editor@example.org?subject=Notes", "children": [{"type": "#text", "text": "Write to us"}]},
+        {"type": "a", "href": "tel:+1-555-0100", "children": [{"type": "#text", "text": "Call"}]}]}]},
+    {"type": "main", "className": "flex gap-6 pt-4", "children": [
+      {"type": "article", "id": "notes", "className": "flex-1 space-y-3", "children": [
+        {"type": "section", "className": "space-y-2", "children": [
+          {"type": "h2", "className": "text-lg font-semibold", "children": [{"type": "#text", "text": "What changed"}]},
+          {"type": "p", "className": "text-sm leading-6", "children": [
+            {"type": "#text", "text": "Typeset now knows "},
+            {"type": "strong", "children": [{"type": "#text", "text": "semantic tags"}]},
+            {"type": "#text", "text": ", sets "},
+            {"type": "em", "children": [{"type": "#text", "text": "emphasis"}]},
+            {"type": "#text", "text": " and "},
+            {"type": "mark", "children": [{"type": "#text", "text": "highlights"}]},
+            {"type": "#text", "text": ", and keeps "},
+            {"type": "u", "children": [{"type": "#text", "text": "underlines"}]},
+            {"type": "#text", "text": " apart from "},
+            {"type": "s", "children": [{"type": "#text", "text": "struck text"}]},
+            {"type": "#text", "text": ". "},
+            {"type": "small", "children": [{"type": "#text", "text": "Small print stays small."}]},
+            {"type": "br"},
+            {"type": "#text", "text": "Run "},
+            {"type": "code", "className": "rounded bg-slate-100 px-1", "children": [{"type": "#text", "text": "tsr ci"}]},
+            {"type": "#text", "text": " before a commit ✓"}]}]},
+        {"type": "blockquote", "className": "border-l-4 border-sky-300 pl-3 text-sm italic text-slate-600", "children": [
+          {"type": "p", "children": [{"type": "#text", "text": "Defaults come from the HTML spec, then Tailwind's preflight."}]}]},
+        {"type": "pre", "className": "rounded bg-slate-900 p-3 text-xs text-slate-100", "children": [
+          {"type": "#text", "text": "<mark>yellow</mark>\n  <address>italic</address>"}]},
+        {"type": "hr", "className": "border-slate-200"},
+        {"type": "address", "className": "text-sm text-slate-500", "children": [
+          {"type": "#text", "text": "Open Tech Foundation"}, {"type": "br"}, {"type": "#text", "text": "editor@example.org"}]}]},
+      {"type": "aside", "className": "w-40 space-y-2", "children": [
+        {"type": "figure", "className": "rounded-lg border border-slate-200 p-2", "children": [
+          {"type": "img", "src": "avatar.png", "className": "h-20 w-full rounded object-cover"},
+          {"type": "figcaption", "className": "pt-1 text-xs text-slate-500", "children": [{"type": "#text", "text": "Figure 1: the test picture"}]}]}]}]},
+    {"type": "footer", "className": "mt-4 border-t border-slate-200 pt-2 text-xs text-slate-400", "children": [
+      {"type": "#text", "text": "Set by Typeset"}]}]}"##;
+
+/// A landscape A3 planning board: four month columns across the long side.
+pub fn landscape_board() -> String {
+    String::from(
+        r##"{"type": "div", "className": "flex h-full w-full flex-col gap-8 bg-slate-100 p-12", "children": [
+  {"type": "header", "className": "flex items-baseline justify-between", "children": [
+    {"type": "h1", "className": "text-5xl font-bold text-slate-900", "children": [{"type": "#text", "text": "Typeset roadmap"}]},
+    {"type": "p", "className": "text-xl text-slate-500", "children": [{"type": "#text", "text": "A3 landscape · 420 × 297 mm"}]}]},
+  {"type": "main", "className": "grid flex-1 grid-cols-4 gap-8", "children": [
+    {"type": "section", "className": "flex flex-col gap-4 rounded-xl bg-sky-50 p-5", "children": [{"type": "h2", "className": "text-2xl font-bold text-sky-800", "children": [{"type": "#text", "text": "January"}]}, {"type": "div", "className": "rounded-lg border border-sky-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Tree crate"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-sky-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "JSON reader"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-sky-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Limits"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}]},
+    {"type": "section", "className": "flex flex-col gap-4 rounded-xl bg-emerald-50 p-5", "children": [{"type": "h2", "className": "text-2xl font-bold text-emerald-800", "children": [{"type": "#text", "text": "February"}]}, {"type": "div", "className": "rounded-lg border border-emerald-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Tailwind table"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-emerald-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Cascade"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-emerald-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Theme overrides"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}]},
+    {"type": "section", "className": "flex flex-col gap-4 rounded-xl bg-amber-50 p-5", "children": [{"type": "h2", "className": "text-2xl font-bold text-amber-800", "children": [{"type": "#text", "text": "March"}]}, {"type": "div", "className": "rounded-lg border border-amber-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Block and inline"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-amber-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Flex and grid"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-amber-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Tables"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}]},
+    {"type": "section", "className": "flex flex-col gap-4 rounded-xl bg-rose-50 p-5", "children": [{"type": "h2", "className": "text-2xl font-bold text-rose-800", "children": [{"type": "#text", "text": "April"}]}, {"type": "div", "className": "rounded-lg border border-rose-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Pagination"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-rose-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "PDF output"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}, {"type": "div", "className": "rounded-lg border border-rose-200 bg-white p-4", "children": [{"type": "p", "className": "text-lg font-semibold text-slate-800", "children": [{"type": "#text", "text": "Links and bookmarks"}]}, {"type": "p", "className": "pt-1 text-sm text-slate-500", "children": [{"type": "#text", "text": "Owner: Typeset team"}]}]}]}]}]}"##,
+    )
+}
+
+/// Style objects only, over [`Base::Browser`]: headings, lists, a table,
+/// links and the inline tags as a browser shows them with no CSS.
+pub const BROWSER_DEFAULTS: &str = r##"{"type": "div", "style": {"padding": "0 24px"}, "children": [
+  {"type": "h1", "children": [{"type": "#text", "text": "Release notes"}]},
+  {"type": "p", "children": [
+    {"type": "#text", "text": "Plain HTML looks like this: "},
+    {"type": "strong", "children": [{"type": "#text", "text": "strong"}]}, {"type": "#text", "text": ", "},
+    {"type": "em", "children": [{"type": "#text", "text": "emphasis"}]}, {"type": "#text", "text": ", "},
+    {"type": "small", "children": [{"type": "#text", "text": "small print"}]}, {"type": "#text", "text": ", "},
+    {"type": "mark", "children": [{"type": "#text", "text": "marked"}]}, {"type": "#text", "text": ", H"},
+    {"type": "sub", "children": [{"type": "#text", "text": "2"}]}, {"type": "#text", "text": "O, x"},
+    {"type": "sup", "children": [{"type": "#text", "text": "2"}]}, {"type": "#text", "text": ", and "},
+    {"type": "a", "href": "https://opentechf.org/", "children": [{"type": "#text", "text": "a link to follow"}]},
+    {"type": "#text", "text": ". It wraps onto a second line at the width of the page."}]},
+  {"type": "h2", "children": [{"type": "#text", "text": "Lists"}]},
+  {"type": "ul", "children": [
+    {"type": "li", "children": [{"type": "#text", "text": "A disc"}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Another, with a list inside"},
+      {"type": "ul", "children": [
+        {"type": "li", "children": [{"type": "#text", "text": "A circle"},
+          {"type": "ul", "children": [{"type": "li", "children": [{"type": "#text", "text": "A square"}]}]}]}]}]}]},
+  {"type": "ol", "children": [
+    {"type": "li", "children": [{"type": "#text", "text": "First"}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Second"},
+      {"type": "ol", "style": {"listStyleType": "lower-roman"}, "children": [
+        {"type": "li", "children": [{"type": "#text", "text": "Roman"}]},
+        {"type": "li", "children": [{"type": "#text", "text": "numerals"}]}]}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Third"}]}]},
+  {"type": "h3", "children": [{"type": "#text", "text": "A table"}]},
+  {"type": "table", "style": {"border": "1px solid black"}, "children": [
+    {"type": "thead", "children": [{"type": "tr", "children": [
+      {"type": "th", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "Format"}]},
+      {"type": "th", "style": {"border": "1px solid gray", "width": 120}, "children": [{"type": "#text", "text": "Pages"}]}]}]},
+    {"type": "tbody", "children": [
+      {"type": "tr", "children": [
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "PDF"}]},
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "many"}]}]},
+      {"type": "tr", "children": [
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "Image"}]},
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "one"}]}]}]}]},
+  {"type": "blockquote", "children": [{"type": "#text", "text": "A quotation, set in from both sides."}]},
+  {"type": "hr"},
+  {"type": "div", "style": {"width": 200, "padding": 10, "borderStyle": "solid", "backgroundColor": "#eef2ff"},
+   "children": [{"type": "#text", "text": "200 px of content, 226 px across"}]}]}"##;
+
+/// One card for both colour schemes: `dark:` classes over light ones, also
+/// inside `md:` (the page is narrower, so its red never shows) and `print:`.
+pub const SCHEME_CARD: &str = r##"{"type": "div",
+  "className": "flex h-full w-full items-center justify-center bg-slate-100 p-8 dark:bg-slate-950 md:dark:bg-red-500",
+  "children": [{"type": "div",
+    "className": "w-full rounded-xl border border-slate-300 bg-white p-6 dark:border-slate-700 dark:bg-slate-900",
+    "children": [
+      {"type": "h1", "className": "text-2xl font-bold text-slate-900 dark:text-white",
+       "children": [{"type": "#text", "text": "Light or dark"}]},
+      {"type": "p", "className": "mt-2 text-slate-600 dark:text-slate-300",
+       "children": [{"type": "#text", "text": "One template, one option: the colours follow the scheme."}]},
+      {"type": "div", "className": "mt-4 flex gap-2", "children": [
+        {"type": "span", "className": "rounded-full bg-indigo-600 px-3 py-1 text-sm text-white print:dark:bg-amber-300 dark:text-slate-950",
+         "children": [{"type": "#text", "text": "Action"}]},
+        {"type": "span", "className": "py-1 text-sm text-slate-500 dark:hidden",
+         "children": [{"type": "#text", "text": "Only in light"}]},
+        {"type": "span", "className": "hidden py-1 text-sm text-slate-400 dark:block",
+         "children": [{"type": "#text", "text": "Only in dark"}]}]}]}]}"##;
+
+/// The base styles and colour scheme a document renders with.
+pub type Look = (Base, ColorScheme);
+
+const TAILWIND: Look = (Base::Tailwind, ColorScheme::Light);
+
+/// The golden documents: name, tree, page size, and base styles with the
+/// colour scheme.
+pub fn cases() -> Vec<(&'static str, String, f32, f32, Look)> {
     vec![
-        ("social-card", SOCIAL_CARD.to_owned(), 1200.0, 630.0),
-        ("badge", BADGE.to_owned(), 400.0, 340.0),
-        ("certificate", CERTIFICATE.to_owned(), 1056.0, 816.0),
-        ("invoice", invoice(), 816.0, 1056.0),
-        ("report", report(), 816.0, 1056.0),
-        ("icons", icon_sheet(), 640.0, 476.0),
+        (
+            "social-card",
+            SOCIAL_CARD.to_owned(),
+            1200.0,
+            630.0,
+            TAILWIND,
+        ),
+        ("badge", BADGE.to_owned(), 400.0, 340.0, TAILWIND),
+        (
+            "certificate",
+            CERTIFICATE.to_owned(),
+            1056.0,
+            816.0,
+            TAILWIND,
+        ),
+        ("invoice", invoice(), 816.0, 1056.0, TAILWIND),
+        ("report", report(), 816.0, 1056.0, TAILWIND),
+        ("icons", icon_sheet(), 640.0, 476.0, TAILWIND),
+        (
+            "radial-gradients",
+            RADIAL_GRADIENTS.to_owned(),
+            640.0,
+            360.0,
+            TAILWIND,
+        ),
+        ("article", ARTICLE.to_owned(), 640.0, 520.0, TAILWIND),
+        (
+            "browser-defaults",
+            BROWSER_DEFAULTS.to_owned(),
+            560.0,
+            960.0,
+            (Base::Browser, ColorScheme::Light),
+        ),
+        (
+            "scheme-card-light",
+            SCHEME_CARD.to_owned(),
+            480.0,
+            240.0,
+            TAILWIND,
+        ),
+        (
+            "scheme-card-dark",
+            SCHEME_CARD.to_owned(),
+            480.0,
+            240.0,
+            (Base::Tailwind, ColorScheme::Dark),
+        ),
     ]
 }

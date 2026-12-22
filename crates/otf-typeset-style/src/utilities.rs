@@ -16,6 +16,10 @@ use crate::properties::Declaration as D;
 use crate::theme::Theme;
 use crate::values::{self, *};
 
+pub(crate) use crate::effects::{
+    Deferred, Effect, GradientKind, Side, Stop, Target, border_style, border_width,
+};
+
 /// A variant Typeset supports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Variant {
@@ -23,6 +27,8 @@ pub(crate) enum Variant {
     Breakpoint(&'static str),
     /// `print:`, which always applies.
     Print,
+    /// `dark:`, in the dark colour scheme.
+    Dark,
     /// `rtl:` (true) and `ltr:` (false): the element's `dir` directionality.
     Dir(bool),
 }
@@ -32,6 +38,7 @@ impl Variant {
         let name = match self {
             Self::Breakpoint(name) => name,
             Self::Print => "print",
+            Self::Dark => "dark",
             Self::Dir(true) => "rtl",
             Self::Dir(false) => "ltr",
         };
@@ -40,84 +47,6 @@ impl Variant {
             .find(|(n, _)| *n == name)
             .map_or(0, |(_, bit)| 1u64 << bit)
     }
-}
-
-/// Which element a declaration lands on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Target {
-    /// The element with the class.
-    Element,
-    /// Its children except the last (`space-*`, `divide-*`).
-    Children,
-}
-
-/// A side of the box, for border styles that read `--tw-border-style`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Side {
-    Top,
-    Right,
-    Bottom,
-    Left,
-}
-
-/// A declaration whose value depends on the element's `--tw-*` values.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Deferred {
-    /// `border-*-style: var(--tw-border-style)`.
-    BorderStyle(Side),
-    /// `line-height: var(--tw-leading, <fallback>)`.
-    LineHeight(LineHeight),
-    /// `background-image: linear-gradient(var(--tw-gradient-stops))`.
-    Gradient,
-    /// `translate: var(--tw-translate-x) var(--tw-translate-y)`.
-    Translate,
-    /// `border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y)`.
-    BorderSpacing,
-    /// `scale: var(--tw-scale-x) var(--tw-scale-y)`.
-    Scale,
-}
-
-/// What a utility does to an element.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Effect {
-    /// Sets a property.
-    Set(D),
-    /// Sets a property from the element's `--tw-*` values, at the end.
-    Deferred(Deferred),
-    /// A logical property (`padding-inline-start`, `border-start-end-radius`)
-    /// as its left-to-right physical one: left and right swap when the
-    /// element's `direction` is `rtl`. Wraps a `Set` or `Deferred`.
-    Logical(Box<Effect>),
-    /// `--tw-border-style`.
-    BorderStyle(BorderStyle),
-    /// `--tw-leading`.
-    Leading(LineHeight),
-    /// `--tw-gradient-position`.
-    GradientDirection(GradientDirection),
-    /// `--tw-gradient-from`, `-via`, `-to`.
-    GradientColor(Stop, Color),
-    /// `--tw-gradient-from-position` and the like.
-    GradientPosition(Stop, Length),
-    /// `--tw-border-spacing-x`.
-    BorderSpacingX(Length),
-    /// `--tw-border-spacing-y`.
-    BorderSpacingY(Length),
-    /// `--tw-translate-x`.
-    TranslateX(Length),
-    /// `--tw-translate-y`.
-    TranslateY(Length),
-    /// `--tw-scale-x`.
-    ScaleX(f32),
-    /// `--tw-scale-y`.
-    ScaleY(f32),
-}
-
-/// A gradient stop Tailwind names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stop {
-    From,
-    Via,
-    To,
 }
 
 /// Where a class sorts, as Tailwind sorts it: by variants, then by the
@@ -307,7 +236,7 @@ fn value_of(text: &str) -> Option<Value> {
 }
 
 /// Every root a functional utility has, longest match first by construction.
-const ROOTS: &[&str] = &[
+pub(crate) const ROOTS: &[&str] = &[
     "inset-x",
     "inset-y",
     "inset",
@@ -387,6 +316,7 @@ const ROOTS: &[&str] = &[
     "line-clamp",
     "align",
     "bg-linear-to",
+    "bg-radial",
     "bg",
     "from",
     "via",
@@ -417,6 +347,77 @@ const ROOTS: &[&str] = &[
     "self",
     "content",
     "overflow",
+];
+
+/// The classes that stand alone, as `statics` matches them; a test keeps
+/// the two in step.
+pub(crate) const STATIC_CLASSES: &[&str] = &[
+    "block",
+    "flex",
+    "grid",
+    "inline",
+    "inline-block",
+    "hidden",
+    "list-item",
+    "box-border",
+    "box-content",
+    "list-none",
+    "list-disc",
+    "list-decimal",
+    "list-outside",
+    "table",
+    "table-header-group",
+    "table-row-group",
+    "table-footer-group",
+    "table-row",
+    "table-cell",
+    "static",
+    "relative",
+    "absolute",
+    "fixed",
+    "overflow-hidden",
+    "overflow-visible",
+    "flex-row",
+    "flex-row-reverse",
+    "flex-col",
+    "flex-col-reverse",
+    "flex-wrap",
+    "flex-wrap-reverse",
+    "flex-nowrap",
+    "italic",
+    "border-collapse",
+    "border-separate",
+    "table-auto",
+    "table-fixed",
+    "not-italic",
+    "text-left",
+    "text-start",
+    "text-end",
+    "text-center",
+    "text-right",
+    "text-justify",
+    "underline",
+    "line-through",
+    "no-underline",
+    "uppercase",
+    "lowercase",
+    "capitalize",
+    "normal-case",
+    "align-baseline",
+    "align-top",
+    "align-middle",
+    "align-bottom",
+    "align-text-top",
+    "align-text-bottom",
+    "align-sub",
+    "align-super",
+    "break-words",
+    "break-all",
+    "break-keep",
+    "break-normal",
+    "truncate",
+    "grow",
+    "shrink",
 ];
 
 /// Splits `-mt-2/50` into its parts, or `None` if no root matches.
@@ -578,8 +579,25 @@ fn child(d: D) -> (Target, Effect) {
     (Target::Children, Effect::Set(d))
 }
 
-/// Parses one class.
+/// The variants Typeset has.
+pub(crate) const VARIANTS: [&str; 9] =
+    ["sm", "md", "lg", "xl", "2xl", "print", "dark", "rtl", "ltr"];
+
+/// Parses one class. An error names the class and, where the gap table has
+/// one, carries a hint.
 pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
+    parse_class(raw, theme).map_err(|e| {
+        let segments = split_outside_brackets(raw, ':');
+        let (utility, variants) = segments
+            .split_last()
+            .map_or((raw, &[][..]), |(u, v)| (*u, v));
+        let utility = utility.trim_start_matches('!').trim_end_matches('!');
+        e.with_subject(raw)
+            .with_hint(crate::gaps::class_hint(raw, variants, utility))
+    })
+}
+
+fn parse_class(raw: &str, theme: &Theme) -> Result<Utility, Error> {
     let class = Class { raw, theme };
     if raw.starts_with('!') || raw.ends_with('!') {
         return Err(Error::unsupported(format!(
@@ -600,11 +618,12 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
             "xl" => Variant::Breakpoint("xl"),
             "2xl" => Variant::Breakpoint("2xl"),
             "print" => Variant::Print,
+            "dark" => Variant::Dark,
             "rtl" => Variant::Dir(true),
             "ltr" => Variant::Dir(false),
             other => {
                 return Err(Error::unsupported(format!(
-                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl:, print:, rtl: and ltr:)"
+                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl:, print:, dark:, rtl: and ltr:)"
                 )));
             }
         };
@@ -615,7 +634,7 @@ pub(crate) fn parse(raw: &str, theme: &Theme) -> Result<Utility, Error> {
     if is_logical(utility) {
         for (_, effect) in &mut effects {
             if matches!(effect, Effect::Set(_) | Effect::Deferred(_)) {
-                let inner = std::mem::replace(effect, Effect::Deferred(Deferred::Gradient));
+                let inner = std::mem::replace(effect, Effect::Deferred(Deferred::Scale));
                 *effect = Effect::Logical(Box::new(inner));
             }
         }
@@ -655,29 +674,6 @@ fn is_logical(utility: &str) -> bool {
     .any(exact_or_dash)
 }
 
-/// A physical declaration with left and right swapped: a logical property's
-/// value for right-to-left elements.
-pub(crate) fn mirror(declaration: D) -> D {
-    use D::*;
-    match declaration {
-        PaddingLeft(v) => PaddingRight(v),
-        PaddingRight(v) => PaddingLeft(v),
-        MarginLeft(v) => MarginRight(v),
-        MarginRight(v) => MarginLeft(v),
-        BorderLeftWidth(v) => BorderRightWidth(v),
-        BorderRightWidth(v) => BorderLeftWidth(v),
-        BorderLeftStyle(v) => BorderRightStyle(v),
-        BorderRightStyle(v) => BorderLeftStyle(v),
-        BorderLeftColor(v) => BorderRightColor(v),
-        BorderRightColor(v) => BorderLeftColor(v),
-        BorderTopLeftRadius(v) => BorderTopRightRadius(v),
-        BorderTopRightRadius(v) => BorderTopLeftRadius(v),
-        BorderBottomLeftRadius(v) => BorderBottomRightRadius(v),
-        BorderBottomRightRadius(v) => BorderBottomLeftRadius(v),
-        other => other,
-    }
-}
-
 fn one(d: D, props: &[&str], count: u8) -> Result<Effects, Error> {
     Ok((vec![set(d)], sort(props, count)))
 }
@@ -692,6 +688,31 @@ fn statics(utility: &str) -> Option<Effects> {
         "inline" => s(Display(values::Display::Inline), "display"),
         "inline-block" => s(Display(values::Display::InlineBlock), "display"),
         "hidden" => s(Display(values::Display::None), "display"),
+        "list-item" => s(Display(values::Display::ListItem), "display"),
+        "box-border" => s(BoxSizing(values::BoxSizing::BorderBox), "box-sizing"),
+        "box-content" => s(BoxSizing(values::BoxSizing::ContentBox), "box-sizing"),
+        "list-none" => s(
+            ListStyleType(values::ListStyleType::None),
+            "list-style-type",
+        ),
+        "list-disc" => s(
+            ListStyleType(values::ListStyleType::Disc),
+            "list-style-type",
+        ),
+        "list-decimal" => s(
+            ListStyleType(values::ListStyleType::Decimal),
+            "list-style-type",
+        ),
+        "list-outside" => s(
+            ListStylePosition(values::ListStylePosition::Outside),
+            "list-style-position",
+        ),
+        "table" => s(Display(values::Display::Table), "display"),
+        "table-header-group" => s(Display(values::Display::TableHeaderGroup), "display"),
+        "table-row-group" => s(Display(values::Display::TableRowGroup), "display"),
+        "table-footer-group" => s(Display(values::Display::TableFooterGroup), "display"),
+        "table-row" => s(Display(values::Display::TableRow), "display"),
+        "table-cell" => s(Display(values::Display::TableCell), "display"),
         "static" => s(Position(values::Position::Static), "position"),
         "relative" => s(Position(values::Position::Relative), "position"),
         "absolute" => s(Position(values::Position::Absolute), "position"),
@@ -939,24 +960,6 @@ fn inset(side: Side, value: LengthAuto) -> D {
     }
 }
 
-pub(crate) fn border_width(side: Side, value: Length) -> D {
-    match side {
-        Side::Top => D::BorderTopWidth(value),
-        Side::Right => D::BorderRightWidth(value),
-        Side::Bottom => D::BorderBottomWidth(value),
-        Side::Left => D::BorderLeftWidth(value),
-    }
-}
-
-pub(crate) fn border_style(side: Side, value: BorderStyle) -> D {
-    match side {
-        Side::Top => D::BorderTopStyle(value),
-        Side::Right => D::BorderRightStyle(value),
-        Side::Bottom => D::BorderBottomStyle(value),
-        Side::Left => D::BorderLeftStyle(value),
-    }
-}
-
 fn border_color(side: Side, value: Color) -> D {
     match side {
         Side::Top => D::BorderTopColor(value),
@@ -1004,11 +1007,14 @@ fn spacing_like(
 }
 
 /// `w-*`, `h-*` and their relatives.
+/// A size: keywords, the container scale where `containers` (Tailwind's
+/// widths: `w`, `min-w`, `max-w`, `basis`), arbitrary values and spacing.
 fn size_value(
     class: &Class<'_>,
     parts: &Parts<'_>,
     axis_vw: bool,
     allow_none: bool,
+    containers: bool,
 ) -> Result<Option<Size>, Error> {
     if parts.negative {
         return Ok(None);
@@ -1032,7 +1038,7 @@ fn size_value(
         if keyword.is_some() {
             return Ok(keyword);
         }
-        if let Some(container) = class.theme.lookup("container", name) {
+        if containers && let Some(container) = class.theme.lookup("container", name) {
             return Ok(Some(Size::Length(
                 class.parse(values::non_negative(container))?,
             )));
@@ -1165,7 +1171,23 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
         }
         "w" | "min-w" | "max-w" | "h" | "min-h" | "max-h" | "size" | "basis" => {
             let horizontal = matches!(root, "w" | "min-w" | "max-w" | "size" | "basis");
-            let Some(size) = size_value(class, parts, horizontal, root.starts_with("max-"))? else {
+            let containers = matches!(root, "w" | "min-w" | "max-w" | "basis");
+            // Tailwind gives `basis` no content keywords and `screen`, and
+            // `size` no `screen`.
+            if let Value::Named(n) = value
+                && ((root == "basis" && matches!(n.as_str(), "min" | "max" | "fit" | "screen"))
+                    || (root == "size" && n == "screen"))
+            {
+                return Ok(None);
+            }
+            let Some(size) = size_value(
+                class,
+                parts,
+                horizontal,
+                root.starts_with("max-"),
+                containers,
+            )?
+            else {
                 return Ok(None);
             };
             match root {
@@ -1473,7 +1495,13 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
             }
             match value {
                 Value::Named(n) => {
-                    if let Some(family) = class.theme.lookup("font", n) {
+                    // `--font-weight-*` and `--font-*--…` are other
+                    // namespaces, as in Tailwind: `font-weight-bold` is no
+                    // family.
+                    let family = (!n.starts_with("weight-") && !n.contains("--"))
+                        .then(|| class.theme.lookup("font", n))
+                        .flatten();
+                    if let Some(family) = family {
                         one(
                             FontFamily(class.parse(values::font_family(family))?),
                             &["font-family"],
@@ -1672,9 +1700,50 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
                         Target::Element,
                         Effect::GradientDirection(GradientDirection::To { x, y }),
                     ),
-                    (Target::Element, Effect::Deferred(Deferred::Gradient)),
+                    (
+                        Target::Element,
+                        Effect::Deferred(Deferred::Gradient(GradientKind::Linear)),
+                    ),
                 ],
                 sort(&["background-image", "--tw-gradient-position"], 3),
+            )
+        }
+        // `bg-radial` is `radial-gradient(in oklab, …)`; `/srgb` or `/oklab`
+        // picks the space; `bg-radial-[…]` holds the shape, size and centre.
+        "bg-radial" => {
+            if neg {
+                return Ok(None);
+            }
+            let mut prelude = match value {
+                Value::None => values::RadialPrelude {
+                    shape: values::RadialShape::Ellipse,
+                    size: values::RadialSize::Extent(values::RadialExtent::FarthestCorner),
+                    center: values::GradientCenter::CENTER,
+                    interpolation: Some(values::Interpolation::Oklab),
+                },
+                Value::Arbitrary(text) => class.parse(values::radial_prelude(text))?,
+                Value::Named(_) => return Ok(None),
+            };
+            match (modifier, value) {
+                (None, _) => {}
+                (Some(Value::Named(m)), Value::None) if m == "srgb" || m == "oklab" => {
+                    prelude.interpolation = Some(if m == "srgb" {
+                        values::Interpolation::Srgb
+                    } else {
+                        values::Interpolation::Oklab
+                    });
+                }
+                _ => return Ok(None),
+            }
+            (
+                vec![
+                    (Target::Element, Effect::RadialPrelude(prelude)),
+                    (
+                        Target::Element,
+                        Effect::Deferred(Deferred::Gradient(GradientKind::Radial)),
+                    ),
+                ],
+                sort(&["background-image", "--tw-gradient-position"], 2),
             )
         }
         "from" | "via" | "to" => {
@@ -1706,9 +1775,23 @@ fn functional(parts: &Parts<'_>, class: &Class<'_>) -> Result<Option<Effects>, E
             let Some(color) = class.color(value, modifier)? else {
                 return Ok(None);
             };
+            // An opacity modifier makes a `color-mix()`, never sRGB-
+            // interpolating.
+            let srgb = modifier.is_none()
+                && match value {
+                    Value::Named(n) => match n.as_str() {
+                        "current" | "inherit" | "transparent" => true,
+                        n => class
+                            .theme
+                            .lookup("color", n)
+                            .is_some_and(values::srgb_interpolating),
+                    },
+                    Value::Arbitrary(text) => values::srgb_interpolating(text),
+                    Value::None => false,
+                };
             let count = if stop == Stop::Via { 4 } else { 3 };
             (
-                vec![(Target::Element, Effect::GradientColor(stop, color))],
+                vec![(Target::Element, Effect::GradientColor(stop, color, srgb))],
                 sort(&[&name], count),
             )
         }
@@ -1991,18 +2074,76 @@ mod tests {
         assert!(parse("-p-4", &Theme::new()).is_err());
     }
 
+    /// Classes Tailwind 4.3.5 does not generate, though their parts look
+    /// like ones it does: the container scale is for widths only, `basis`
+    /// takes no content keywords, and `--font-weight-*` is not a family.
+    #[test]
+    fn near_misses_tailwind_does_not_generate_are_refused() {
+        let theme = Theme::new();
+        for class in [
+            "h-md",
+            "min-h-md",
+            "max-h-xl",
+            "size-md",
+            "h-3xs",
+            "basis-fit",
+            "basis-min",
+            "basis-max",
+            "basis-screen",
+            "size-screen",
+            "font-weight-bold",
+            "inset-md",
+        ] {
+            assert!(parse(class, &theme).is_err(), "{class}");
+        }
+        for class in [
+            "w-md",
+            "min-w-3xs",
+            "max-w-7xl",
+            "basis-md",
+            "h-screen",
+            "w-screen",
+            "size-full",
+            "h-fit",
+            "font-bold",
+            "font-sans",
+        ] {
+            assert!(parse(class, &theme).is_ok(), "{class}");
+        }
+    }
+
     #[test]
     fn errors_name_the_class() {
         let theme = Theme::new();
         let e = parse("float-left", &theme).unwrap_err();
-        assert_eq!(
-            e.to_string(),
-            "ERR_TYPESET_UNSUPPORTED: class \"float-left\""
+        assert_eq!(e.message(), "class \"float-left\"");
+        assert_eq!(e.subject(), Some("float-left"));
+        assert!(e.hint().is_some_and(|h| h.contains("`flex`")), "{e}");
+        assert!(
+            e.to_string()
+                .starts_with("ERR_TYPESET_UNSUPPORTED: class \"float-left\". Hint: ")
         );
         let e = parse("hover:p-2", &theme).unwrap_err();
         assert!(e.message().starts_with("variant \"hover:\""), "{e}");
+        assert!(
+            e.hint().is_some_and(|h| h.contains("not interactive")),
+            "{e}"
+        );
+        // A variant's hint wins over the utility's.
+        let e = parse("dark:hover:shadow-md", &theme).unwrap_err();
+        assert!(
+            e.hint().is_some_and(|h| h.contains("not interactive")),
+            "{e}"
+        );
+        let e = parse("dark:shadow-md", &theme).unwrap_err();
+        assert!(e.hint().is_some_and(|h| h.contains("Shadows")), "{e}");
+        let e = parse("md:shadow-md", &theme).unwrap_err();
+        assert!(e.hint().is_some_and(|h| h.contains("Shadows")), "{e}");
         let e = parse("p-4!", &theme).unwrap_err();
         assert!(e.message().contains("important"), "{e}");
+        assert!(e.hint().is_some_and(|h| h.contains("`!`")), "{e}");
+        // A class no gap covers has no hint.
+        assert_eq!(parse("bg-brand", &theme).unwrap_err().hint(), None);
         let e = parse("w-[foo]", &theme).unwrap_err();
         assert_eq!(e.code(), otf_typeset_tree::ErrorCode::Unsupported);
         assert!(e.message().starts_with("class \"w-[foo]\": "), "{e}");

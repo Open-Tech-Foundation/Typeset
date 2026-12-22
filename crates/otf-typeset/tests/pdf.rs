@@ -3,6 +3,8 @@
 //! otf-pdf in order, links, bookmarks, metadata and the page limit.
 //! `OTF_BLESS=1 cargo test` writes the goldens anew; look at every changed
 //! image before committing it.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::OnceLock;
@@ -14,9 +16,10 @@ use otf_2d_engine_testing::image::Image as Golden;
 use otf_pdf::{Document, Object, OpenOptions, TextExtractor};
 use otf_pixels::ChannelOrder;
 use otf_typeset::{
-    Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, PdfOptions, Rendered,
+    Base, Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, PdfOptions, Rendered,
     Resources, Sides, Tree, render_image, render_pdf, render_scenes,
 };
+use otf_typeset::{PageSize, SvgOptions, Unit, render_svg};
 
 const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
 
@@ -269,9 +272,12 @@ fn statement() -> String {
 
 fn statement_options() -> PdfOptions {
     PdfOptions::letter()
+        .base(Base::Tailwind)
         .margins(Sides::new(80.0, 48.0, 64.0, 48.0))
         .title("Account statement")
         .author("Open Tech Bank")
+        .subject("Statement, January to June 2026")
+        .keywords(["statement", "Open Tech Bank", "2026"])
 }
 
 fn statement_pdf() -> &'static [u8] {
@@ -447,7 +453,9 @@ fn booklet() -> String {
 }
 
 fn booklet_options() -> PdfOptions {
-    PdfOptions::new(420.0, 595.0).margins(Sides::new(48.0, 40.0, 64.0, 40.0))
+    PdfOptions::new((420.0, 595.0))
+        .base(Base::Tailwind)
+        .margins(Sides::new(48.0, 40.0, 64.0, 40.0))
 }
 
 fn booklet_scenes() -> &'static [Rendered] {
@@ -587,6 +595,14 @@ fn metadata_language_and_bookmarks() {
     let info = doc.info();
     assert_eq!(info.title.as_deref(), Some("Account statement"));
     assert_eq!(info.author.as_deref(), Some("Open Tech Bank"));
+    assert_eq!(
+        info.subject.as_deref(),
+        Some("Statement, January to June 2026")
+    );
+    assert_eq!(
+        info.keywords.as_deref(),
+        Some("statement, Open Tech Bank, 2026")
+    );
     assert!(info.producer.unwrap().starts_with("otf-typeset "));
     assert_eq!(doc.lang().as_deref(), Some("en-US"));
     let outline = doc.outlines().unwrap();
@@ -623,6 +639,35 @@ fn metadata_language_and_bookmarks() {
     };
     assert_eq!(target(&outline[0]), Some(0));
     assert_eq!(target(notes), Some(PAGES - 1));
+}
+
+#[test]
+fn unset_metadata_is_left_out_and_mail_and_phone_links_work() {
+    let json = r##"{"type": "p", "children": [
+        {"type": "a", "href": "mailto:billing@opentechf.org?subject=Invoice%2042",
+         "children": [{"type": "#text", "text": "Email us"}]},
+        {"type": "#text", "text": " or "},
+        {"type": "a", "href": "tel:+1-555-0100",
+         "children": [{"type": "#text", "text": "call"}]}]}"##;
+    let tree = Tree::from_json(json.as_bytes()).unwrap();
+    let doc = open(
+        render_pdf(
+            &tree,
+            &resources(),
+            &PdfOptions::new((300.0, 100.0)).base(Base::Tailwind),
+        )
+        .unwrap(),
+    );
+    let info = doc.info();
+    assert_eq!((info.title, info.author), (None, None));
+    assert_eq!((info.subject, info.keywords), (None, None));
+    assert_eq!(
+        links(&doc, 0),
+        [
+            Ok("mailto:billing@opentechf.org?subject=Invoice%2042".to_owned()),
+            Ok("tel:+1-555-0100".to_owned()),
+        ]
+    );
 }
 
 /// The links on page `page`: their URI or the page index they go to.
@@ -692,16 +737,22 @@ fn the_invoice_and_report_render_as_pdf() {
     ] {
         let tree = Tree::from_json(json.as_bytes()).unwrap();
         let r = documents::resources();
-        let pdf = render_pdf(&tree, &r, &PdfOptions::letter()).unwrap();
+        let pdf = render_pdf(&tree, &r, &PdfOptions::letter().base(Base::Tailwind)).unwrap();
         let doc = open(pdf);
         assert_eq!(doc.page_count().unwrap(), 1, "{name}");
         let text = page_texts(&doc).remove(0);
         assert!(text.contains(expect), "{name}: {text:?}");
         // The PDF's page is the page the image golden shows.
-        let scenes = render_scenes(&tree, &r, &PageOptions::new(816.0, 1056.0)).unwrap();
+        let scenes = render_scenes(
+            &tree,
+            &r,
+            &PageOptions::new((816.0, 1056.0)).base(Base::Tailwind),
+        )
+        .unwrap();
         assert_eq!(scenes.len(), 1);
         let (_, _, pixels) = raster(&scenes[0], 1.0);
-        let options = ImageOptions::new(816.0, 1056.0)
+        let options = ImageOptions::new((816.0, 1056.0))
+            .base(Base::Tailwind)
             .format(ImageFormat::Rgba)
             .background(Some(Color::WHITE));
         let image = render_image(&tree, &r, &options).unwrap();
@@ -717,7 +768,7 @@ fn images_go_into_the_pdf() {
     let pdf = render_pdf(
         &tree,
         &documents::resources(),
-        &PdfOptions::new(200.0, 120.0),
+        &PdfOptions::new((200.0, 120.0)).base(Base::Tailwind),
     )
     .unwrap();
     let doc = open(pdf);
@@ -746,7 +797,9 @@ fn page_limits_and_margins_are_checked() {
     let err = render_pdf(
         &small,
         &resources(),
-        &PdfOptions::new(100.0, 100.0).margins(Sides::all(50.0)),
+        &PdfOptions::new((100.0, 100.0))
+            .base(Base::Tailwind)
+            .margins(Sides::all(50.0)),
     )
     .unwrap_err();
     assert_eq!(err.code(), ErrorCode::Invalid);
@@ -762,7 +815,195 @@ fn a_link_to_an_element_no_page_shows_is_an_error() {
         {"type": "p", "id": "gone", "className": "hidden",
             "children": [{"type": "#text", "text": "Hidden"}]}]}"##;
     let tree = Tree::from_json(json.as_bytes()).unwrap();
-    let err = render_pdf(&tree, &resources(), &PdfOptions::new(200.0, 100.0)).unwrap_err();
+    let err = render_pdf(
+        &tree,
+        &resources(),
+        &PdfOptions::new((200.0, 100.0)).base(Base::Tailwind),
+    )
+    .unwrap_err();
     assert_eq!(err.code(), ErrorCode::Invalid);
     assert!(err.to_string().contains("#gone"), "{err}");
+}
+
+/// CSS Paged Media 3 §7.1's `<page-size>` table, as the spec gives it:
+/// width and height, in millimetres or inches.
+const SPEC_SIZES: [(PageSize, f64, f64, &str); 10] = [
+    (PageSize::A5, 148.0, 210.0, "mm"),
+    (PageSize::A4, 210.0, 297.0, "mm"),
+    (PageSize::A3, 297.0, 420.0, "mm"),
+    (PageSize::B5, 176.0, 250.0, "mm"),
+    (PageSize::B4, 250.0, 353.0, "mm"),
+    (PageSize::JisB5, 182.0, 257.0, "mm"),
+    (PageSize::JisB4, 257.0, 364.0, "mm"),
+    (PageSize::Letter, 8.5, 11.0, "in"),
+    (PageSize::Legal, 8.5, 14.0, "in"),
+    (PageSize::Ledger, 11.0, 17.0, "in"),
+];
+
+/// The first page's media box, in points.
+fn media_box(options: &PdfOptions) -> (f64, f64) {
+    let tree = Tree::from_json(br#"{"type": "div", "className": "h-full bg-sky-100"}"#).unwrap();
+    let doc = open(render_pdf(&tree, &resources(), options).unwrap());
+    let pages = doc.pages().unwrap();
+    let page = pages.iter().next().unwrap();
+    (page.media_box.width(), page.media_box.height())
+}
+
+fn points(value: f64, unit: &str) -> f64 {
+    match unit {
+        "mm" => value * 72.0 / 25.4,
+        _ => value * 72.0,
+    }
+}
+
+#[test]
+fn every_page_size_keyword_is_its_spec_size_in_points() {
+    assert_eq!(PageSize::KEYWORDS.len(), SPEC_SIZES.len());
+    for (size, w, h, unit) in SPEC_SIZES {
+        assert!(PageSize::KEYWORDS.contains(&size));
+        let (want_w, want_h) = (points(w, unit), points(h, unit));
+        let (got_w, got_h) = media_box(&PdfOptions::new(size).base(Base::Tailwind));
+        assert!(
+            (got_w - want_w).abs() < 0.01 && (got_h - want_h).abs() < 0.01,
+            "{size:?}: {got_w} × {got_h}, spec {want_w} × {want_h}"
+        );
+        let (pw, ph) = size.points();
+        assert!((f64::from(pw) - want_w).abs() < 0.01 && (f64::from(ph) - want_h).abs() < 0.01);
+        // Turned, the sides swap.
+        let (lw, lh) = media_box(&PdfOptions::new(size).base(Base::Tailwind).landscape());
+        assert!(
+            (lw - want_h).abs() < 0.01 && (lh - want_w).abs() < 0.01,
+            "{size:?} landscape: {lw} × {lh}"
+        );
+    }
+    assert_eq!(PageSize::JisB5.keyword(), Some("JIS-B5"));
+    assert_eq!(PageSize::Ledger.keyword(), Some("ledger"));
+}
+
+#[test]
+fn a4_and_letter_are_shortcuts_and_custom_sizes_take_any_unit() {
+    assert_eq!(
+        PdfOptions::a4().base(Base::Tailwind).page.width,
+        PdfOptions::new(PageSize::A4)
+            .base(Base::Tailwind)
+            .page
+            .width
+    );
+    assert_eq!(
+        PdfOptions::letter().base(Base::Tailwind).page.height,
+        PdfOptions::new(PageSize::Letter)
+            .base(Base::Tailwind)
+            .page
+            .height
+    );
+    for (size, w, h) in [
+        (PageSize::custom(300.0, 200.0, Unit::Pt), 300.0, 200.0),
+        (PageSize::custom(4.0, 6.0, Unit::In), 288.0, 432.0),
+        (PageSize::custom(100.0, 150.0, Unit::Mm), 283.4646, 425.1969),
+        (PageSize::custom(960.0, 540.0, Unit::Px), 720.0, 405.0),
+        ((480.0, 640.0).into(), 360.0, 480.0),
+    ] {
+        let (gw, gh) = media_box(&PdfOptions::new(size).base(Base::Tailwind));
+        assert!(
+            (gw - w).abs() < 0.01 && (gh - h).abs() < 0.01,
+            "{size:?}: {gw} × {gh}"
+        );
+    }
+}
+
+#[test]
+fn landscape_and_portrait_are_idempotent_on_every_options_type() {
+    let a4 = PageSize::A4.px();
+    let wide = (a4.1, a4.0);
+    let sides = |p: &PageOptions| (p.width, p.height);
+    for page in [
+        PageOptions::new(PageSize::A4).base(Base::Tailwind),
+        PdfOptions::new(PageSize::A4).base(Base::Tailwind).page,
+        ImageOptions::new(PageSize::A4).base(Base::Tailwind).page,
+        SvgOptions::new(PageSize::A4).base(Base::Tailwind).page,
+    ] {
+        assert_eq!(sides(&page), a4);
+        assert_eq!(sides(&page.clone().landscape()), wide);
+        assert_eq!(sides(&page.clone().landscape().landscape()), wide);
+        assert_eq!(sides(&page.clone().portrait()), a4);
+        assert_eq!(sides(&page.clone().landscape().portrait().portrait()), a4);
+    }
+    assert_eq!(
+        sides(
+            &PdfOptions::new(PageSize::A4)
+                .base(Base::Tailwind)
+                .landscape()
+                .landscape()
+                .page
+        ),
+        wide
+    );
+    assert_eq!(
+        sides(
+            &ImageOptions::new(PageSize::A4)
+                .base(Base::Tailwind)
+                .landscape()
+                .landscape()
+                .page
+        ),
+        wide
+    );
+    assert_eq!(
+        sides(
+            &SvgOptions::new(PageSize::A4)
+                .base(Base::Tailwind)
+                .portrait()
+                .landscape()
+                .page
+        ),
+        wide
+    );
+    // A wide custom size is already landscape; a square stays square.
+    let card = PageOptions::new((1200.0, 630.0)).base(Base::Tailwind);
+    assert_eq!(sides(&card.clone().landscape()), (1200.0, 630.0));
+    assert_eq!(sides(&card.portrait()), (630.0, 1200.0));
+    assert_eq!(
+        sides(
+            &PageOptions::new((5.0, 5.0))
+                .base(Base::Tailwind)
+                .landscape()
+        ),
+        (5.0, 5.0)
+    );
+}
+
+#[test]
+fn zero_negative_and_non_finite_sizes_are_errors() {
+    let tree = Tree::from_json(br#"{"type": "div"}"#).unwrap();
+    let r = resources();
+    for (w, h) in [
+        (0.0, 100.0),
+        (100.0, 0.0),
+        (-10.0, 100.0),
+        (100.0, -1.0),
+        (f32::NAN, 100.0),
+        (100.0, f32::INFINITY),
+        (f32::NEG_INFINITY, 100.0),
+    ] {
+        for size in [PageSize::from((w, h)), PageSize::custom(w, h, Unit::Mm)] {
+            let errors = [
+                render_pdf(&tree, &r, &PdfOptions::new(size).base(Base::Tailwind))
+                    .map(|_| ())
+                    .unwrap_err(),
+                render_image(&tree, &r, &ImageOptions::new(size).base(Base::Tailwind))
+                    .map(|_| ())
+                    .unwrap_err(),
+                render_svg(&tree, &r, &SvgOptions::new(size).base(Base::Tailwind))
+                    .map(|_| ())
+                    .unwrap_err(),
+                render_scenes(&tree, &r, &PageOptions::new(size).base(Base::Tailwind))
+                    .map(|_| ())
+                    .unwrap_err(),
+            ];
+            for e in errors {
+                assert_eq!(e.code(), ErrorCode::Invalid, "{w} × {h}: {e}");
+                assert!(e.to_string().contains("page size"), "{e}");
+            }
+        }
+    }
 }

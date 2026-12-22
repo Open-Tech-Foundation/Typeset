@@ -77,7 +77,7 @@ function propertyOrder() {
 }
 const PROPERTY_ORDER = propertyOrder();
 
-const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print', 'rtl', 'ltr'];
+const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print', 'dark', 'rtl', 'ltr'];
 // The order map only holds variants Tailwind has parsed, so parse them all
 // first; their relative order is what sorting uses.
 for (const v of VARIANTS) ds.parseCandidate(`${v}:p-0`);
@@ -96,7 +96,10 @@ const SPACING = '(?:\\d+(?:\\.\\d+)?|px)';
 // is in the fixture, so the Rust table must handle all of them.
 const SUPPORTED = [
   // Layout
-  /^(block|flex|grid|inline|inline-block|hidden)$/,
+  /^(block|flex|grid|inline|inline-block|hidden|list-item)$/,
+  /^box-(border|content)$/,
+  /^list-(none|disc|decimal|outside)$/,
+  /^table(-header-group|-row-group|-footer-group|-row|-cell)?$/,
   /^(static|relative|absolute|fixed)$/,
   new RegExp(`^-?(inset|inset-x|inset-y|top|right|bottom|left)-(${SPACING}|auto|full|\\d+/\\d+)$`),
   /^overflow-(hidden|visible)$/,
@@ -152,6 +155,7 @@ const SUPPORTED = [
   // Paint
   new RegExp(`^bg-${COLOR}$`),
   /^bg-linear-to-(t|tr|r|br|b|bl|l|tl)$/,
+  /^bg-radial$/,
   new RegExp(`^(from|via|to)-(${COLOR}|\\d+%)$`),
   /^opacity-\d+$/,
   /^-?z-(\d+|auto)$/,
@@ -182,8 +186,12 @@ const EXTRA = [
   'tracking-[0.1em]', 'align-[4px]', 'align-[-0.25em]', 'align-[10%]', 'opacity-[0.15]', 'rotate-[30deg]', 'grid-cols-[200px_1fr_auto]',
   'grid-rows-[auto_1fr]', 'col-span-[3]', 'row-span-[2]', 'line-clamp-[7]', 'font-[650]', 'text-green-600/20',
   'bg-red-500/[0.35]', 'border-blue-500/50', 'text-black/75', 'text-sm/6', 'text-lg/[1.75]',
+  'bg-radial/srgb', 'bg-radial/oklab', 'bg-radial-[at_25%_25%]', 'bg-radial-[circle_at_center]',
+  'bg-radial-[ellipse_at_top]', 'bg-radial-[closest-side]', 'bg-radial-[circle_40px_at_right_10px_bottom_20%]',
+  'bg-radial-[60%_40%_at_left]', 'bg-radial-[farthest-side_at_top_left]', 'bg-radial-[closest-corner_circle]',
   'text-xs/tight', '-translate-x-1/2', '-rotate-12', 'scale-[1.7]', 'md:p-4', 'print:hidden',
   'lg:flex', 'sm:text-center', 'rtl:text-right', 'ltr:pl-4', 'md:rtl:pr-2', '2xl:w-1/2', 'xl:grid-cols-4', 'md:print:hidden',
+  'dark:bg-black', 'dark:text-white', 'md:dark:p-4', 'dark:md:p-4', 'print:dark:hidden', 'dark:rtl:pr-2',
 ];
 
 // Sets whose classes work together, resolved as one element.
@@ -192,6 +200,14 @@ const SETS = [
   'bg-linear-to-br from-red-500 via-green-500 to-blue-500',
   'bg-linear-to-b from-red-500 from-10% via-green-500 via-30% to-blue-500 to-90%',
   'bg-linear-to-l from-white/0 to-black',
+  'bg-radial from-red-500 to-blue-500',
+  'bg-radial/srgb from-sky-400 via-white to-indigo-900',
+  'bg-radial-[at_25%_25%] from-red-500 to-blue-500',
+  'bg-radial-[at_25%_25%] from-white to-black',
+  'bg-radial-[circle_at_top_left] from-[#ff0000] via-[rgb(0_255_0)] to-transparent',
+  'bg-radial-[closest-side] from-amber-200 from-10% to-amber-700 to-90%',
+  'bg-radial-[ellipse_at_bottom] from-white/50 to-black',
+  'bg-linear-to-r bg-radial from-red-500 to-blue-500',
   'translate-x-2 translate-y-3', '-translate-y-1/2 translate-x-full',
   'scale-x-150 scale-y-50', 'rotate-45 scale-75',
   'text-sm leading-6', 'leading-6 text-sm', 'text-xl leading-none', 'tracking-wide text-2xl',
@@ -201,17 +217,19 @@ const SETS = [
   'space-y-4 space-x-2', 'flex-1 basis-1/2', 'grow shrink-0', 'w-4 size-8', 'block hidden',
   'truncate whitespace-normal', 'font-bold font-[350]', 'underline line-through',
   'opacity-50 md:opacity-100', 'p-2 md:p-4 lg:p-8',
+  'dark:bg-black bg-white', 'md:p-2 dark:p-4', 'dark:p-4 print:p-6', 'md:dark:p-4 dark:p-2',
 ];
 
 // Classes Tailwind generates that Typeset must refuse (docs/PLAN.md D4).
 const UNSUPPORTED = [
-  'float-left', 'shadow-md', 'shadow-red-500', 'blur-sm', 'inline-flex', 'table',
-  'sticky', 'overflow-scroll', 'hover:p-2', 'focus:underline', 'dark:bg-black', 'group-hover:flex',
+  'float-left', 'shadow-md', 'shadow-red-500', 'blur-sm', 'inline-flex', 'inline-table',
+  'table-caption', 'table-column', 'table-column-group',
+  'sticky', 'overflow-scroll', 'hover:p-2', 'focus:underline', 'dark:hover:bg-black', 'group-hover:flex',
   'peer-checked:block', 'before:content-none', 'animate-spin', 'transition', 'cursor-pointer',
   'grid-flow-col', 'col-start-2', 'order-1', 'aspect-square', 'ring-2',
-  'outline', 'bg-conic', 'bg-radial', 'bg-[url(x.png)]', 'container', 'columns-2',
+  'outline', 'bg-conic', 'bg-conic-90', 'bg-[url(x.png)]', 'container', 'columns-2',
   'text-shadow-sm', 'underline-offset-2', 'indent-4',
-  'list-disc', 'select-none', 'skew-x-6', 'rotate-x-45', 'backdrop-blur', 'filter',
+  'list-inside', 'list-image-none', 'list-[upper-roman]', 'select-none', 'skew-x-6', 'rotate-x-45', 'backdrop-blur', 'filter',
   'p-4!', 'w-dvh', 'h-lh', 'font-stretch-condensed', 'text-wrap', 'wrap-break-word',
   'justify-center-safe', 'max-w-[40ch]', 'w-[calc(100%-2rem)]', 'box-decoration-clone',
 ];
@@ -536,7 +554,7 @@ for (const c of [...singles, ...SETS.flatMap((s) => s.split(' '))]) cssOf(c);
 // A gradient piece alone paints nothing, so each is checked inside a whole
 // gradient: a direction with stops, or stops with a direction.
 const GRADIENT_STOP = /^(from|via|to)-/;
-const GRADIENT_DIRECTION = /^bg-linear-to-/;
+const GRADIENT_DIRECTION = /^bg-(linear-to-|radial)/;
 const withContext = singles.map((c) => {
   if (GRADIENT_STOP.test(c) && /\d%$/.test(c)) return `bg-linear-to-r from-red-500 via-green-500 to-blue-500 ${c}`;
   if (GRADIENT_STOP.test(c)) return `bg-linear-to-r ${c}`;

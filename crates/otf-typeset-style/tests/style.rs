@@ -1,18 +1,25 @@
 //! End-to-end: trees through `compute`, from classes and `style` objects to
 //! computed styles, and the errors unsupported input gives.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_style::{
-    BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ComputedStyle, Direction,
-    Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size, Styles, TableLayout,
-    TextAlign, Theme, VerticalAlign, ZIndex, compute,
+    Base, BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ColorScheme,
+    ComputedStyle, Direction, Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size,
+    Styles, TableLayout, TextAlign, Theme, VerticalAlign, ZIndex, compute,
 };
 use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
 const A4: Media = Media::new(794.0, 1123.0);
 
 fn styles_with(json: &str, theme: &Theme, media: Media) -> Result<Styles, otf_typeset_tree::Error> {
-    compute(&Tree::from_json(json.as_bytes())?, theme, media)
+    compute(
+        &Tree::from_json(json.as_bytes())?,
+        theme,
+        Base::Tailwind,
+        media,
+    )
 }
 
 fn styles(json: &str) -> Styles {
@@ -37,7 +44,7 @@ fn ink(text: &str) -> Color {
     let tree =
         Tree::from_json(format!(r##"{{"type":"div","style":{{"color":"{text}"}}}}"##).as_bytes())
             .unwrap();
-    compute(&tree, &Theme::new(), A4)
+    compute(&tree, &Theme::new(), Base::Tailwind, A4)
         .unwrap()
         .get(0)
         .unwrap()
@@ -253,9 +260,12 @@ fn theme_overrides_reach_classes_and_fonts() {
 #[test]
 fn unsupported_input_fails_loudly_with_its_path() {
     let json = r##"{"type":"div","id":"invoice","children":[{"type":"p"},{"type":"p","className":"flex float-left"}]}"##;
-    assert_eq!(
-        error(json),
-        "ERR_TYPESET_UNSUPPORTED: class \"float-left\" at div#invoice > p[2]"
+    let e = error(json);
+    assert!(
+        e.starts_with(
+            "ERR_TYPESET_UNSUPPORTED: class \"float-left\" at div#invoice > p[2]. Hint: "
+        ),
+        "{e}"
     );
     let e = error(r##"{"type":"div","className":"hover:p-2"}"##);
     assert!(e.contains("variant \"hover:\""), "{e}");
@@ -270,7 +280,7 @@ fn unsupported_input_fails_loudly_with_its_path() {
     let e = error(r##"{"type":"div","style":{"cursor":"pointer"}}"##);
     assert_eq!(
         e,
-        "ERR_TYPESET_UNSUPPORTED: style property \"cursor\" at div"
+        "ERR_TYPESET_UNSUPPORTED: style property \"cursor\" at div. Hint: It has no effect on a page: remove it."
     );
     // zIndex is supported, in the style object as in classes.
     let s = styles(r##"{"type":"div","style":{"zIndex":"-2"}}"##);
@@ -318,7 +328,11 @@ fn deep_trees_do_not_overflow_the_stack() {
     let tree = Tree::with_limits(node, &Limits::new().max_depth(1024)).unwrap();
     let count = std::thread::Builder::new()
         .stack_size(256 * 1024)
-        .spawn(move || compute(&tree, &Theme::new(), A4).unwrap().len())
+        .spawn(move || {
+            compute(&tree, &Theme::new(), Base::Tailwind, A4)
+                .unwrap()
+                .len()
+        })
         .unwrap()
         .join()
         .unwrap();
@@ -604,7 +618,8 @@ fn box_decoration_slices_and_refuses_to_clone() {
         assert_eq!(e.code(), ErrorCode::Unsupported, "{e}");
         let text = e.to_string();
         assert!(text.contains("box-decoration-break: clone"), "{text}");
-        assert!(text.ends_with(" at div > span[1]"), "{text}");
+        assert!(text.contains(" at div > span[1]. Hint: "), "{text}");
+        assert!(e.hint().is_some_and(|h| h.contains("slice")), "{text}");
     }
     let e = error(r##"{"type":"div","style":{"boxDecorationBreak":"both"}}"##);
     assert!(
@@ -626,5 +641,234 @@ fn box_decoration_slices_and_refuses_to_clone() {
         )
         .unwrap_err();
         assert_eq!(e.code(), ErrorCode::Unsupported, "{class}: {e}");
+    }
+}
+
+#[test]
+fn semantic_tags_take_the_html_defaults_after_preflight() {
+    let blocks = [
+        "section",
+        "article",
+        "header",
+        "footer",
+        "nav",
+        "main",
+        "aside",
+        "figure",
+        "figcaption",
+        "blockquote",
+        "address",
+    ];
+    let children: Vec<String> = blocks
+        .iter()
+        .chain(&[
+            "mark", "pre", "code", "small", "strong", "b", "em", "i", "u", "s", "hr", "br",
+        ])
+        .map(|t| format!(r#"{{"type":"{t}"}}"#))
+        .collect();
+    let s = styles(&format!(
+        r#"{{"type":"div","className":"text-gray-700","children":[{}]}}"#,
+        children.join(",")
+    ));
+    let at = |tag: &str| -> ComputedStyle {
+        let all: Vec<&str> = blocks
+            .iter()
+            .copied()
+            .chain([
+                "mark", "pre", "code", "small", "strong", "b", "em", "i", "u", "s", "hr", "br",
+            ])
+            .collect();
+        let i = all.iter().position(|t| *t == tag).unwrap();
+        s.get(i + 1).unwrap().clone()
+    };
+    for tag in blocks {
+        let style = at(tag);
+        assert_eq!(style.display, Display::Block, "{tag}");
+        // Preflight drops the browser's blockquote and figure margins.
+        assert_eq!(
+            (style.margin_top, style.margin_left),
+            (
+                LengthAuto::Length(Length::ZERO),
+                LengthAuto::Length(Length::ZERO)
+            ),
+            "{tag}"
+        );
+    }
+    use otf_typeset_style::FontStyle;
+    assert_eq!(at("address").font_style, FontStyle::Italic);
+    assert_eq!(at("section").font_style, FontStyle::Normal);
+    // `mark`: yellow behind black, whatever the parent's colour.
+    let mark = at("mark");
+    assert_eq!(mark.display, Display::Inline);
+    assert_eq!(mark.color, Color::black());
+    assert_eq!(mark.background_color, ink("yellow"));
+    assert_eq!(at("pre").display, Display::Block);
+    assert_eq!(at("strong").font_weight, FontWeight::Weight(700));
+    assert_eq!(at("b").font_weight, FontWeight::Weight(700));
+    assert_eq!(
+        (at("em").font_style, at("i").font_style),
+        (FontStyle::Italic, FontStyle::Italic)
+    );
+    assert!(at("u").text_decoration_line.underline);
+    assert!(at("s").text_decoration_line.line_through);
+    assert_eq!(at("hr").display, Display::Block);
+    assert_eq!(at("br").display, Display::Inline);
+    // Classes still win over tag defaults.
+    let s = styles(r#"{"type":"mark","className":"bg-transparent not-italic block"}"#);
+    assert_eq!(s.get(0).unwrap().background_color, Color::transparent());
+    assert_eq!(s.get(0).unwrap().display, Display::Block);
+}
+
+#[test]
+fn table_displays_in_style_objects_and_classes() {
+    for (value, want) in [
+        ("table", Display::Table),
+        ("table-header-group", Display::TableHeaderGroup),
+        ("table-row-group", Display::TableRowGroup),
+        ("table-footer-group", Display::TableFooterGroup),
+        ("table-row", Display::TableRow),
+        ("table-cell", Display::TableCell),
+    ] {
+        let s = styles(&format!(
+            r#"{{"type":"div","style":{{"display":"{value}"}}}}"#
+        ));
+        assert_eq!(s.get(0).unwrap().display, want, "style {value}");
+        assert_eq!(one(value).display, want, "class {value}");
+    }
+    for value in [
+        "table-caption",
+        "table-column",
+        "table-column-group",
+        "inline-table",
+    ] {
+        let e = error(&format!(
+            r#"{{"type":"div","style":{{"display":"{value}"}}}}"#
+        ));
+        assert!(e.contains("ERR_TYPESET_"), "{value}: {e}");
+        let e = error(&format!(r#"{{"type":"div","className":"{value}"}}"#));
+        assert!(e.contains("ERR_TYPESET_UNSUPPORTED"), "{value}: {e}");
+    }
+}
+
+#[test]
+fn radial_gradient_classes() {
+    use otf_typeset_style::{
+        BackgroundImage, GradientCenter, Interpolation, RadialExtent, RadialShape, RadialSize,
+    };
+    let radial = |class: &str| match one(class).background_image {
+        BackgroundImage::Radial(g) => g,
+        other => panic!("{class}: {other:?}"),
+    };
+    let g = radial("bg-radial from-red-500 to-blue-500");
+    assert_eq!(
+        (g.shape, g.size, g.center),
+        (
+            RadialShape::Ellipse,
+            RadialSize::Extent(RadialExtent::FarthestCorner),
+            GradientCenter::CENTER
+        )
+    );
+    assert_eq!(g.interpolation, Interpolation::Oklab);
+    assert_eq!(g.stops.len(), 2);
+    assert_eq!(
+        radial("bg-radial/srgb from-red-500 to-blue-500").interpolation,
+        Interpolation::Srgb
+    );
+    assert_eq!(
+        radial("bg-radial from-red-500 via-white to-blue-500")
+            .stops
+            .len(),
+        3
+    );
+    // No `in` in an arbitrary value: Oklab for theme colours, sRGB when
+    // every colour is sRGB-interpolating.
+    assert_eq!(
+        radial("bg-radial-[at_top] from-red-500 to-blue-500").interpolation,
+        Interpolation::Oklab
+    );
+    assert_eq!(
+        radial("bg-radial-[at_top] from-white to-black").interpolation,
+        Interpolation::Srgb
+    );
+    assert_eq!(
+        radial("bg-radial-[at_top] from-[#f00] to-transparent").interpolation,
+        Interpolation::Srgb
+    );
+    assert_eq!(
+        radial("bg-radial-[at_top] from-white/50 to-black").interpolation,
+        Interpolation::Oklab
+    );
+    let g = radial("bg-radial-[circle_closest-side_at_25%_75%] from-[#f00] to-[#00f]");
+    assert_eq!(
+        (g.shape, g.size),
+        (
+            RadialShape::Circle,
+            RadialSize::Extent(RadialExtent::ClosestSide)
+        )
+    );
+    // Stops alone paint nothing; the last gradient class wins.
+    assert_eq!(one("bg-radial").background_image, BackgroundImage::None);
+    assert!(matches!(
+        one("bg-linear-to-r bg-radial from-red-500").background_image,
+        BackgroundImage::Radial(_)
+    ));
+    for class in [
+        "bg-radial-[square]",
+        "bg-radial-[circle_10%]",
+        "bg-radial/oklch",
+        "-bg-radial",
+        "bg-radial-big",
+        "bg-conic",
+        "bg-conic-90",
+    ] {
+        let e = error(&format!(
+            r#"{{"type":"div","className":"{class} from-red-500"}}"#
+        ));
+        assert!(e.contains("ERR_TYPESET_UNSUPPORTED"), "{class}: {e}");
+    }
+}
+
+/// `dark:` applies in the dark scheme, and combines with other variants in
+/// any order: every one must apply.
+#[test]
+fn dark_follows_the_colour_scheme() {
+    let pad = |class: &str, media: Media| {
+        let json = format!(r#"{{"type":"div","dir":"rtl","className":"{class}"}}"#);
+        let s = styles_with(&json, &Theme::new(), media).unwrap();
+        s.get(0).unwrap().padding_top
+    };
+    let (wide, narrow) = (Media::new(800.0, 600.0), Media::new(400.0, 600.0));
+    let dark = |m: Media| m.color_scheme(ColorScheme::Dark);
+    let (on, off) = (Length::Px(16.0), Length::Px(0.0));
+    for class in [
+        "md:dark:p-4",
+        "dark:md:p-4",
+        "print:md:dark:p-4",
+        "dark:rtl:md:p-4",
+    ] {
+        assert_eq!(pad(class, dark(wide)), on, "{class}");
+        assert_eq!(pad(class, wide), off, "{class}: light");
+        assert_eq!(pad(class, dark(narrow)), off, "{class}: narrow");
+    }
+    assert_eq!(pad("print:dark:p-4", dark(narrow)), on);
+    assert_eq!(pad("print:dark:p-4", narrow), off);
+    assert_eq!(pad("dark:ltr:p-4", dark(wide)), off);
+    // Over the plain class, whatever the order written.
+    assert_eq!(pad("dark:p-4 p-2", dark(wide)), on);
+    assert_eq!(pad("dark:p-4 p-2", wide), Length::Px(8.0));
+    assert_eq!(Media::new(1.0, 1.0).color_scheme, ColorScheme::Light);
+    // Interaction states stay refused, inside `dark:` too.
+    for class in ["hover:p-2", "dark:hover:p-2", "focus:dark:p-2"] {
+        let e = styles_with(
+            &format!(r#"{{"type":"div","className":"{class}"}}"#),
+            &Theme::new(),
+            dark(wide),
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported);
+        assert!(
+            e.hint().is_some_and(|h| h.contains("not interactive")),
+            "{e}"
+        );
     }
 }

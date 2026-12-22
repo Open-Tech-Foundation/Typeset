@@ -1,8 +1,8 @@
-//! Lay out a tree of boxes and text, styled with Tailwind classes, into
-//! PDF, SVG and images: PNG, JPEG, WebP and AVIF.
+//! Lay out a tree of HTML-like tags, styled with CSS properties or Tailwind
+//! classes, into PDF, SVG and images: PNG, JPEG, WebP and AVIF.
 //!
 //! A [`Tree`] comes from JSON or is built in Rust. [`Resources`] holds what
-//! it draws with: fonts, images by key, and the Tailwind theme. Then
+//! it draws with: fonts, images by key, and the theme. Then
 //! `render_pdf` lays the tree out on as many pages as it needs and writes a
 //! PDF, `render_image` lays it out on one page and gives encoded pixels,
 //! `render_svg` gives that page as an SVG document, and [`render_scenes`]
@@ -15,10 +15,11 @@
 //! let mut resources = Resources::new();
 //! resources.add_font(std::fs::read("Inter.ttf")?)?;
 //! let tree = Tree::from_json(br##"{"type": "div",
-//!     "className": "flex h-full items-center justify-center bg-slate-900",
-//!     "children": [{"type": "h1", "className": "text-6xl font-bold text-white",
+//!     "style": {"display": "flex", "height": "100%", "alignItems": "center",
+//!               "justifyContent": "center", "backgroundColor": "#0f172b"},
+//!     "children": [{"type": "h1", "style": {"fontSize": 60, "color": "white"},
 //!         "children": [{"type": "#text", "text": "Hello"}]}]}"##)?;
-//! let png = render_image(&tree, &resources, &ImageOptions::new(1200.0, 630.0))?;
+//! let png = render_image(&tree, &resources, &ImageOptions::new((1200.0, 630.0)))?;
 //! std::fs::write("card.png", png)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -28,6 +29,26 @@
 //! documents break into pages between lines, blocks and table rows, with
 //! repeating `fixed` boxes and table headers and page numbers. What is not
 //! supported is an `ERR_TYPESET_UNSUPPORTED` error, never dropped.
+//!
+//! # Styling
+//!
+//! Tags start from the base styles the options pick: [`Base::Browser`] (the
+//! default) is plain HTML, [`Base::Tailwind`] adds Tailwind's preflight.
+//! `style` objects set CSS properties over them. With the `tailwind`
+//! feature, `className` takes Tailwind's classes, which are written for
+//! [`Base::Tailwind`]:
+//!
+//! ```
+//! # #[cfg(all(feature = "tailwind", feature = "raster"))] {
+//! use otf_typeset::{Base, ImageOptions, Resources, Tree, render_image};
+//!
+//! let tree = Tree::from_json(br##"{"type": "div",
+//!     "className": "h-full bg-indigo-600 p-16"}"##)?;
+//! let options = ImageOptions::new((120.0, 63.0)).base(Base::Tailwind);
+//! let png = render_image(&tree, &Resources::new(), &options)?;
+//! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! # Features
 //!
@@ -43,6 +64,12 @@
 #![cfg_attr(not(feature = "svg"), doc = "- `svg` (default): `render_svg`.")]
 #![cfg_attr(feature = "pdf", doc = "- `pdf` (default): [`render_pdf`].")]
 #![cfg_attr(not(feature = "pdf"), doc = "- `pdf` (default): `render_pdf`.")]
+//! - `bundled-fonts` (default): Noto Sans and 235 symbols compiled in
+//!   (about 0.9 MB, SIL Open Font License 1.1), after the fonts you add:
+//!   they set text when you add none and draw characters yours lack, and
+//!   never win over yours. [`Fonts::set_bundled`] turns them off.
+//! - `tailwind` (default): Tailwind's classes in `className`, and its
+//!   default theme. Without it a `className` is an error.
 //!
 //! Without them, a tree lays out and paints into scenes through
 //! [`render_scenes`]; an `img` is an error without `raster`.
@@ -50,13 +77,16 @@
 
 #[cfg(feature = "raster")]
 mod images;
+mod page;
 mod paint;
 #[cfg(feature = "pdf")]
 mod pdf;
 #[cfg(feature = "raster")]
 mod raster;
+pub mod reference;
 #[cfg(feature = "svg")]
 mod svg;
+mod validate;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -64,8 +94,19 @@ use std::sync::Arc;
 pub use otf_2d_engine_color::Color;
 pub use otf_2d_engine_scene::Scene;
 pub use otf_typeset_layout::{Face, Fonts, Page, Sides};
-pub use otf_typeset_style::Theme;
+pub use otf_typeset_style::{Base, ColorScheme, Theme};
 pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
+
+pub use crate::page::{PageSize, Unit};
+
+/// [`PageOptions::max_image_pixels`]'s default: pixels of all images,
+/// decoded.
+pub(crate) const DEFAULT_MAX_IMAGE_PIXELS: u64 = 100_000_000;
+/// [`PageOptions::max_pages`]'s default.
+pub(crate) const DEFAULT_MAX_PAGES: usize = 1_000;
+/// `ImageOptions::max_output_pixels`'s default: pixels of a rendered image.
+pub(crate) const DEFAULT_MAX_OUTPUT_PIXELS: u64 = 64_000_000;
+pub use crate::validate::{Diagnostic, ValidateOptions, validate, validate_json};
 
 #[cfg(feature = "pdf")]
 pub use crate::pdf::{PdfOptions, render_pdf};
@@ -135,17 +176,27 @@ pub struct PageOptions {
     pub max_image_pixels: u64,
     /// The most pages a document may break into. Default 1,000.
     pub max_pages: usize,
+    /// The styles tags start from. Default [`Base::Browser`].
+    pub base: Base,
+    /// The colour scheme, CSS's `prefers-color-scheme`: whether `dark:`
+    /// classes apply. Nothing else changes, the page's background included.
+    /// Default [`ColorScheme::Light`].
+    pub color_scheme: ColorScheme,
 }
 
 impl PageOptions {
-    /// A page `width` × `height` CSS px, with no margins.
-    pub fn new(width: f32, height: f32) -> Self {
+    /// A page of `size`, with no margins: a [`PageSize`], or a
+    /// `(width, height)` pair in CSS px.
+    pub fn new(size: impl Into<PageSize>) -> Self {
+        let (width, height) = size.into().px();
         Self {
             width,
             height,
             margins: Sides::default(),
-            max_image_pixels: 100_000_000,
-            max_pages: 1_000,
+            max_image_pixels: DEFAULT_MAX_IMAGE_PIXELS,
+            max_pages: DEFAULT_MAX_PAGES,
+            base: Base::default(),
+            color_scheme: ColorScheme::default(),
         }
     }
 
@@ -160,6 +211,39 @@ impl PageOptions {
     #[must_use]
     pub fn max_pages(mut self, max_pages: usize) -> Self {
         self.max_pages = max_pages;
+        self
+    }
+
+    /// Sets the stylesheet under the tree's own styles: [`Base::Browser`]
+    /// (the default), or [`Base::Tailwind`] for templates written with
+    /// Tailwind's classes.
+    #[must_use]
+    pub fn base(mut self, base: Base) -> Self {
+        self.base = base;
+        self
+    }
+
+    /// Sets the colour scheme the tree is rendered for: in
+    /// [`ColorScheme::Dark`], `dark:` classes apply.
+    #[must_use]
+    pub fn color_scheme(mut self, color_scheme: ColorScheme) -> Self {
+        self.color_scheme = color_scheme;
+        self
+    }
+
+    /// Turns the page so its longer side is horizontal, as CSS's
+    /// `landscape`. Already landscape, it stays as it is.
+    #[must_use]
+    pub fn landscape(mut self) -> Self {
+        (self.width, self.height) = page::turned(self.width, self.height, true);
+        self
+    }
+
+    /// Turns the page so its longer side is vertical, as CSS's `portrait`.
+    /// Already portrait, it stays as it is.
+    #[must_use]
+    pub fn portrait(mut self) -> Self {
+        (self.width, self.height) = page::turned(self.width, self.height, false);
         self
     }
 }
@@ -180,7 +264,7 @@ pub fn render_scenes(
     resources: &Resources,
     options: &PageOptions,
 ) -> Result<Vec<Rendered>, Error> {
-    let laid = lay_out(tree, resources, options, true)?;
+    let laid = lay_out(tree, resources, options, true, None)?;
     let mut reg = paint::Registry::default();
     let mut scenes = Vec::with_capacity(laid.pages.len());
     for root in &laid.pages {
@@ -269,31 +353,31 @@ impl Laid {
     }
 }
 
+/// Without `raster`, images cannot be read.
+#[cfg(not(feature = "raster"))]
+pub(crate) fn no_raster_sizer(
+    _: usize,
+    _: &otf_typeset_tree::ImageSource,
+) -> Result<(f32, f32), Error> {
+    Err(Error::unsupported("images need the `raster` feature"))
+}
+
 /// Styles and lays `tree` out: on one page, or broken into pages.
+/// `raster` is the scale and pixel limit of image output, checked first.
 pub(crate) fn lay_out(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
     paginate: bool,
+    raster: Option<(f32, u64)>,
 ) -> Result<Laid, Error> {
     let m = options.margins;
-    let (width, height) = (
-        options.width - m.horizontal(),
-        options.height - m.vertical(),
-    );
-    if options.width > 0.0 && options.height > 0.0 && !(width > 0.0 && height > 0.0) {
-        return Err(Error::invalid(format!(
-            "page margins {} {} {} {} leave no page area in {} × {}",
-            m.top, m.right, m.bottom, m.left, options.width, options.height
-        )));
-    }
-    let styles = otf_typeset_style::compute(
-        tree,
-        &resources.theme,
-        otf_typeset_style::Media::new(width, height),
-    )?;
+    let ready = validate::before_layout(tree, resources, options, raster, None)?
+        .ok_or_else(|| Error::invalid("page: nothing to lay out"))?;
+    let (width, height) = ready.area;
+    let styles = ready.styles;
     #[cfg(feature = "raster")]
-    let decoded = images::decode(tree, resources, options.max_image_pixels)?;
+    let decoded = ready.decoded;
     #[cfg(feature = "raster")]
     let sizer = |node: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
         decoded
@@ -302,9 +386,7 @@ pub(crate) fn lay_out(
             .ok_or_else(|| Error::invalid("image: not decoded"))
     };
     #[cfg(not(feature = "raster"))]
-    let sizer = |_: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
-        Err(Error::unsupported("images need the `raster` feature"))
-    };
+    let sizer = no_raster_sizer;
     let layout_options = otf_typeset_layout::LayoutOptions::new(width, height)
         .image_size(&sizer)
         .margins(m);
@@ -345,8 +427,9 @@ fn render_page(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
+    raster: Option<(f32, u64)>,
 ) -> Result<Rendered, Error> {
-    let laid = lay_out(tree, resources, options, false)?;
+    let laid = lay_out(tree, resources, options, false, raster)?;
     let mut reg = paint::Registry::default();
     let root = laid
         .pages

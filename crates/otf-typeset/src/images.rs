@@ -5,50 +5,110 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use otf_pixels::{ChannelOrder, Format, Image, Orientation};
-use otf_typeset_tree::{Error, ImageSource, Limit, Node, Tree};
+use otf_typeset_tree::{Error, ImageSource, Limit, Node, NodePath, Segment, Tree};
 
 use crate::{DecodedImage, Resources};
 
 /// Decodes every `img` in `tree`, by its index among the tree's elements in
-/// document order. Each key decodes once however often it is used.
+/// document order. Each key decodes once however often it is used. Errors
+/// name the `img`; with `problems`, each is kept there and decoding goes on,
+/// until the pixel limit stops it.
 pub(crate) fn decode(
     tree: &Tree,
     resources: &Resources,
     max_pixels: u64,
+    mut problems: Option<&mut Vec<Error>>,
 ) -> Result<HashMap<usize, DecodedImage>, Error> {
     let mut out = HashMap::new();
     let mut by_key: HashMap<&str, DecodedImage> = HashMap::new();
     let mut total: u64 = 0;
     let mut index = 0usize;
-    // Pre-order, as styles and layout count elements.
-    let mut stack: Vec<&Node> = vec![tree.root()];
-    while let Some(node) = stack.pop() {
-        match node {
-            Node::Text(_) => continue,
-            Node::Element(element) => stack.extend(element.children.iter().rev()),
-            Node::Image(image) => {
-                let decoded = match &image.src {
-                    ImageSource::Key(key) => match by_key.get(key.as_str()) {
-                        Some(d) => d.clone(),
-                        None => {
-                            let data = resources.image(key).ok_or_else(|| {
-                                Error::invalid(format!("image \"{key}\": no image has this key"))
-                            })?;
-                            let d = decode_one(data, &mut total, max_pixels)
-                                .map_err(|e| prefix(e, &format!("image \"{key}\"")))?;
-                            by_key.insert(key.as_str(), d.clone());
-                            d
+    // Pre-order, as styles and layout count elements, with each node's path.
+    struct Frame<'t> {
+        children: &'t [Node],
+        next: usize,
+        counts: HashMap<&'static str, usize>,
+    }
+    let root = tree.root();
+    let mut path = NodePath::new();
+    path.push(Segment::root(root.name()).with_id(root.id()));
+    let mut stack: Vec<Frame<'_>> = Vec::new();
+    let mut node = Some(root);
+    loop {
+        if let Some(current) = node.take() {
+            match current {
+                Node::Text(_) => {}
+                Node::Element(element) => {
+                    index += 1;
+                    stack.push(Frame {
+                        children: &element.children,
+                        next: 0,
+                        counts: HashMap::new(),
+                    });
+                    // Its children push their own segments.
+                }
+                Node::Image(image) => {
+                    let result = match &image.src {
+                        ImageSource::Key(key) => match by_key.get(key.as_str()) {
+                            Some(d) => Ok(d.clone()),
+                            None => resources
+                                .image(key)
+                                .ok_or_else(|| {
+                                    Error::invalid(format!(
+                                        "image \"{key}\": no image has this key"
+                                    ))
+                                    .with_subject(key.as_str())
+                                })
+                                .and_then(|data| {
+                                    decode_one(data, &mut total, max_pixels)
+                                        .map_err(|e| prefix(e, &format!("image \"{key}\"")))
+                                })
+                                .inspect(|d| {
+                                    by_key.insert(key.as_str(), d.clone());
+                                }),
+                        },
+                        ImageSource::Bytes(bytes) => decode_one(bytes, &mut total, max_pixels)
+                            .map_err(|e| prefix(e, "image")),
+                    };
+                    match result {
+                        Ok(decoded) => {
+                            out.insert(index, decoded);
                         }
-                    },
-                    ImageSource::Bytes(bytes) => {
-                        decode_one(bytes, &mut total, max_pixels).map_err(|e| prefix(e, "image"))?
+                        Err(e) => {
+                            let e = e.at(&path);
+                            let stop = e.code() == otf_typeset_tree::ErrorCode::Limit;
+                            match problems.as_deref_mut() {
+                                Some(problems) => {
+                                    problems.push(e);
+                                    if stop {
+                                        return Ok(out);
+                                    }
+                                }
+                                None => return Err(e),
+                            }
+                        }
                     }
-                };
-                out.insert(index, decoded);
+                    index += 1;
+                }
+                Node::Vector(_) => index += 1,
             }
-            Node::Vector(_) => {}
+            if !matches!(current, Node::Element(_)) {
+                path.pop();
+            }
         }
-        index += 1;
+        let Some(frame) = stack.last_mut() else {
+            break;
+        };
+        let Some(child) = frame.children.get(frame.next) else {
+            stack.pop();
+            path.pop();
+            continue;
+        };
+        frame.next += 1;
+        let count = frame.counts.entry(child.name()).or_insert(0);
+        *count += 1;
+        path.push(Segment::child(child.name(), *count).with_id(child.id()));
+        node = Some(child);
     }
     Ok(out)
 }
