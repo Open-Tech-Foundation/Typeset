@@ -31,6 +31,7 @@ impl Length {
     /// Zero px.
     pub const ZERO: Length = Length::Px(0.0);
 
+    #[cfg(feature = "tailwind")]
     fn negate(self) -> Self {
         match self {
             Self::Px(v) => Self::Px(-v),
@@ -155,6 +156,9 @@ pub enum Display {
     Grid,
     /// `none`.
     None,
+    /// `list-item`, an `li`'s default: a block with a marker
+    /// (`list-style-type`) beside it.
+    ListItem,
     /// A `table`'s default.
     Table,
     /// A `thead`'s default.
@@ -702,6 +706,125 @@ pub struct Scale {
     pub y: f32,
 }
 
+/// `box-sizing`: what `width` and `height` (and their minimums and maximums)
+/// measure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxSizing {
+    /// `content-box`: the content alone; padding and borders add to it.
+    ContentBox,
+    /// `border-box`: the whole box, padding and borders included.
+    BorderBox,
+}
+
+pub(crate) const BOX_SIZING: &[(&str, BoxSizing)] = &[
+    ("content-box", BoxSizing::ContentBox),
+    ("border-box", BoxSizing::BorderBox),
+];
+
+/// `list-style-type`: the marker beside a `list-item` box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ListStyleType {
+    /// `none`: no marker.
+    None,
+    /// `disc`: a filled circle.
+    Disc,
+    /// `circle`: a hollow circle.
+    Circle,
+    /// `square`: a filled square.
+    Square,
+    /// `decimal`: 1, 2, 3.
+    Decimal,
+    /// `lower-alpha`: a, b, c, …, z, aa.
+    LowerAlpha,
+    /// `upper-alpha`: A, B, C.
+    UpperAlpha,
+    /// `lower-roman`: i, ii, iii.
+    LowerRoman,
+    /// `upper-roman`: I, II, III.
+    UpperRoman,
+}
+
+pub(crate) const LIST_STYLE_TYPE: &[(&str, ListStyleType)] = &[
+    ("none", ListStyleType::None),
+    ("disc", ListStyleType::Disc),
+    ("circle", ListStyleType::Circle),
+    ("square", ListStyleType::Square),
+    ("decimal", ListStyleType::Decimal),
+    ("lower-alpha", ListStyleType::LowerAlpha),
+    ("lower-latin", ListStyleType::LowerAlpha),
+    ("upper-alpha", ListStyleType::UpperAlpha),
+    ("upper-latin", ListStyleType::UpperAlpha),
+    ("lower-roman", ListStyleType::LowerRoman),
+    ("upper-roman", ListStyleType::UpperRoman),
+];
+
+impl ListStyleType {
+    /// The text of the `n`th item's marker, its suffix included (`"3. "`);
+    /// `None` for the drawn ones and `none`. Outside its range a system
+    /// falls back to decimal, as CSS Counter Styles 3 has it.
+    pub fn text(self, n: u32) -> Option<String> {
+        let alpha = |first: u8| {
+            let mut digits = Vec::new();
+            let mut n = n;
+            while n > 0 {
+                n -= 1;
+                digits.push(char::from(first + (n % 26) as u8));
+                n /= 26;
+            }
+            digits.iter().rev().collect::<String>()
+        };
+        let roman = || {
+            const PARTS: [(u32, &str); 13] = [
+                (1000, "m"),
+                (900, "cm"),
+                (500, "d"),
+                (400, "cd"),
+                (100, "c"),
+                (90, "xc"),
+                (50, "l"),
+                (40, "xl"),
+                (10, "x"),
+                (9, "ix"),
+                (5, "v"),
+                (4, "iv"),
+                (1, "i"),
+            ];
+            let mut left = if n < 4000 { n } else { 0 };
+            let mut out = String::new();
+            for (value, digits) in PARTS {
+                while left >= value {
+                    left -= value;
+                    out.push_str(digits);
+                }
+            }
+            out
+        };
+        let number = match self {
+            Self::None | Self::Disc | Self::Circle | Self::Square => return None,
+            Self::Decimal => String::new(),
+            Self::LowerAlpha => alpha(b'a'),
+            Self::UpperAlpha => alpha(b'A'),
+            Self::LowerRoman => roman(),
+            Self::UpperRoman => roman().to_uppercase(),
+        };
+        Some(if number.is_empty() {
+            format!("{n}. ")
+        } else {
+            format!("{number}. ")
+        })
+    }
+}
+
+/// `list-style-position`: only `outside`, beside the box; `inside` is
+/// `ERR_TYPESET_UNSUPPORTED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ListStylePosition {
+    /// `outside`.
+    Outside,
+}
+
 /// `border-collapse`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BorderCollapse {
@@ -971,6 +1094,7 @@ pub(crate) fn non_negative(text: &str) -> Result<Length, String> {
     Ok(value)
 }
 
+#[cfg(feature = "tailwind")]
 /// `value`, if it is not negative.
 pub(crate) fn non_negative_length(value: Length) -> Result<Length, String> {
     if value.is_negative() {
@@ -979,6 +1103,7 @@ pub(crate) fn non_negative_length(value: Length) -> Result<Length, String> {
     Ok(value)
 }
 
+#[cfg(feature = "tailwind")]
 /// A length, negated if `negative`.
 pub(crate) fn signed(value: Length, negative: bool) -> Length {
     if negative { value.negate() } else { value }
@@ -1609,6 +1734,7 @@ pub(crate) const DISPLAY: &[(&str, Display)] = &[
     // What the table tags use, so a `style` object or a class can make the
     // same boxes. `table-caption`, `table-column(-group)` and
     // `inline-table` stay unsupported, as their tags are.
+    ("list-item", Display::ListItem),
     ("table", Display::Table),
     ("table-header-group", Display::TableHeaderGroup),
     ("table-row-group", Display::TableRowGroup),

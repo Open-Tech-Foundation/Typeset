@@ -2,7 +2,7 @@
 
 *An [Open Tech Foundation](https://opentechf.org/) project · draft 2026-12-15*
 
-> Lay out a tree of boxes and text, styled with Tailwind classes, into pages
+> Lay out a tree of HTML-like tags, styled with CSS or Tailwind classes, into pages
 > and images: PDF, SVG, PNG, JPEG, WebP, AVIF. Pure Rust, no `unsafe`, no
 > JavaScript, no I/O. Bad input is an error that names the node, never a panic.
 
@@ -32,7 +32,7 @@ write UI.
 | # | Decision |
 |---|---|
 | D1 | Input is a data tree of four node kinds; tag names only pick default styles. |
-| D2 | Styling is Tailwind v4 utilities in `className`, plus a `style` object for one-off values. No CSS file. |
+| D2 | Styling is CSS properties in a `style` object, over a base stylesheet the options pick: `Base::Browser` (the default, the HTML spec's) or `Base::Tailwind` (its preflight on top). Tailwind v4 utilities in `className` are an optional layer over that core, behind the `tailwind` feature (on by default). No CSS file. |
 | D3 | A `theme` option extends or overrides the default theme (colours, fonts, spacing, breakpoints), like Tailwind's `@theme`. |
 | D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. Known gaps carry a hint, a supported alternative where there is one; `validate` lists every problem before layout at once, and `docs/SUPPORTED.md` is generated from the same tables. |
 | D5 | Layout: block, inline, flex, simple grid, tables, absolute/fixed. Fragmentation is designed in from the start, not added later. |
@@ -59,9 +59,7 @@ write UI.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
   tfoot tr th td a img strong em b i u s small sub sup br hr code pre section
   article header footer nav main aside figure figcaption blockquote address
-  mark`, from the HTML spec's UA stylesheet (§15.3) under Tailwind's
-  preflight: the sectioning and grouping tags are blocks with no margin,
-  `address` is italic, `mark` is black on yellow. Any other tag is an error.
+  mark`, from the base styles (§4). Any other tag is an error.
 - **`src`:** a key into `resources.images`, or the bytes themselves.
 - **`a href`:** `https://…`, `mailto:…` and `tel:…` become links, checked
   for shape (a `mailto:` holds addresses and `?name=value` headers, RFC 6068;
@@ -86,6 +84,27 @@ write UI.
   small reader, with limits).
 
 ## 4. Styling
+
+**Base styles** (`base`, an option of every output):
+- **`Base::Browser`**, the default: the HTML spec's UA stylesheet (§15.3).
+  Headings are large and bold, paragraphs, lists and quotations have
+  margins, `ul` nests disc, circle and square, `ol` counts, links with an
+  `href` are blue and underlined, and boxes are `content-box`. The page has
+  no margin of its own (margins are a page option), and Chrome's 13 px
+  default for monospace, which is not in the spec, is left out.
+- **`Base::Tailwind`**: Tailwind's preflight over it, which its classes are
+  written for: no margins or list markers, `border-box`, 0 px solid borders.
+- In both, a page never breaks right after a heading, and `th` takes an
+  alignment set above it, as browsers have it.
+
+**The CSS core** is every property in `docs/SUPPORTED.md`, in `style`
+objects. It is complete without Tailwind: with the `tailwind` feature off,
+a non-empty `className` is `ERR_TYPESET_UNSUPPORTED` with a hint. CI builds
+and tests that (`tsr test:css`).
+
+**List markers** hang outside the item (`list-style-position: inside` is
+unsupported): bullets are shapes at the size and place Chrome draws them,
+numbers (decimal, alpha, roman) are text ending a space before the item.
 
 **Tailwind v4 subset:**
 - **Layout:** `block flex grid inline inline-block hidden`, `relative absolute
@@ -249,7 +268,7 @@ writer allows it.
 ```
 otf-typeset-tree    node types, node paths, limits, JSON reader, the shared
                     error and path types
-otf-typeset-style   class parser, Tailwind table, theme, computed styles
+otf-typeset-style   base styles, CSS properties, theme, computed styles; feature: tailwind (classes)
 otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
 otf-typeset         painting into Scene; features: pdf, svg, raster
 ```

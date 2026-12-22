@@ -1,12 +1,14 @@
 //! `validate`: every problem before layout, in document order, each with
 //! its hint where there is one; in step with what rendering returns.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::Path;
 
 use otf_typeset::{
-    Diagnostic, ImageOptions, Limits, PageOptions, PageSize, PdfOptions, Sides, SvgOptions, Tree,
-    render_image, render_pdf, render_scenes, render_svg, validate, validate_json,
+    Base, Diagnostic, ImageOptions, Limits, PageOptions, PageSize, PdfOptions, Sides, SvgOptions,
+    Tree, render_image, render_pdf, render_scenes, render_svg, validate, validate_json,
 };
 
 mod documents;
@@ -36,7 +38,7 @@ fn a_tree_with_several_mistakes_reports_all_of_them_in_document_order() {
     let found = validate(
         &tree(MISTAKES),
         &resources(),
-        PageOptions::new(PageSize::A4),
+        PageOptions::new(PageSize::A4).base(Base::Tailwind),
     );
     let rows: Vec<(&str, &str, &str, bool)> = found
         .iter()
@@ -92,25 +94,29 @@ fn a_tree_with_several_mistakes_reports_all_of_them_in_document_order() {
     let r = resources();
     let t = tree(MISTAKES);
     assert_eq!(
-        render_scenes(&t, &r, &PageOptions::new(PageSize::A4))
+        render_scenes(&t, &r, &PageOptions::new(PageSize::A4).base(Base::Tailwind))
             .unwrap_err()
             .to_string(),
         first
     );
     assert_eq!(
-        render_image(&t, &r, &ImageOptions::new(PageSize::A4))
+        render_image(
+            &t,
+            &r,
+            &ImageOptions::new(PageSize::A4).base(Base::Tailwind)
+        )
+        .unwrap_err()
+        .to_string(),
+        first
+    );
+    assert_eq!(
+        render_svg(&t, &r, &SvgOptions::new(PageSize::A4).base(Base::Tailwind))
             .unwrap_err()
             .to_string(),
         first
     );
     assert_eq!(
-        render_svg(&t, &r, &SvgOptions::new(PageSize::A4))
-            .unwrap_err()
-            .to_string(),
-        first
-    );
-    assert_eq!(
-        render_pdf(&t, &r, &PdfOptions::new(PageSize::A4))
+        render_pdf(&t, &r, &PdfOptions::new(PageSize::A4).base(Base::Tailwind))
             .unwrap_err()
             .to_string(),
         first
@@ -120,12 +126,19 @@ fn a_tree_with_several_mistakes_reports_all_of_them_in_document_order() {
 #[test]
 fn valid_trees_report_nothing() {
     let r = resources();
-    for (name, json, width, height) in cases() {
-        let found = validate(&tree(&json), &r, PageOptions::new((width, height)));
+    for (name, json, width, height, base) in cases() {
+        let found = validate(
+            &tree(&json),
+            &r,
+            PageOptions::new((width, height)).base(base),
+        );
         assert!(found.is_empty(), "{name}: {found:#?}");
     }
     for json in [invoice(), report()] {
-        assert_eq!(validate(&tree(&json), &r, PdfOptions::letter()), []);
+        assert_eq!(
+            validate(&tree(&json), &r, PdfOptions::letter().base(Base::Tailwind)),
+            []
+        );
     }
 }
 
@@ -134,17 +147,23 @@ fn options_are_checked_first() {
     let r = resources();
     let t = tree(r##"{"type": "div", "className": "float-left"}"##);
     // A page with no size: nothing else can be checked.
-    let found = validate(&t, &r, PageOptions::new((0.0, 100.0)));
+    let found = validate(&t, &r, PageOptions::new((0.0, 100.0)).base(Base::Tailwind));
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].code, "ERR_TYPESET_INVALID");
     assert_eq!(found[0].path, None);
     assert!(found[0].message.starts_with("page size"), "{}", found[0]);
     // A bad scale and a bad size are both reported.
-    let found = validate(&t, &r, ImageOptions::new((f32::NAN, 10.0)).scale(-1.0));
+    let found = validate(
+        &t,
+        &r,
+        ImageOptions::new((f32::NAN, 10.0))
+            .base(Base::Tailwind)
+            .scale(-1.0),
+    );
     assert_eq!(found.len(), 2, "{found:#?}");
     assert!(found[0].message.starts_with("scale"));
     // Too many output pixels, then the tree's problems.
-    let mut options = ImageOptions::new((100.0, 100.0));
+    let mut options = ImageOptions::new((100.0, 100.0)).base(Base::Tailwind);
     options.max_output_pixels = 10;
     let found = validate(&t, &r, &options);
     assert_eq!(found[0].code, "ERR_TYPESET_LIMIT");
@@ -155,7 +174,9 @@ fn options_are_checked_first() {
         found[0].to_string()
     );
     // Margins that leave no page: the classes are not checked against it.
-    let options = PageOptions::new((100.0, 100.0)).margins(Sides::new(60.0, 0.0, 60.0, 0.0));
+    let options = PageOptions::new((100.0, 100.0))
+        .base(Base::Tailwind)
+        .margins(Sides::new(60.0, 0.0, 60.0, 0.0));
     let found = validate(&t, &r, &options);
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(found[0].message.contains("leave no page area"));
@@ -164,7 +185,11 @@ fn options_are_checked_first() {
 #[test]
 fn breakpoints_are_checked_whether_or_not_they_apply() {
     let t = tree(r##"{"type": "div", "className": "2xl:shadow-md"}"##);
-    let found = validate(&t, &resources(), PageOptions::new((10.0, 10.0)));
+    let found = validate(
+        &t,
+        &resources(),
+        PageOptions::new((10.0, 10.0)).base(Base::Tailwind),
+    );
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].subject.as_deref(), Some("2xl:shadow-md"));
     assert!(found[0].hint.as_deref().unwrap().contains("Shadows"));
@@ -180,10 +205,15 @@ fn images_past_the_limit_are_reported_once() {
     );
     // Each key decodes once, so the pixel total counts it once.
     assert_eq!(
-        validate(&tree(&json), &r, PageOptions::new(PageSize::A4)).len(),
+        validate(
+            &tree(&json),
+            &r,
+            PageOptions::new(PageSize::A4).base(Base::Tailwind)
+        )
+        .len(),
         2
     );
-    let mut options = PageOptions::new(PageSize::A4);
+    let mut options = PageOptions::new(PageSize::A4).base(Base::Tailwind);
     options.max_image_pixels = 1;
     let found = validate(&tree(&json), &r, options.clone());
     assert_eq!(found.len(), 1, "{found:#?}");
@@ -203,7 +233,7 @@ fn tree_errors_come_through_validate_json() {
     let found = validate_json(
         br##"{"type": "div", "children": [{"type": "button"}]}"##,
         &r,
-        PageOptions::new(PageSize::A4),
+        PageOptions::new(PageSize::A4).base(Base::Tailwind),
     );
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].subject.as_deref(), Some("button"));
@@ -214,12 +244,16 @@ fn tree_errors_come_through_validate_json() {
             .unwrap()
             .contains("not interactive")
     );
-    let found = validate_json(b"{", &r, PageOptions::new(PageSize::A4));
+    let found = validate_json(
+        b"{",
+        &r,
+        PageOptions::new(PageSize::A4).base(Base::Tailwind),
+    );
     assert_eq!(found[0].code, "ERR_TYPESET_INVALID");
     let found = validate_json(
         br##"{"type": "div", "className": "shadow"}"##,
         &r,
-        PageOptions::new(PageSize::A4),
+        PageOptions::new(PageSize::A4).base(Base::Tailwind),
     );
     assert_eq!(found[0].subject.as_deref(), Some("shadow"));
 }
@@ -229,7 +263,7 @@ fn diagnostics_serialize_to_json() {
     let found = validate(
         &tree(r##"{"type": "div", "id": "a\"b", "className": "float-left"}"##),
         &resources(),
-        PageOptions::new(PageSize::A4),
+        PageOptions::new(PageSize::A4).base(Base::Tailwind),
     );
     let json = Diagnostic::list_to_json(&found);
     // Parsed back by an independent reader, field by field.
@@ -273,6 +307,7 @@ fn validate_and_render_agree_on_the_fuzz_corpus() {
         checked += 1;
         for (w, h) in [(400.0, 300.0), (1.0, 1.0)] {
             let pages = PageOptions::new((w, h))
+                .base(Base::Tailwind)
                 .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
                 .max_pages(16);
             let found = validate(&t, &r, pages.clone());
@@ -299,7 +334,7 @@ fn validate_and_render_agree_on_the_fuzz_corpus() {
                 }
             }
         }
-        let svg = SvgOptions::new((400.0, 300.0));
+        let svg = SvgOptions::new((400.0, 300.0)).base(Base::Tailwind);
         if let Some(first) = validate(&t, &r, &svg).first() {
             let e = render_svg(&t, &r, &svg).unwrap_err();
             assert_eq!(e.to_string(), first.to_string(), "{}", input.display());
@@ -319,7 +354,7 @@ fn validate_and_render_agree_on_the_fuzz_corpus() {
 #[test]
 fn layout_checks_are_validated() {
     let r = resources();
-    let page = PageOptions::new((400.0, 300.0));
+    let page = PageOptions::new((400.0, 300.0)).base(Base::Tailwind);
     let span = |attrs: &str| {
         format!(
             r##"{{"type": "p", "lang": "en", "children": [{{"type": "span", {attrs} "children": [{{"type": "#text", "text": "a"}}]}}]}}"##
@@ -368,7 +403,12 @@ fn layout_checks_are_validated() {
         assert!(hint.contains(in_hint), "{json}: {hint}");
         let e = render_scenes(&t, &r, &page).unwrap_err();
         assert_eq!(e.to_string(), found[0].to_string(), "{json}");
-        let e = render_pdf(&t, &r, &PdfOptions::new((400.0, 300.0))).unwrap_err();
+        let e = render_pdf(
+            &t,
+            &r,
+            &PdfOptions::new((400.0, 300.0)).base(Base::Tailwind),
+        )
+        .unwrap_err();
         assert_eq!(e.to_string(), found[0].to_string(), "{json}");
     }
     // All of them in one tree: every one reported, in document order.
@@ -396,7 +436,7 @@ fn layout_checks_are_validated() {
 fn no_fonts_is_validated_once() {
     let mut r = otf_typeset::Resources::new();
     r.fonts.set_bundled(false);
-    let page = PageOptions::new((400.0, 300.0));
+    let page = PageOptions::new((400.0, 300.0)).base(Base::Tailwind);
     let t = tree(
         r##"{"type": "div", "children": [{"type": "p", "children": [{"type": "#text", "text": "a"}]},
             {"type": "p", "children": [{"type": "#text", "text": "b"}]}]}"##,
@@ -423,12 +463,24 @@ fn no_fonts_is_validated_once() {
 fn only_layout_results_are_render_only() {
     let r = resources();
     let tall = r##"{"type": "div", "className": "h-[2000px]"}"##;
-    let options = PdfOptions::new((400.0, 300.0)).max_pages(2);
+    let options = PdfOptions::new((400.0, 300.0))
+        .base(Base::Tailwind)
+        .max_pages(2);
     assert_eq!(validate(&tree(tall), &r, &options), []);
     let e = render_pdf(&tree(tall), &r, &options).unwrap_err();
     assert_eq!(e.limit(), Some(otf_typeset::Limit::Pages));
     let hidden = r##"{"type": "div", "children": [{"type": "a", "href": "#x", "children": [{"type": "#text", "text": "go"}]},
         {"type": "div", "id": "x", "className": "hidden"}]}"##;
-    assert_eq!(validate(&tree(hidden), &r, PdfOptions::letter()), []);
-    assert!(render_pdf(&tree(hidden), &r, &PdfOptions::letter()).is_err());
+    assert_eq!(
+        validate(&tree(hidden), &r, PdfOptions::letter().base(Base::Tailwind)),
+        []
+    );
+    assert!(
+        render_pdf(
+            &tree(hidden),
+            &r,
+            &PdfOptions::letter().base(Base::Tailwind)
+        )
+        .is_err()
+    );
 }

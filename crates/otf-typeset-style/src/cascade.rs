@@ -2,13 +2,14 @@
 //! computed style.
 //!
 //! For each node, in this order, later winning:
-//! 1. what it inherits from its parent (the root inherits from a page whose
-//!    font is the theme's sans font at 16 px with a line height of 1.5, as
-//!    Tailwind's preflight sets on `html`),
-//! 2. its tag's defaults (Tailwind's preflight on top of the browser's),
+//! 1. what it inherits from its parent (the root inherits from a page with
+//!    CSS's initial values, or with [`Base::Tailwind`] the theme's sans font
+//!    and a line height of 1.5, as preflight sets on `html`),
+//! 2. its tag's defaults, from the [`Base`] stylesheet,
 //! 3. rules its parent's classes set on it (`space-*`, `divide-*`; on every
 //!    child but the last),
-//! 4. its own classes, in the order Tailwind's CSS would have them,
+//! 4. its own classes, in the order Tailwind's CSS would have them (with the
+//!    `tailwind` feature; without it a class is an error),
 //! 5. its `style` object.
 //!
 //! Then values are resolved: `em`, `%` font sizes, `vw` and `vh` become px,
@@ -22,9 +23,14 @@ use otf_typeset_tree::{
     Dir, Element, Error, Node, NodePath, Segment, StyleValue, Tag, Text, Tree, Vector,
 };
 
+use crate::base::{self, Base};
+#[cfg(feature = "tailwind")]
+use crate::effects::Target;
+use crate::effects::{self, Deferred, Effect, GradientKind, Stop};
 use crate::properties::{self, ComputedStyle, Declaration};
 use crate::theme::Theme;
-use crate::utilities::{self, Deferred, Effect, GradientKind, Stop, Target, Utility, Variant};
+#[cfg(feature = "tailwind")]
+use crate::utilities::{self, Utility, Variant};
 use crate::values::{self, *};
 
 /// What breakpoint variants and `vw`/`vh` are measured against: the page's or
@@ -85,14 +91,14 @@ impl Styles {
 /// Computes the style of every node of `tree`.
 ///
 /// ```
-/// use otf_typeset_style::{compute, Media, Theme};
+/// use otf_typeset_style::{Base, Length, Media, Theme, compute};
 /// use otf_typeset_tree::Tree;
 ///
-/// let tree = Tree::from_json(br##"{"type": "p", "className": "text-sm font-bold",
+/// let tree = Tree::from_json(br##"{"type": "p", "style": {"fontSize": 14},
 ///     "children": [{"type": "#text", "text": "Hi"}]}"##)?;
-/// let styles = compute(&tree, &Theme::new(), Media::new(794.0, 1123.0))?;
+/// let styles = compute(&tree, &Theme::new(), Base::Browser, Media::new(794.0, 1123.0))?;
 /// let p = styles.get(0).unwrap();
-/// assert_eq!(p.font_size, otf_typeset_style::Length::Px(14.0));
+/// assert_eq!(p.font_size, Length::Px(14.0));
 /// # Ok::<(), otf_typeset_tree::Error>(())
 /// ```
 ///
@@ -101,8 +107,8 @@ impl Styles {
 /// `ERR_TYPESET_UNSUPPORTED` for a class, variant or `style` property Typeset
 /// does not have, and `ERR_TYPESET_INVALID` for a value it cannot read, each
 /// with the node's path.
-pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error> {
-    run(tree, theme, media, None)
+pub fn compute(tree: &Tree, theme: &Theme, base: Base, media: Media) -> Result<Styles, Error> {
+    run(tree, theme, base, media, None)
 }
 
 /// Every problem [`compute`] would stop at, in the order it meets them:
@@ -111,30 +117,35 @@ pub fn compute(tree: &Tree, theme: &Theme, media: Media) -> Result<Styles, Error
 /// one, is the first. Empty when `compute` succeeds.
 ///
 /// ```
-/// use otf_typeset_style::{Media, Theme, check};
+/// use otf_typeset_style::{Base, Media, Theme, check};
 /// use otf_typeset_tree::Tree;
 ///
-/// let tree = Tree::from_json(br##"{"type": "div", "className": "float-left p-4 shadow-md",
+/// let tree = Tree::from_json(br##"{"type": "div", "style": {"float": "left"},
 ///     "children": [{"type": "p", "style": {"cursor": "pointer"}}]}"##)?;
-/// let problems = check(&tree, &Theme::new(), Media::new(794.0, 1123.0));
+/// let problems = check(&tree, &Theme::new(), Base::Browser, Media::new(794.0, 1123.0));
 /// let subjects: Vec<_> = problems.iter().filter_map(|e| e.subject()).collect();
-/// assert_eq!(subjects, ["float-left", "shadow-md", "cursor"]);
+/// assert_eq!(subjects, ["float", "cursor"]);
 /// assert!(problems.iter().all(|e| e.hint().is_some()));
 /// # Ok::<(), otf_typeset_tree::Error>(())
 /// ```
-pub fn check(tree: &Tree, theme: &Theme, media: Media) -> Vec<Error> {
-    compute_checked(tree, theme, media).1
+pub fn check(tree: &Tree, theme: &Theme, base: Base, media: Media) -> Vec<Error> {
+    compute_checked(tree, theme, base, media).1
 }
 
 /// [`check`], with the styles computed without what failed: each class or
 /// property at fault left out. `None` when nothing can be computed (the
 /// theme's own page style is bad). For checking what comes after styling
 /// as well, in one pass.
-pub fn compute_checked(tree: &Tree, theme: &Theme, media: Media) -> (Option<Styles>, Vec<Error>) {
+pub fn compute_checked(
+    tree: &Tree,
+    theme: &Theme,
+    base: Base,
+    media: Media,
+) -> (Option<Styles>, Vec<Error>) {
     let mut problems = Vec::new();
     // Collecting, the run records each problem and goes on without the
     // class or property at fault; it only stops where nothing can follow.
-    match run(tree, theme, media, Some(&mut problems)) {
+    match run(tree, theme, base, media, Some(&mut problems)) {
         Ok(styles) => (Some(styles), problems),
         Err(e) => {
             problems.push(e);
@@ -148,17 +159,21 @@ pub fn compute_checked(tree: &Tree, theme: &Theme, media: Media) -> (Option<Styl
 fn run(
     tree: &Tree,
     theme: &Theme,
+    base: Base,
     media: Media,
     problems: Option<&mut Vec<Error>>,
 ) -> Result<Styles, Error> {
     let mut cascade = Cascade {
         theme,
+        base,
         media,
+        #[cfg(feature = "tailwind")]
         classes: HashMap::new(),
+        #[cfg(feature = "tailwind")]
         breakpoints: HashMap::new(),
         problems,
     };
-    let page = page_style(theme)?;
+    let page = page_style(theme, base)?;
     let mut styles = Vec::new();
     let mut path = NodePath::new();
 
@@ -169,6 +184,8 @@ fn run(
         rtl: bool,
         /// Its language.
         lang: Option<Arc<str>>,
+        /// How many lists (`ul`, `ol`) its children are inside.
+        lists: usize,
         /// The rules its classes set on its children.
         child_ops: Vec<Op>,
         children: &'t [Node],
@@ -183,7 +200,7 @@ fn run(
     let root = tree.root();
     path.push(Segment::root(root.name()).with_id(root.id()));
     let (rtl, lang) = dir_and_lang(root, false, None);
-    let (style, child_ops) = cascade.node(root, &page, &[], &path, rtl)?;
+    let (style, child_ops) = cascade.node(root, &page, &[], &path, rtl, 0)?;
     let mut stack = Vec::new();
     if let Some(style) = style {
         langs.push(lang.clone());
@@ -192,6 +209,7 @@ fn run(
                 style: style.clone(),
                 rtl,
                 lang,
+                lists: usize::from(is_list(element)),
                 child_ops,
                 children: &element.children,
                 next: 0,
@@ -218,8 +236,9 @@ fn run(
             &frame.child_ops
         };
         path.push(segment);
+        let lists = frame.lists;
         let (rtl, lang) = dir_and_lang(node, frame.rtl, frame.lang.as_ref());
-        let (style, child_ops) = cascade.node(node, &frame.style, ops, &path, rtl)?;
+        let (style, child_ops) = cascade.node(node, &frame.style, ops, &path, rtl, lists)?;
         if style.is_some() {
             langs.push(lang.clone());
         }
@@ -230,6 +249,7 @@ fn run(
                     style,
                     rtl,
                     lang,
+                    lists: lists + usize::from(is_list(element)),
                     child_ops,
                     children: &element.children,
                     next: 0,
@@ -312,6 +332,10 @@ fn strong(c: char) -> Option<bool> {
     c.is_alphabetic().then_some(false)
 }
 
+fn is_list(element: &Element) -> bool {
+    matches!(element.tag, Tag::Ul | Tag::Ol)
+}
+
 fn last_non_text(children: &[Node]) -> Option<usize> {
     children
         .iter()
@@ -319,8 +343,11 @@ fn last_non_text(children: &[Node]) -> Option<usize> {
 }
 
 /// The style the root inherits from: Tailwind's preflight on `html`.
-fn page_style(theme: &Theme) -> Result<ComputedStyle, Error> {
+fn page_style(theme: &Theme, base: Base) -> Result<ComputedStyle, Error> {
     let mut page = ComputedStyle::initial();
+    if base == Base::Browser {
+        return Ok(page);
+    }
     page.line_height = LineHeight::Number(1.5);
     if let Some(family) = theme.get("--default-font-family") {
         page.font_family = values::font_family(family).map_err(|why| {
@@ -341,10 +368,13 @@ pub(crate) enum Op {
 
 struct Cascade<'a> {
     theme: &'a Theme,
+    base: Base,
     media: Media,
     /// Parsed classes, by class.
+    #[cfg(feature = "tailwind")]
     classes: HashMap<String, Utility>,
     /// Breakpoint widths, by name.
+    #[cfg(feature = "tailwind")]
     breakpoints: HashMap<&'static str, f32>,
     /// Where problems go when checking; `None` stops at the first.
     problems: Option<&'a mut Vec<Error>>,
@@ -371,14 +401,17 @@ impl Cascade<'_> {
         inherited_ops: &[Op],
         path: &NodePath,
         rtl: bool,
+        lists: usize,
     ) -> Result<(Option<ComputedStyle>, Vec<Op>), Error> {
         let Some(props) = node.props() else {
             return Ok((None, Vec::new()));
         };
-        let mut ops: Vec<Op> = tag_defaults(node, parent, self.theme)
-            .into_iter()
-            .map(Op::Set)
-            .collect();
+        let context = base::Context {
+            parent,
+            theme: self.theme,
+            lists,
+        };
+        let mut ops = base::defaults(self.base, node, &context);
         if let Node::Vector(vector) = node {
             match presentation(vector) {
                 Ok(declarations) => ops.extend(declarations.into_iter().map(Op::Set)),
@@ -422,9 +455,32 @@ impl Cascade<'_> {
         Ok((Some(style), child_ops))
     }
 
+    /// Without the `tailwind` feature there are no classes: each is an
+    /// error, with what to use instead.
+    #[cfg(not(feature = "tailwind"))]
+    fn classes(
+        &mut self,
+        class_name: &str,
+        _rtl: bool,
+        path: &NodePath,
+    ) -> Result<(Vec<Op>, Vec<Op>), Error> {
+        if let Some(name) = class_name.split_ascii_whitespace().next() {
+            self.report(
+                Error::unsupported(format!(
+                    "class \"{name}\" (this build has no Tailwind classes)"
+                ))
+                .with_subject(name)
+                .with_hint(Some(crate::gaps::NO_TAILWIND))
+                .at(path),
+            )?;
+        }
+        Ok((Vec::new(), Vec::new()))
+    }
+
     /// The ops a `className` gives the element and its children. Classes
     /// are read in the order written, so problems are too; they apply in
     /// Tailwind's order.
+    #[cfg(feature = "tailwind")]
     fn classes(
         &mut self,
         class_name: &str,
@@ -497,6 +553,7 @@ impl Cascade<'_> {
 }
 
 /// A breakpoint's width in px, from the theme, cached.
+#[cfg(feature = "tailwind")]
 pub(crate) fn breakpoint_width(
     cache: &mut HashMap<&'static str, f32>,
     theme: &Theme,
@@ -638,7 +695,7 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
         let declaration = match effect {
             Effect::Set(declaration) => declaration.clone(),
             Effect::Deferred(deferred) => match deferred {
-                Deferred::BorderStyle(side) => utilities::border_style(*side, vars.border_style),
+                Deferred::BorderStyle(side) => effects::border_style(*side, vars.border_style),
                 Deferred::LineHeight(fallback) => {
                     Declaration::LineHeight(vars.leading.unwrap_or(*fallback))
                 }
@@ -659,7 +716,7 @@ pub(crate) fn resolve_ops(ops: &[Op], rtl: bool) -> Vec<Declaration> {
             _ => continue,
         };
         out.push(if flip {
-            utilities::mirror(declaration)
+            effects::mirror(declaration)
         } else {
             declaration
         });
@@ -775,147 +832,6 @@ fn presentation(vector: &Vector) -> Result<Vec<Declaration>, Error> {
     Ok(out)
 }
 
-/// A tag's default styles: the browser's, then Tailwind's preflight.
-fn tag_defaults(node: &Node, parent: &ComputedStyle, theme: &Theme) -> Vec<Declaration> {
-    use Declaration as D;
-    let element: &Element = match node {
-        Node::Element(element) => element,
-        // Preflight: `img, svg { display: block; vertical-align: middle }`.
-        Node::Image(_) => {
-            return vec![
-                D::Display(Display::Block),
-                D::VerticalAlign(VerticalAlign::Middle),
-                D::MaxWidth(Size::Length(Length::Percent(100.0))),
-            ];
-        }
-        Node::Vector(_) => {
-            return vec![
-                D::Display(Display::Block),
-                D::VerticalAlign(VerticalAlign::Middle),
-            ];
-        }
-        Node::Text(_) => return Vec::new(),
-    };
-    let mono = || {
-        theme
-            .get("--default-mono-font-family")
-            .and_then(|family| values::font_family(family).ok())
-            .map(D::FontFamily)
-    };
-    let display = |d| vec![D::Display(d)];
-    let table_part = |d| vec![D::Display(d), D::VerticalAlign(VerticalAlign::Middle)];
-    match element.tag {
-        // The HTML spec's UA stylesheet (§15.3.3, §15.3.6) makes these
-        // blocks; preflight's `* { margin: 0; padding: 0 }` drops the
-        // margins it gives `blockquote` and `figure`.
-        Tag::Div
-        | Tag::P
-        | Tag::Ul
-        | Tag::Ol
-        | Tag::Li
-        | Tag::Section
-        | Tag::Article
-        | Tag::Header
-        | Tag::Footer
-        | Tag::Nav
-        | Tag::Main
-        | Tag::Aside
-        | Tag::Figure
-        | Tag::Figcaption
-        | Tag::Blockquote => display(Display::Block),
-        // §15.3.3: `address { font-style: italic }`.
-        Tag::Address => vec![D::Display(Display::Block), D::FontStyle(FontStyle::Italic)],
-        // §15.3.4: `mark { background: yellow; color: black }`.
-        Tag::Mark => vec![
-            D::BackgroundColor(values::Color::Ink(otf_2d_engine_draw::Ink::Rgb(
-                otf_2d_engine_draw::Color::from_rgba_f32(1.0, 1.0, 0.0, 1.0),
-            ))),
-            D::Color(values::Color::black()),
-        ],
-        Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => {
-            vec![
-                D::Display(Display::Block),
-                D::BreakAfter(BreakBetween::Avoid),
-            ]
-        }
-        // The browser's `table { border-spacing: 2px }`, then preflight's
-        // `table { border-collapse: collapse; border-color: inherit }`.
-        Tag::Table => vec![
-            D::Display(Display::Table),
-            D::BorderSpacing(BorderSpacing {
-                x: Length::Px(2.0),
-                y: Length::Px(2.0),
-            }),
-            D::BorderCollapse(BorderCollapse::Collapse),
-            D::BorderTopColor(parent.border_top_color.clone()),
-            D::BorderRightColor(parent.border_right_color.clone()),
-            D::BorderBottomColor(parent.border_bottom_color.clone()),
-            D::BorderLeftColor(parent.border_left_color.clone()),
-        ],
-        // The browser's `thead, tbody, tfoot, tr { vertical-align: middle }`
-        // and `td, th { vertical-align: inherit }`.
-        Tag::Thead => table_part(Display::TableHeaderGroup),
-        Tag::Tbody => table_part(Display::TableRowGroup),
-        Tag::Tfoot => table_part(Display::TableFooterGroup),
-        Tag::Tr => table_part(Display::TableRow),
-        Tag::Td => vec![
-            D::Display(Display::TableCell),
-            D::VerticalAlign(parent.vertical_align),
-        ],
-        Tag::Th => vec![
-            D::Display(Display::TableCell),
-            D::VerticalAlign(parent.vertical_align),
-            D::FontWeight(FontWeight::Weight(700)),
-            D::TextAlign(TextAlign::Center),
-        ],
-        Tag::A => vec![D::TextDecorationLine(parent.text_decoration_line)],
-        Tag::Strong | Tag::B => vec![D::FontWeight(FontWeight::Bolder)],
-        Tag::Em | Tag::I => vec![D::FontStyle(FontStyle::Italic)],
-        Tag::U => vec![D::TextDecorationLine(Decoration {
-            underline: true,
-            line_through: false,
-        })],
-        Tag::S => vec![D::TextDecorationLine(Decoration {
-            underline: false,
-            line_through: true,
-        })],
-        Tag::Small => vec![D::FontSize(Length::Percent(80.0))],
-        // Preflight: `sub, sup { font-size: 75%; line-height: 0; position:
-        // relative; vertical-align: baseline }`, `sub { bottom: -0.25em }`,
-        // `sup { top: -0.5em }`, so they move without growing the line.
-        Tag::Sub | Tag::Sup => {
-            let mut d = vec![
-                D::FontSize(Length::Percent(75.0)),
-                D::LineHeight(LineHeight::Number(0.0)),
-                D::Position(Position::Relative),
-                D::VerticalAlign(VerticalAlign::Baseline),
-            ];
-            d.push(if element.tag == Tag::Sub {
-                D::Bottom(LengthAuto::Length(Length::Em(-0.25)))
-            } else {
-                D::Top(LengthAuto::Length(Length::Em(-0.5)))
-            });
-            d
-        }
-        Tag::Code => mono()
-            .into_iter()
-            .chain([D::FontSize(Length::Em(1.0))])
-            .collect(),
-        Tag::Pre => [D::Display(Display::Block), D::WhiteSpace(WhiteSpace::Pre)]
-            .into_iter()
-            .chain(mono())
-            .chain([D::FontSize(Length::Em(1.0))])
-            .collect(),
-        Tag::Hr => vec![
-            D::Display(Display::Block),
-            D::Height(Size::Length(Length::ZERO)),
-            D::BorderTopWidth(Length::Px(1.0)),
-        ],
-        // `br` and anything newer: inline.
-        _ => Vec::new(),
-    }
-}
-
 /// Resolves relative values once every declaration has applied.
 fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
     let parent_px = px(parent.font_size, 16.0, media);
@@ -930,6 +846,17 @@ fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
         FontWeight::Lighter => FontWeight::Weight(lighter(weight(parent.font_weight))),
         weight => weight,
     };
+    // CSS: a border's computed width is 0 while its style is `none`.
+    for (width, border) in [
+        (&mut style.border_top_width, style.border_top_style),
+        (&mut style.border_right_width, style.border_right_style),
+        (&mut style.border_bottom_width, style.border_bottom_style),
+        (&mut style.border_left_width, style.border_left_style),
+    ] {
+        if border == BorderStyle::None {
+            *width = Length::ZERO;
+        }
+    }
     let resolve = |length: Length| -> Length {
         match length {
             Length::Percent(_) => length,

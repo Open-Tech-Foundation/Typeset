@@ -6,16 +6,20 @@
 use otf_typeset_tree::gaps::Gap;
 
 use crate::properties::Property;
+#[cfg(feature = "tailwind")]
 use crate::{Theme, utilities};
 
+#[cfg(feature = "tailwind")]
 /// The Tailwind release classes are checked against.
 pub const TAILWIND_VERSION: &str = crate::generated::TAILWIND_VERSION;
 
+#[cfg(feature = "tailwind")]
 /// The variants Typeset has, as written before the `:`.
 pub fn variants() -> &'static [&'static str] {
     &utilities::VARIANTS
 }
 
+#[cfg(feature = "tailwind")]
 /// Checks one class, variants included, as an element's `className`
 /// would: `Ok` if Typeset applies it, else the error rendering gives, with
 /// its hint.
@@ -75,6 +79,7 @@ pub struct Group {
     pub classes: Vec<&'static str>,
 }
 
+#[cfg(feature = "tailwind")]
 /// The kinds of value, each with sample values that must all parse.
 const KINDS: &[(&str, &[&str])] = &[
     ("spacing", &["0", "0.5", "4", "13", "96", "px"]),
@@ -95,6 +100,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("arbitrary", &["[12px]"]),
 ];
 
+#[cfg(feature = "tailwind")]
 /// The other values a root may take, tried one by one. Theme keys are
 /// added from the theme.
 const KEYWORDS: &[&str] = &[
@@ -211,6 +217,7 @@ const KEYWORDS: &[&str] = &[
     "[repeat(3,minmax(0,1fr))]",
 ];
 
+#[cfg(feature = "tailwind")]
 /// Groups, by the roots they hold; the first match wins.
 const GROUPS: &[(&str, &[&str])] = &[
     (
@@ -220,6 +227,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "inline",
             "inline-block",
             "hidden",
+            "list-item",
             "static",
             "relative",
             "absolute",
@@ -230,6 +238,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "bottom",
             "left",
             "z",
+            "box",
             "overflow",
             "object",
             "box-decoration",
@@ -279,6 +288,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "align",
             "whitespace",
             "decoration",
+            "list",
         ],
     ),
     ("Backgrounds and gradients", &["bg", "from", "via", "to"]),
@@ -298,6 +308,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
 ];
 
+#[cfg(feature = "tailwind")]
 /// The group a root or class falls in, by its leading words.
 fn group_of(name: &str) -> &'static str {
     let name = name.trim_start_matches('-');
@@ -316,10 +327,12 @@ fn group_of(name: &str) -> &'static str {
     best.map_or("Other", |(group, _)| group)
 }
 
+#[cfg(feature = "tailwind")]
 fn parses(class: &str, theme: &Theme) -> bool {
     utilities::parse(class, theme).is_ok()
 }
 
+#[cfg(feature = "tailwind")]
 /// The classes Typeset supports, by group, as `theme` resolves them.
 pub fn groups(theme: &Theme) -> Vec<Group> {
     let mut groups: Vec<Group> = GROUPS
@@ -424,6 +437,7 @@ pub fn groups(theme: &Theme) -> Vec<Group> {
     groups
 }
 
+#[cfg(feature = "tailwind")]
 fn covered_by(utility: &Utility, class: &str) -> bool {
     if class == utility.root {
         return utility.bare;
@@ -434,6 +448,7 @@ fn covered_by(utility: &Utility, class: &str) -> bool {
         .is_some_and(|value| utility.keywords.iter().any(|k| k == value))
 }
 
+#[cfg(feature = "tailwind")]
 /// Digits compare as numbers: `2xl` after `xl`, `10` after `9`.
 fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let key = |s: &str| {
@@ -476,6 +491,7 @@ pub const SHORTHANDS: &[&str] = &[
     "border-color",
     "border-radius",
     "flex",
+    "list-style",
     "text-decoration",
     "background",
 ];
@@ -521,6 +537,7 @@ pub fn camel_case(css: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "tailwind")]
     #[test]
     fn every_root_and_class_has_a_group() {
         let theme = Theme::new();
@@ -531,6 +548,7 @@ mod tests {
         assert!(roots > 90, "{roots}");
     }
 
+    #[cfg(feature = "tailwind")]
     #[test]
     fn probes_find_what_the_parser_takes() {
         let groups = groups(&Theme::new());
@@ -571,6 +589,7 @@ mod tests {
         assert!(w.kinds.contains(&"fraction") && w.keywords.contains(&"screen".to_owned()));
     }
 
+    #[cfg(feature = "tailwind")]
     #[test]
     fn static_classes_are_the_parsers() {
         let theme = Theme::new();
@@ -619,6 +638,7 @@ mod tests {
         for name in SHORTHANDS {
             let sample = match *name {
                 "flex" => "1",
+                "list-style" => "square outside",
                 "text-decoration" => "underline",
                 "background" => "red",
                 "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {

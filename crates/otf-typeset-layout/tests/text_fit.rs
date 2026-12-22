@@ -1,6 +1,8 @@
 //! The text-fit check: a styled tree's inline content mapped to otf-fonts'
 //! `layout_spans`, case by case, against what CSS specifies for the same
 //! Tailwind markup. Layout only; nothing is painted.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -14,7 +16,7 @@ use std::sync::Arc;
 use otf_fonts::Font;
 use otf_fonts_layout::{Layout, Line, PositionedRun};
 use otf_typeset_layout::{Content, Fonts, Fragment, LayoutOptions, Page, Rect, Text, layout};
-use otf_typeset_style::{ComputedStyle, LineHeight, Media, Styles, Theme, compute};
+use otf_typeset_style::{Base, ComputedStyle, LineHeight, Media, Styles, Theme, compute};
 use otf_typeset_tree::{Error, ErrorCode, ImageSource, Node, Tag, Tree};
 
 const LATIN: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -43,7 +45,12 @@ struct Laid {
 
 fn try_lay(json: &str) -> Result<Laid, Error> {
     let tree = Tree::from_json(json.as_bytes())?;
-    let styles = compute(&tree, &Theme::new(), Media::new(400.0, 300.0))?;
+    let styles = compute(
+        &tree,
+        &Theme::new(),
+        Base::Tailwind,
+        Media::new(400.0, 300.0),
+    )?;
     let page = layout(
         &tree,
         &styles,

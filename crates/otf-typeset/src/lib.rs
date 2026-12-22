@@ -1,8 +1,8 @@
-//! Lay out a tree of boxes and text, styled with Tailwind classes, into
-//! PDF, SVG and images: PNG, JPEG, WebP and AVIF.
+//! Lay out a tree of HTML-like tags, styled with CSS properties or Tailwind
+//! classes, into PDF, SVG and images: PNG, JPEG, WebP and AVIF.
 //!
 //! A [`Tree`] comes from JSON or is built in Rust. [`Resources`] holds what
-//! it draws with: fonts, images by key, and the Tailwind theme. Then
+//! it draws with: fonts, images by key, and the theme. Then
 //! `render_pdf` lays the tree out on as many pages as it needs and writes a
 //! PDF, `render_image` lays it out on one page and gives encoded pixels,
 //! `render_svg` gives that page as an SVG document, and [`render_scenes`]
@@ -15,8 +15,9 @@
 //! let mut resources = Resources::new();
 //! resources.add_font(std::fs::read("Inter.ttf")?)?;
 //! let tree = Tree::from_json(br##"{"type": "div",
-//!     "className": "flex h-full items-center justify-center bg-slate-900",
-//!     "children": [{"type": "h1", "className": "text-6xl font-bold text-white",
+//!     "style": {"display": "flex", "height": "100%", "alignItems": "center",
+//!               "justifyContent": "center", "backgroundColor": "#0f172b"},
+//!     "children": [{"type": "h1", "style": {"fontSize": 60, "color": "white"},
 //!         "children": [{"type": "#text", "text": "Hello"}]}]}"##)?;
 //! let png = render_image(&tree, &resources, &ImageOptions::new((1200.0, 630.0)))?;
 //! std::fs::write("card.png", png)?;
@@ -28,6 +29,26 @@
 //! documents break into pages between lines, blocks and table rows, with
 //! repeating `fixed` boxes and table headers and page numbers. What is not
 //! supported is an `ERR_TYPESET_UNSUPPORTED` error, never dropped.
+//!
+//! # Styling
+//!
+//! Tags start from the base styles the options pick: [`Base::Browser`] (the
+//! default) is plain HTML, [`Base::Tailwind`] adds Tailwind's preflight.
+//! `style` objects set CSS properties over them. With the `tailwind`
+//! feature, `className` takes Tailwind's classes, which are written for
+//! [`Base::Tailwind`]:
+//!
+//! ```
+//! # #[cfg(all(feature = "tailwind", feature = "raster"))] {
+//! use otf_typeset::{Base, ImageOptions, Resources, Tree, render_image};
+//!
+//! let tree = Tree::from_json(br##"{"type": "div",
+//!     "className": "h-full bg-indigo-600 p-16"}"##)?;
+//! let options = ImageOptions::new((120.0, 63.0)).base(Base::Tailwind);
+//! let png = render_image(&tree, &Resources::new(), &options)?;
+//! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! # Features
 //!
@@ -47,6 +68,8 @@
 //!   (about 0.9 MB, SIL Open Font License 1.1), after the fonts you add:
 //!   they set text when you add none and draw characters yours lack, and
 //!   never win over yours. [`Fonts::set_bundled`] turns them off.
+//! - `tailwind` (default): Tailwind's classes in `className`, and its
+//!   default theme. Without it a `className` is an error.
 //!
 //! Without them, a tree lays out and paints into scenes through
 //! [`render_scenes`]; an `img` is an error without `raster`.
@@ -71,7 +94,7 @@ use std::sync::Arc;
 pub use otf_2d_engine_color::Color;
 pub use otf_2d_engine_scene::Scene;
 pub use otf_typeset_layout::{Face, Fonts, Page, Sides};
-pub use otf_typeset_style::Theme;
+pub use otf_typeset_style::{Base, Theme};
 pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
 
 pub use crate::page::{PageSize, Unit};
@@ -153,6 +176,8 @@ pub struct PageOptions {
     pub max_image_pixels: u64,
     /// The most pages a document may break into. Default 1,000.
     pub max_pages: usize,
+    /// The styles tags start from. Default [`Base::Browser`].
+    pub base: Base,
 }
 
 impl PageOptions {
@@ -166,6 +191,7 @@ impl PageOptions {
             margins: Sides::default(),
             max_image_pixels: DEFAULT_MAX_IMAGE_PIXELS,
             max_pages: DEFAULT_MAX_PAGES,
+            base: Base::default(),
         }
     }
 
@@ -180,6 +206,15 @@ impl PageOptions {
     #[must_use]
     pub fn max_pages(mut self, max_pages: usize) -> Self {
         self.max_pages = max_pages;
+        self
+    }
+
+    /// Sets the stylesheet under the tree's own styles: [`Base::Browser`]
+    /// (the default), or [`Base::Tailwind`] for templates written with
+    /// Tailwind's classes.
+    #[must_use]
+    pub fn base(mut self, base: Base) -> Self {
+        self.base = base;
         self
     }
 

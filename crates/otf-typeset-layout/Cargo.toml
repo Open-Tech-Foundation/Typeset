@@ -21,6 +21,9 @@ otf-2d-engine-draw.workspace = true
 otf-fonts-bundled = { version = "0.7.0", optional = true }
 
 [features]
+default = ["tailwind"]
+## Tailwind's classes and default theme, in otf-typeset-style.
+tailwind = ["otf-typeset-style/tailwind"]
 ## Noto Sans and symbol fonts compiled in, after the caller's fonts.
 bundled-fonts = ["dep:otf-fonts-bundled"]
 

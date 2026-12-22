@@ -93,10 +93,34 @@ versioning: [SemVer](https://semver.org/).
   input tree built from the tag and shape tables; a test reads every
   property it declares back through the reader. `SHAPE_NAMES` lists the
   SVG elements.
-- **otf-typeset-style:** `check(tree, theme, media)`, every problem
+- **otf-typeset-style:** `check(tree, theme, base, media)`, every problem
   `compute` would stop at; `reference::check_class` for one class.
 
+- **otf-typeset, otf-typeset-style:** Tailwind is an optional layer over a
+  CSS core. `Base` picks the styles tags start from, on all four option
+  types (`base(Base)`): `Base::Browser`, the HTML spec's stylesheet, or
+  `Base::Tailwind`, preflight on top. A `tailwind` feature, on by default,
+  gates `className`, the class table and the default theme; without it a
+  `className` is `ERR_TYPESET_UNSUPPORTED` with a hint, and the tree and
+  its `style` objects work in full. `tsr test:css` (in `tsr ci`, and its
+  own CI job) builds and tests that. New golden: `browser-defaults`; no
+  existing golden changed.
+- **otf-typeset-style, otf-typeset-layout:** list markers: `display:
+  list-item`, `list-style-type` (`disc`, `circle`, `square`, `decimal`,
+  `lower-` and `upper-alpha`, `-latin` and `-roman`, `none`) and the
+  `list-style` shorthand, with the classes `list-disc`, `list-decimal`,
+  `list-none`, `list-outside` and `list-item`. `Fragment` gains `marker`.
+  `list-style-position: inside` stays unsupported. `box-sizing:
+  content-box` and `border-box`, with `box-border` and `box-content`.
+
 ### Changed
+- **otf-typeset (breaking):** the default base is `Base::Browser`, so a
+  tree of `style` objects looks like plain HTML. Templates written with
+  Tailwind's classes need `.base(Base::Tailwind)` on their options to
+  render as before.
+- **otf-typeset-style (breaking):** `compute` takes a `Base` after the
+  theme. A border's initial value is CSS's `medium none` under
+  `Base::Browser`: a style alone draws 3 px, a width alone nothing.
 - **otf-typeset-layout:** `mix-blend-*` other than `normal` is refused on
   every element with a box, inline ones included, when the box tree is
   built; inline boxes ignored it before. Text with no font is one error
@@ -114,6 +138,8 @@ versioning: [SemVer](https://semver.org/).
   `new((1200.0, 630.0))`.
 
 ### Fixed
+- **otf-typeset-style:** `th` takes a `text-align` set on an ancestor, as
+  in browsers, and is centred only when there is none.
 - **otf-typeset-style:** classes Tailwind 4.3.5 does not generate are
   refused, as D4 says: `h-*`, `min-h-*`, `max-h-*` and `size-*` with the
   container scale (`h-md`; it is for widths only), `basis-min`,

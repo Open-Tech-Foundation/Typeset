@@ -1,8 +1,9 @@
 //! The CSS properties Typeset computes: their types, initial values,
 //! inheritance and parsers, and the shorthands that expand to them.
 //!
-//! Initial values are CSS's after Tailwind's preflight, which applies to
-//! every element: no margin or padding, borders `0 solid currentcolor`.
+//! Initial values are CSS's. A border starts `medium none`: `medium` (3 px)
+//! shows once it has a style, and a computed width is 0 while it has none.
+//! What Tailwind's preflight sets on every element is in `base.rs`.
 
 use crate::values::{self, *};
 
@@ -139,6 +140,37 @@ fn box_decoration_break(text: &str) -> Result<BoxDecorationBreak, String> {
     }
 }
 
+fn list_style_position(text: &str) -> Result<ListStylePosition, String> {
+    match text.trim() {
+        "outside" => Ok(ListStylePosition::Outside),
+        "inside" => Err(format!(
+            "{UNSUPPORTED}list-style-position: inside (markers hang outside the item)"
+        )),
+        other => Err(format!("\"{other}\" is not outside or inside")),
+    }
+}
+
+/// `list-style: <type> || <position>`; `none` is a type.
+fn list_style(text: &str) -> Result<Vec<Declaration>, String> {
+    let (mut kind, mut position) = (None, None);
+    for word in values::words(text) {
+        if matches!(word, "outside" | "inside") && position.is_none() {
+            position = Some(list_style_position(word)?);
+        } else if kind.is_none() {
+            kind = Some(values::keyword(word, LIST_STYLE_TYPE, "list-style-type")?);
+        } else {
+            return Err(format!("list-style \"{}\"", text.trim()));
+        }
+    }
+    if kind.is_none() && position.is_none() {
+        return Err("list-style is empty".to_owned());
+    }
+    Ok(vec![
+        Declaration::ListStyleType(kind.unwrap_or(ListStyleType::Disc)),
+        Declaration::ListStylePosition(position.unwrap_or(ListStylePosition::Outside)),
+    ])
+}
+
 fn non_negative_number(text: &str) -> Result<f32, String> {
     match values::number(text) {
         Some(n) if n >= 0.0 => Ok(n),
@@ -243,6 +275,9 @@ fn display(text: &str) -> Result<Display, String> {
 
 properties! {
     Display { field: display, ty: Display, css: "display", initial: Display::Inline, inherited: false, parse: display },
+    BoxSizing { field: box_sizing, ty: BoxSizing, css: "box-sizing", initial: BoxSizing::ContentBox, inherited: false, parse: keyword_of(BOX_SIZING, "box-sizing") },
+    ListStyleType { field: list_style_type, ty: ListStyleType, css: "list-style-type", initial: ListStyleType::Disc, inherited: true, parse: keyword_of(LIST_STYLE_TYPE, "list-style-type") },
+    ListStylePosition { field: list_style_position, ty: ListStylePosition, css: "list-style-position", initial: ListStylePosition::Outside, inherited: true, parse: list_style_position },
     Position { field: position, ty: Position, css: "position", initial: Position::Static, inherited: false, parse: keyword_of(POSITION, "position") },
     Top { field: top, ty: LengthAuto, css: "top", initial: LengthAuto::Auto, inherited: false, parse: values::length_auto },
     Right { field: right, ty: LengthAuto, css: "right", initial: LengthAuto::Auto, inherited: false, parse: values::length_auto },
@@ -265,14 +300,14 @@ properties! {
     MarginLeft { field: margin_left, ty: LengthAuto, css: "margin-left", initial: LengthAuto::Length(Length::ZERO), inherited: false, parse: values::length_auto },
     RowGap { field: row_gap, ty: Length, css: "row-gap", initial: Length::ZERO, inherited: false, parse: values::non_negative },
     ColumnGap { field: column_gap, ty: Length, css: "column-gap", initial: Length::ZERO, inherited: false, parse: values::non_negative },
-    BorderTopWidth { field: border_top_width, ty: Length, css: "border-top-width", initial: Length::ZERO, inherited: false, parse: border_width },
-    BorderRightWidth { field: border_right_width, ty: Length, css: "border-right-width", initial: Length::ZERO, inherited: false, parse: border_width },
-    BorderBottomWidth { field: border_bottom_width, ty: Length, css: "border-bottom-width", initial: Length::ZERO, inherited: false, parse: border_width },
-    BorderLeftWidth { field: border_left_width, ty: Length, css: "border-left-width", initial: Length::ZERO, inherited: false, parse: border_width },
-    BorderTopStyle { field: border_top_style, ty: BorderStyle, css: "border-top-style", initial: BorderStyle::Solid, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
-    BorderRightStyle { field: border_right_style, ty: BorderStyle, css: "border-right-style", initial: BorderStyle::Solid, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
-    BorderBottomStyle { field: border_bottom_style, ty: BorderStyle, css: "border-bottom-style", initial: BorderStyle::Solid, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
-    BorderLeftStyle { field: border_left_style, ty: BorderStyle, css: "border-left-style", initial: BorderStyle::Solid, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
+    BorderTopWidth { field: border_top_width, ty: Length, css: "border-top-width", initial: Length::Px(3.0), inherited: false, parse: border_width },
+    BorderRightWidth { field: border_right_width, ty: Length, css: "border-right-width", initial: Length::Px(3.0), inherited: false, parse: border_width },
+    BorderBottomWidth { field: border_bottom_width, ty: Length, css: "border-bottom-width", initial: Length::Px(3.0), inherited: false, parse: border_width },
+    BorderLeftWidth { field: border_left_width, ty: Length, css: "border-left-width", initial: Length::Px(3.0), inherited: false, parse: border_width },
+    BorderTopStyle { field: border_top_style, ty: BorderStyle, css: "border-top-style", initial: BorderStyle::None, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
+    BorderRightStyle { field: border_right_style, ty: BorderStyle, css: "border-right-style", initial: BorderStyle::None, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
+    BorderBottomStyle { field: border_bottom_style, ty: BorderStyle, css: "border-bottom-style", initial: BorderStyle::None, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
+    BorderLeftStyle { field: border_left_style, ty: BorderStyle, css: "border-left-style", initial: BorderStyle::None, inherited: false, parse: keyword_of(BORDER_STYLE, "border style") },
     BorderTopColor { field: border_top_color, ty: Color, css: "border-top-color", initial: Color::CurrentColor(1.0), inherited: false, parse: values::color },
     BorderRightColor { field: border_right_color, ty: Color, css: "border-right-color", initial: Color::CurrentColor(1.0), inherited: false, parse: values::color },
     BorderBottomColor { field: border_bottom_color, ty: Color, css: "border-bottom-color", initial: Color::CurrentColor(1.0), inherited: false, parse: values::color },
@@ -370,7 +405,7 @@ fn parse_named(name: &str, text: &str) -> Result<Declaration, String> {
 /// Parses a declaration as CSS writes it: a longhand, or one of the
 /// shorthands Typeset expands (`padding`, `margin`, `inset`, `gap`,
 /// `border`, `border-top` and the other sides, `border-width`, `border-style`, `border-color`,
-/// `border-radius`, `flex`, `text-decoration`, `background`). An unknown
+/// `border-radius`, `flex`, `list-style`, `text-decoration`, `background`). An unknown
 /// property is an `Err` starting with `property`.
 pub(crate) fn parse_declaration(name: &str, text: &str) -> Result<Vec<Declaration>, String> {
     let sided = |pattern: &str| -> Result<Vec<Declaration>, String> {
@@ -401,6 +436,7 @@ pub(crate) fn parse_declaration(name: &str, text: &str) -> Result<Vec<Declaratio
             .filter(|d| d.property().css_name().starts_with(name))
             .collect()),
         "flex" => flex(text),
+        "list-style" => list_style(text),
         "text-decoration" => Ok(vec![parse_named("text-decoration-line", text)?]),
         "background" => match values::color(text) {
             Ok(color) => Ok(vec![Declaration::BackgroundColor(color)]),

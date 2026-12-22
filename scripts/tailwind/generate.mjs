@@ -96,7 +96,9 @@ const SPACING = '(?:\\d+(?:\\.\\d+)?|px)';
 // is in the fixture, so the Rust table must handle all of them.
 const SUPPORTED = [
   // Layout
-  /^(block|flex|grid|inline|inline-block|hidden)$/,
+  /^(block|flex|grid|inline|inline-block|hidden|list-item)$/,
+  /^box-(border|content)$/,
+  /^list-(none|disc|decimal|outside)$/,
   /^table(-header-group|-row-group|-footer-group|-row|-cell)?$/,
   /^(static|relative|absolute|fixed)$/,
   new RegExp(`^-?(inset|inset-x|inset-y|top|right|bottom|left)-(${SPACING}|auto|full|\\d+/\\d+)$`),
@@ -225,7 +227,7 @@ const UNSUPPORTED = [
   'grid-flow-col', 'col-start-2', 'order-1', 'aspect-square', 'ring-2',
   'outline', 'bg-conic', 'bg-conic-90', 'bg-[url(x.png)]', 'container', 'columns-2',
   'text-shadow-sm', 'underline-offset-2', 'indent-4',
-  'list-disc', 'select-none', 'skew-x-6', 'rotate-x-45', 'backdrop-blur', 'filter',
+  'list-inside', 'list-image-none', 'list-[upper-roman]', 'select-none', 'skew-x-6', 'rotate-x-45', 'backdrop-blur', 'filter',
   'p-4!', 'w-dvh', 'h-lh', 'font-stretch-condensed', 'text-wrap', 'wrap-break-word',
   'justify-center-safe', 'max-w-[40ch]', 'w-[calc(100%-2rem)]', 'box-decoration-clone',
 ];

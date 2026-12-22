@@ -548,6 +548,9 @@ impl Painter<'_, '_> {
                 outer,
             )?;
         }
+        if let Some(marker) = &frag.marker {
+            self.plain(marker, outer, x, y)?;
+        }
         let in_flex = style.display == Display::Flex;
         for child in &frag.children {
             let (context, _) = self.stacking(child, in_flex);

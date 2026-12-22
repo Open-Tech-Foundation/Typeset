@@ -16,6 +16,10 @@ use crate::properties::Declaration as D;
 use crate::theme::Theme;
 use crate::values::{self, *};
 
+pub(crate) use crate::effects::{
+    Deferred, Effect, GradientKind, Side, Stop, Target, border_style, border_width,
+};
+
 /// A variant Typeset supports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Variant {
@@ -40,95 +44,6 @@ impl Variant {
             .find(|(n, _)| *n == name)
             .map_or(0, |(_, bit)| 1u64 << bit)
     }
-}
-
-/// Which element a declaration lands on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Target {
-    /// The element with the class.
-    Element,
-    /// Its children except the last (`space-*`, `divide-*`).
-    Children,
-}
-
-/// A side of the box, for border styles that read `--tw-border-style`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Side {
-    Top,
-    Right,
-    Bottom,
-    Left,
-}
-
-/// A declaration whose value depends on the element's `--tw-*` values.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Deferred {
-    /// `border-*-style: var(--tw-border-style)`.
-    BorderStyle(Side),
-    /// `line-height: var(--tw-leading, <fallback>)`.
-    LineHeight(LineHeight),
-    /// `background-image: linear-gradient(var(--tw-gradient-stops))`, or
-    /// `radial-gradient(…)`.
-    Gradient(GradientKind),
-    /// `translate: var(--tw-translate-x) var(--tw-translate-y)`.
-    Translate,
-    /// `border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y)`.
-    BorderSpacing,
-    /// `scale: var(--tw-scale-x) var(--tw-scale-y)`.
-    Scale,
-}
-
-/// What a utility does to an element.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Effect {
-    /// Sets a property.
-    Set(D),
-    /// Sets a property from the element's `--tw-*` values, at the end.
-    Deferred(Deferred),
-    /// A logical property (`padding-inline-start`, `border-start-end-radius`)
-    /// as its left-to-right physical one: left and right swap when the
-    /// element's `direction` is `rtl`. Wraps a `Set` or `Deferred`.
-    Logical(Box<Effect>),
-    /// `--tw-border-style`.
-    BorderStyle(BorderStyle),
-    /// `--tw-leading`.
-    Leading(LineHeight),
-    /// `--tw-gradient-position`, for a linear gradient.
-    GradientDirection(GradientDirection),
-    /// `--tw-gradient-position`, for a radial gradient.
-    RadialPrelude(values::RadialPrelude),
-    /// `--tw-gradient-from`, `-via`, `-to`, and whether the colour is
-    /// sRGB-interpolating (it decides the default blending space).
-    GradientColor(Stop, Color, bool),
-    /// `--tw-gradient-from-position` and the like.
-    GradientPosition(Stop, Length),
-    /// `--tw-border-spacing-x`.
-    BorderSpacingX(Length),
-    /// `--tw-border-spacing-y`.
-    BorderSpacingY(Length),
-    /// `--tw-translate-x`.
-    TranslateX(Length),
-    /// `--tw-translate-y`.
-    TranslateY(Length),
-    /// `--tw-scale-x`.
-    ScaleX(f32),
-    /// `--tw-scale-y`.
-    ScaleY(f32),
-}
-
-/// Which gradient function `background-image` calls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GradientKind {
-    Linear,
-    Radial,
-}
-
-/// A gradient stop Tailwind names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stop {
-    From,
-    Via,
-    To,
 }
 
 /// Where a class sorts, as Tailwind sorts it: by variants, then by the
@@ -440,6 +355,13 @@ pub(crate) const STATIC_CLASSES: &[&str] = &[
     "inline",
     "inline-block",
     "hidden",
+    "list-item",
+    "box-border",
+    "box-content",
+    "list-none",
+    "list-disc",
+    "list-decimal",
+    "list-outside",
     "table",
     "table-header-group",
     "table-row-group",
@@ -747,29 +669,6 @@ fn is_logical(utility: &str) -> bool {
     .any(exact_or_dash)
 }
 
-/// A physical declaration with left and right swapped: a logical property's
-/// value for right-to-left elements.
-pub(crate) fn mirror(declaration: D) -> D {
-    use D::*;
-    match declaration {
-        PaddingLeft(v) => PaddingRight(v),
-        PaddingRight(v) => PaddingLeft(v),
-        MarginLeft(v) => MarginRight(v),
-        MarginRight(v) => MarginLeft(v),
-        BorderLeftWidth(v) => BorderRightWidth(v),
-        BorderRightWidth(v) => BorderLeftWidth(v),
-        BorderLeftStyle(v) => BorderRightStyle(v),
-        BorderRightStyle(v) => BorderLeftStyle(v),
-        BorderLeftColor(v) => BorderRightColor(v),
-        BorderRightColor(v) => BorderLeftColor(v),
-        BorderTopLeftRadius(v) => BorderTopRightRadius(v),
-        BorderTopRightRadius(v) => BorderTopLeftRadius(v),
-        BorderBottomLeftRadius(v) => BorderBottomRightRadius(v),
-        BorderBottomRightRadius(v) => BorderBottomLeftRadius(v),
-        other => other,
-    }
-}
-
 fn one(d: D, props: &[&str], count: u8) -> Result<Effects, Error> {
     Ok((vec![set(d)], sort(props, count)))
 }
@@ -784,6 +683,25 @@ fn statics(utility: &str) -> Option<Effects> {
         "inline" => s(Display(values::Display::Inline), "display"),
         "inline-block" => s(Display(values::Display::InlineBlock), "display"),
         "hidden" => s(Display(values::Display::None), "display"),
+        "list-item" => s(Display(values::Display::ListItem), "display"),
+        "box-border" => s(BoxSizing(values::BoxSizing::BorderBox), "box-sizing"),
+        "box-content" => s(BoxSizing(values::BoxSizing::ContentBox), "box-sizing"),
+        "list-none" => s(
+            ListStyleType(values::ListStyleType::None),
+            "list-style-type",
+        ),
+        "list-disc" => s(
+            ListStyleType(values::ListStyleType::Disc),
+            "list-style-type",
+        ),
+        "list-decimal" => s(
+            ListStyleType(values::ListStyleType::Decimal),
+            "list-style-type",
+        ),
+        "list-outside" => s(
+            ListStylePosition(values::ListStylePosition::Outside),
+            "list-style-position",
+        ),
         "table" => s(Display(values::Display::Table), "display"),
         "table-header-group" => s(Display(values::Display::TableHeaderGroup), "display"),
         "table-row-group" => s(Display(values::Display::TableRowGroup), "display"),
@@ -1034,24 +952,6 @@ fn inset(side: Side, value: LengthAuto) -> D {
         Side::Right => D::Right(value),
         Side::Bottom => D::Bottom(value),
         Side::Left => D::Left(value),
-    }
-}
-
-pub(crate) fn border_width(side: Side, value: Length) -> D {
-    match side {
-        Side::Top => D::BorderTopWidth(value),
-        Side::Right => D::BorderRightWidth(value),
-        Side::Bottom => D::BorderBottomWidth(value),
-        Side::Left => D::BorderLeftWidth(value),
-    }
-}
-
-pub(crate) fn border_style(side: Side, value: BorderStyle) -> D {
-    match side {
-        Side::Top => D::BorderTopStyle(value),
-        Side::Right => D::BorderRightStyle(value),
-        Side::Bottom => D::BorderBottomStyle(value),
-        Side::Left => D::BorderLeftStyle(value),
     }
 }
 

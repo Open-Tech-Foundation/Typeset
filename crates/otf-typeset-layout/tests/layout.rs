@@ -1,9 +1,11 @@
 //! Layout from JSON trees and Tailwind classes to boxes, checked against
 //! what a browser lays out for the same markup.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_layout::{Content, Fonts, Fragment, LayoutOptions, Page, Rect, layout};
-use otf_typeset_style::{Media, Theme, compute};
+use otf_typeset_style::{Base, Media, Theme, compute};
 use otf_typeset_tree::{Error, ErrorCode, ImageSource, Tree};
 
 const FONT: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -24,7 +26,7 @@ fn images(_: usize, src: &ImageSource) -> Result<(f32, f32), Error> {
 
 fn try_lay(json: &str, w: f32, h: f32) -> Result<Page, Error> {
     let tree = Tree::from_json(json.as_bytes())?;
-    let styles = compute(&tree, &Theme::new(), Media::new(w, h))?;
+    let styles = compute(&tree, &Theme::new(), Base::Tailwind, Media::new(w, h))?;
     layout(
         &tree,
         &styles,
@@ -767,7 +769,13 @@ fn bad_input_is_an_error() {
     // Text with no fonts at all (the bundled ones, if built in, off).
     let tree = Tree::from_json(br##"{"type": "p", "children": [{"type": "#text", "text": "x"}]}"##)
         .unwrap();
-    let styles = compute(&tree, &Theme::new(), Media::new(100.0, 100.0)).unwrap();
+    let styles = compute(
+        &tree,
+        &Theme::new(),
+        Base::Tailwind,
+        Media::new(100.0, 100.0),
+    )
+    .unwrap();
     let mut none = Fonts::new();
     none.set_bundled(false);
     let e = layout(&tree, &styles, &none, &LayoutOptions::new(100.0, 100.0)).unwrap_err();

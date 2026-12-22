@@ -111,6 +111,9 @@ pub struct Fragment {
     pub content: Content,
     /// Child boxes, in document order.
     pub children: Vec<Fragment>,
+    /// A list item's marker, beside the box; its place is relative to the
+    /// border box, like a child's.
+    pub marker: Option<Box<Fragment>>,
     /// It is positioned (`relative`, `absolute` or `fixed`) and so paints
     /// after its parent's other children.
     pub positioned: bool,
@@ -135,6 +138,7 @@ impl Fragment {
             padding: Sides::default(),
             content: Content::None,
             children: Vec::new(),
+            marker: None,
             positioned: false,
             fixed: false,
             cut_before: false,

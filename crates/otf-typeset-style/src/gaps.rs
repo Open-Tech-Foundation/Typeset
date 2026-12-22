@@ -47,8 +47,11 @@ const PLACEMENT: &str = "Grid items fill the cells in source order: put the chil
                          they should appear, with `col-span-*` and `row-span-*` to span.";
 const RINGS: &str = "Use a border: `border-2 border-sky-500`, or `outline`-like with a wrapping \
                      `div` and padding.";
-const LISTS: &str = "List markers are not drawn: write the marker in the text (\"• \", \"1. \"), \
-                     with `flex gap-2` to hang it.";
+const LISTS: &str = "Markers hang outside the item: use `list-disc`, `list-decimal` or `list-none` \
+                     with `pl-*` on the list, or the `listStyleType` style property for letters \
+                     and roman numerals.";
+const LIST_STYLES: &str = "Markers hang outside the item (`outside`, with `paddingLeft` on the list \
+                           for room) and are text or drawn shapes: use `listStyleType`.";
 const TRANSFORMS_3D: &str = "Transforms are 2D: `rotate-*`, `scale-*` and `translate-*`.";
 const BLENDING: &str = "Only normal blending, until 2D-Engine has blend modes.";
 const BACKGROUND_IMAGES: &str = "Background images are not supported: put an `img` behind the \
@@ -246,7 +249,7 @@ pub const GAPS: &[Gap] = &[
         &["indent-*", "-indent-*"],
         "Indent with padding (`pl-*`) on the paragraph instead.",
     ),
-    class(&["list-*"], LISTS),
+    class(&["list-inside", "list-image-*", "list-[*"], LISTS),
     class(
         &[
             "skew-*",
@@ -317,14 +320,6 @@ pub const GAPS: &[Gap] = &[
     class(
         &["box-decoration-clone"],
         "Not supported: `box-decoration-slice` is the default and the only mode.",
-    ),
-    class(
-        &["box-border"],
-        "Boxes are already border-box (Tailwind's preflight): remove it.",
-    ),
-    class(
-        &["box-content"],
-        "Not supported: boxes are border-box, so take the padding and border off the size.",
     ),
     class(
         &[
@@ -528,7 +523,7 @@ pub const GAPS: &[Gap] = &[
         &["columns", "column-*"],
         "Use `display: grid` with `gridTemplateColumns`.",
     ),
-    property(&["list-style*"], LISTS),
+    property(&["list-style-position", "list-style-image"], LIST_STYLES),
     property(
         &["text-indent"],
         "Indent with `paddingLeft` on the paragraph instead.",
@@ -550,7 +545,6 @@ pub const GAPS: &[Gap] = &[
         &["box-decoration-break"],
         "Not supported: `slice` is the default and the only mode.",
     ),
-    property(&["box-sizing"], "Boxes are always border-box: remove it."),
     property(
         &["isolation"],
         "Not needed: positioned boxes with `zIndex` already make their own stacking context.",
@@ -615,6 +609,7 @@ pub const GAPS: &[Gap] = &[
 
 /// The hint for a refused class, as written: its first unsupported
 /// variant's, or its utility's.
+#[cfg(feature = "tailwind")]
 pub(crate) fn class_hint(raw: &str, variants: &[&str], utility: &str) -> Option<&'static str> {
     use otf_typeset_tree::gaps::hint;
     if raw.starts_with('!') || raw.ends_with('!') {
@@ -628,7 +623,13 @@ pub(crate) fn class_hint(raw: &str, variants: &[&str], utility: &str) -> Option<
     hint(GAPS, GapKind::Class, utility)
 }
 
+/// The hint for a class in a build without the `tailwind` feature.
+#[cfg(not(feature = "tailwind"))]
+pub(crate) const NO_TAILWIND: &str = "Use the `style` object, or build with the `tailwind` \
+                                      feature for Tailwind's classes.";
+
 /// The hint for an `!important` class.
+#[cfg(feature = "tailwind")]
 pub(crate) const IMPORTANT: &str =
     "Remove the `!`: Typeset applies classes in Tailwind's order, with nothing to override.";
 

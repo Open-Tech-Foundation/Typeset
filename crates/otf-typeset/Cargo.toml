@@ -1,6 +1,6 @@
 [package]
 name = "otf-typeset"
-description = "Lay out a tree of boxes and text, styled with Tailwind classes, into PDF, SVG and PNG, JPEG, WebP or AVIF images. Pure Rust, no unsafe, built for untrusted input."
+description = "Lay out a tree of HTML-like tags, styled with CSS properties or Tailwind classes, into PDF, SVG and PNG, JPEG, WebP or AVIF images. Pure Rust, no unsafe, built for untrusted input."
 readme = "README.md"
 # Only what a dependent builds against: no tests, goldens, fixtures or fonts.
 include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/NOTICE"]
@@ -14,7 +14,10 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
-default = ["raster", "svg", "pdf", "bundled-fonts"]
+default = ["raster", "svg", "pdf", "bundled-fonts", "tailwind"]
+## Tailwind v4's classes in `className`, and its default theme. Without it a
+## `className` is an error; the tree and its `style` objects are complete.
+tailwind = ["otf-typeset-style/tailwind"]
 ## Noto Sans and 235 symbols compiled in (about 0.9 MB, SIL Open Font
 ## License 1.1): text set where no font was added, and characters no added
 ## font covers. Added fonts always win.

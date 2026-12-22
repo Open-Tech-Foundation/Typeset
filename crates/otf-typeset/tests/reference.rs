@@ -2,6 +2,8 @@
 //! `docs/SUPPORTED.md`, `docs/supported.json` and `docs/tree.schema.json`.
 //! `OTF_BLESS=1 cargo test -p otf-typeset --test reference` (`tsr
 //! reference`) writes them anew.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
@@ -70,11 +72,23 @@ fn the_check_fails_when_a_table_changes() {
     assert_ne!(changed.to_markdown(), files[0].1);
 }
 
+/// The tree and `style` come first, Tailwind after, as an add-on.
+#[test]
+fn css_comes_before_tailwind() {
+    let text = supported().to_markdown();
+    let at = |heading: &str| text.find(&format!("\n## {heading}\n")).unwrap();
+    assert!(at("Container tags") < at("Base styles"));
+    assert!(at("Base styles") < at("Style properties"));
+    assert!(at("Style properties") < at("Tailwind classes"));
+    assert!(at("Tailwind classes") < at("Variants"));
+    assert!(at("Variants") < at("Classes"));
+}
+
 #[test]
 fn the_json_reads_back() {
     let s = supported();
     let value: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-    assert_eq!(value["tailwind"], s.tailwind);
+    assert_eq!(value["tailwind"], s.tailwind.unwrap());
     assert_eq!(value["tags"].as_array().unwrap().len(), s.tags.len());
     assert_eq!(value["variants"][0], "sm");
     let groups = value["classes"].as_array().unwrap();

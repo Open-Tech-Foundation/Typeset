@@ -798,9 +798,30 @@ fn line_height(value: LineHeight) -> FontLineHeight {
     }
 }
 
+/// A style's line height in px, `normal` being `normal` px.
+pub(crate) fn normal_or(style: &ComputedStyle, normal: f32) -> f32 {
+    match style.line_height {
+        LineHeight::Normal => normal,
+        LineHeight::Number(n) => n.max(0.0) * font_px(style),
+        LineHeight::Length(l) => len(l, 0.0).max(0.0),
+    }
+}
+
+/// The advance of a space in a stack's first font at `size`.
+pub(crate) fn space(stack: &Stack, size: f32) -> f32 {
+    stack
+        .faces
+        .first()
+        .and_then(|f| {
+            let font = f.font.instance(size, &f.variations).ok()?;
+            font.advance(f.font.glyph_id(' ')?)
+        })
+        .unwrap_or(0.25 * size)
+}
+
 /// The ascent and descent of a stack's first font at `size`: an inline box's
 /// content area.
-fn content_area(stack: &Stack, size: f32) -> (f32, f32) {
+pub(crate) fn content_area(stack: &Stack, size: f32) -> (f32, f32) {
     stack
         .faces
         .first()

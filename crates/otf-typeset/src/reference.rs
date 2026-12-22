@@ -1,6 +1,6 @@
 //! What Typeset supports, as data: the nodes and tags of the input tree,
-//! the Tailwind classes and variants, the `style` properties, the page
-//! sizes, the limits, and the gaps with their hints.
+//! the `style` properties, the page sizes, the Tailwind classes and variants,
+//! the limits, and the gaps with their hints.
 //!
 //! It is built from the tables the engine runs on (the class list by asking
 //! the class parser itself), so it cannot claim what Typeset does not do.
@@ -11,18 +11,22 @@
 //! keeps the committed files current.
 //!
 //! ```
+//! # #[cfg(feature = "tailwind")] {
 //! let supported = otf_typeset::reference::supported();
 //! assert!(supported.variants.contains(&"md"));
 //! assert!(supported.class_is_supported("p-4"));
 //! assert!(!supported.class_is_supported("float-left"));
 //! let hint = supported.class_hint("float-left").unwrap_or_default();
 //! assert!(hint.contains("flex"));
+//! # }
 //! ```
 
 use std::fmt::Write as _;
 
+#[cfg(feature = "tailwind")]
+use otf_typeset_style::Theme;
+use otf_typeset_style::reference as style;
 use otf_typeset_style::reference::{Group, StyleProperty};
-use otf_typeset_style::{Theme, reference as style};
 use otf_typeset_tree::gaps::{Gap, GapKind};
 use otf_typeset_tree::{Limit, Limits, Tag};
 
@@ -47,8 +51,9 @@ pub struct LimitInfo {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Supported {
-    /// The Tailwind release classes are checked against.
-    pub tailwind: &'static str,
+    /// The Tailwind release classes are checked against; `None`, with no
+    /// classes or variants, in a build without the `tailwind` feature.
+    pub tailwind: Option<&'static str>,
     /// The container tags.
     pub tags: Vec<&'static str>,
     /// The variants (`md`, `print`, `rtl`), as written before the `:`.
@@ -64,11 +69,13 @@ pub struct Supported {
     /// The gaps: tags, attributes, classes, variants and properties
     /// Typeset refuses, and what is refused at layout, each with a hint.
     pub gaps: Vec<Gap>,
+    #[cfg(feature = "tailwind")]
     theme: Theme,
 }
 
 /// The reference for the default theme.
 pub fn supported() -> Supported {
+    #[cfg(feature = "tailwind")]
     let theme = Theme::new();
     let defaults = Limits::new();
     let limits = vec![
@@ -123,15 +130,29 @@ pub fn supported() -> Supported {
     ];
     let mut gaps: Vec<Gap> = otf_typeset_tree::gaps::GAPS.to_vec();
     gaps.extend_from_slice(style::gaps());
+    // Without classes, their gaps say nothing.
+    if cfg!(not(feature = "tailwind")) {
+        gaps.retain(|g| !matches!(g.kind, GapKind::Class | GapKind::Variant));
+    }
     Supported {
-        tailwind: style::TAILWIND_VERSION,
+        #[cfg(feature = "tailwind")]
+        tailwind: Some(style::TAILWIND_VERSION),
+        #[cfg(not(feature = "tailwind"))]
+        tailwind: None,
         tags: Tag::ALL.iter().map(|t| t.name()).collect(),
+        #[cfg(feature = "tailwind")]
         variants: style::variants(),
+        #[cfg(not(feature = "tailwind"))]
+        variants: &[],
+        #[cfg(feature = "tailwind")]
         groups: style::groups(&theme),
+        #[cfg(not(feature = "tailwind"))]
+        groups: Vec::new(),
         properties: style::style_properties(),
         page_sizes: PageSize::KEYWORDS.to_vec(),
         limits,
         gaps,
+        #[cfg(feature = "tailwind")]
         theme,
     }
 }
@@ -188,11 +209,13 @@ fn thousands(n: u64) -> String {
 }
 
 impl Supported {
+    #[cfg(feature = "tailwind")]
     /// Whether `class` (variants included) is one Typeset applies.
     pub fn class_is_supported(&self, class: &str) -> bool {
         otf_typeset_style::reference::check_class(class, &self.theme).is_ok()
     }
 
+    #[cfg(feature = "tailwind")]
     /// The hint for a refused class, if a gap covers it.
     pub fn class_hint(&self, class: &str) -> Option<String> {
         otf_typeset_style::reference::check_class(class, &self.theme)
@@ -216,22 +239,25 @@ impl Supported {
              JSON-ready diagnostics.\n\n\
              The same data is in [`supported.json`](supported.json), and the input tree's \
              shape in [`tree.schema.json`](tree.schema.json) (JSON Schema 2020-12).\n\n\
-             Classes are Tailwind CSS {}'s, with its default theme; they give the CSS \
-             Tailwind would, applied in Tailwind's order.\n",
-            self.tailwind
+             The tree and its `style` objects are a complete styling system: tags start \
+             from the base styles, and `style` sets CSS properties over them. Tailwind's \
+             classes are an add-on.\n"
         );
         let _ = writeln!(o, "## Contents\n");
+        let tailwind = ["Tailwind classes", "Variants", "Classes"];
         for heading in [
             "Nodes",
             "Container tags",
-            "Variants",
-            "Classes",
+            "Base styles",
             "Style properties",
             "Page sizes",
             "Limits",
             "Checked only when rendering",
-            "Not supported, and what to do instead",
-        ] {
+        ]
+        .into_iter()
+        .chain(tailwind.into_iter().filter(|_| self.tailwind.is_some()))
+        .chain(["Not supported, and what to do instead"])
+        {
             let anchor: String = heading
                 .to_lowercase()
                 .chars()
@@ -244,8 +270,8 @@ impl Supported {
             o,
             "\n## Nodes\n\n\
              Every node is an object with a `type`. Containers, `img` and `svg` take \
-             `className`, `style` (camelCase CSS properties; bare numbers are px), `id`, \
-             `dir` (`ltr`, `rtl`, `auto`) and `lang` (a BCP 47 tag); containers and `svg` \
+             `style` (camelCase CSS properties; bare numbers are px), `className` \
+             (Tailwind classes), `id`, `dir` (`ltr`, `rtl`, `auto`) and `lang` (a BCP 47 tag); containers and `svg` \
              take `children`. Any other property is an error.\n\n\
              | `type` | What | Its own properties |\n|---|---|---|\n\
              | `#text` | Text | `text` (required) |\n\
@@ -268,9 +294,7 @@ impl Supported {
         let _ = writeln!(
             o,
             "## Container tags\n\n\
-             A tag picks default styles only (Tailwind's preflight and the HTML \
-             spec's): headings are bold and keep with what follows, `strong` and `b` are \
-             bold, `em`, `i` and `address` italic, `pre` and `code` monospace, and so on.\n\n{}\n",
+             A tag picks its default styles only, from the [base styles](#base-styles).\n\n{}\n",
             self.tags
                 .iter()
                 .map(|t| format!("`{t}`"))
@@ -279,72 +303,19 @@ impl Supported {
         );
         let _ = writeln!(
             o,
-            "## Variants\n\n{}\n\n\
-             Breakpoints (`sm:` to `2xl:`) compare with the page area's width; `print:` \
-             always applies; `rtl:` and `ltr:` follow `dir`. Variants combine \
-             (`md:rtl:pl-4`). Interaction states, `dark:` and pseudo-elements are refused: \
-             see the variants under [Not supported](#not-supported-and-what-to-do-instead).\n",
-            self.variants
-                .iter()
-                .map(|v| format!("`{v}:`"))
-                .collect::<Vec<_>>()
-                .join(", ")
+            "## Base styles\n\n\
+             The `base` option picks the stylesheet under the tree's own styles.\n\n\
+             | `Base` | What tags look like |\n|---|---|\n\
+             | `Browser` (default) | Plain HTML, by the HTML spec's built-in stylesheet: \
+             headings large and bold, margins around paragraphs, lists and quotations, \
+             discs and numbers in lists, links blue and underlined, `th` bold and centred, \
+             `box-sizing: content-box` |\n\
+             | `Tailwind` | Tailwind's preflight over that: no margins, headings the size of \
+             text (still bold here), no list markers, links in the text's colour, \
+             `box-sizing: border-box` |\n\n\
+             In both, `strong` and `b` are bold, `em`, `i` and `address` italic, `pre` and \
+             `code` monospace, and a page never breaks right after a heading.\n"
         );
-        let _ = writeln!(
-            o,
-            "## Classes\n\n\
-             `root-*` families take the values listed. A leading `-` negates where \
-             marked (`-mt-2`). Breakpoint, `print:`, `rtl:` and `ltr:` variants work on \
-             every class. `!important` is refused.\n"
-        );
-        for group in &self.groups {
-            let _ = writeln!(o, "### {}\n", group.name);
-            if !group.utilities.is_empty() {
-                let _ = writeln!(o, "| Class | Values |\n|---|---|");
-                for u in &group.utilities {
-                    let mut parts: Vec<String> = Vec::new();
-                    if u.bare {
-                        parts.push(format!("`{}` alone", u.root));
-                    }
-                    for kind in &u.kinds {
-                        if let Some((_, words)) = KIND_WORDS.iter().find(|(k, _)| k == kind) {
-                            parts.push((*words).to_owned());
-                        }
-                    }
-                    if !u.keywords.is_empty() {
-                        parts.push(
-                            u.keywords
-                                .iter()
-                                .map(|k| format!("`{k}`"))
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                        );
-                    }
-                    if u.negative {
-                        parts.push("negative".to_owned());
-                    }
-                    let _ = writeln!(o, "| `{}-*` | {} |", u.root, parts.join("; "));
-                }
-                o.push('\n');
-            }
-            if !group.classes.is_empty() {
-                let _ = writeln!(
-                    o,
-                    "{}{}\n",
-                    if group.utilities.is_empty() {
-                        ""
-                    } else {
-                        "Also: "
-                    },
-                    group
-                        .classes
-                        .iter()
-                        .map(|c| format!("`{c}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-            }
-        }
         let _ = writeln!(
             o,
             "## Style properties\n\n\
@@ -413,12 +384,95 @@ impl Supported {
              - an `#id` link whose target lands on no page, such as a `hidden` element \
              (`ERR_TYPESET_INVALID`)."
         );
+        if let Some(tailwind) = self.tailwind {
+            let _ = writeln!(
+                o,
+                "\n## Tailwind classes\n\n\
+                 An add-on over the tree and `style`: every class is shorthand for the CSS \
+                 properties above, and `style` wins over it. `className` takes Tailwind CSS \
+                 {tailwind}'s classes with its default theme, giving the CSS Tailwind would, \
+                 in Tailwind's order. Render with `Base::Tailwind`, which adds the resets \
+                 the classes are written for. The classes come with the `tailwind` feature, \
+                 on by default; without it a `className` is an error.\n"
+            );
+            let _ = writeln!(
+                o,
+                "## Variants\n\n{}\n\n\
+                 Breakpoints (`sm:` to `2xl:`) compare with the page area's width; `print:` \
+                 always applies; `rtl:` and `ltr:` follow `dir`. Variants combine \
+                 (`md:rtl:pl-4`). Interaction states, `dark:` and pseudo-elements are refused: \
+                 see the variants under [Not supported](#not-supported-and-what-to-do-instead).\n",
+                self.variants
+                    .iter()
+                    .map(|v| format!("`{v}:`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let _ = writeln!(
+                o,
+                "## Classes\n\n\
+                 `root-*` families take the values listed. A leading `-` negates where \
+                 marked (`-mt-2`). Breakpoint, `print:`, `rtl:` and `ltr:` variants work on \
+                 every class. `!important` is refused.\n"
+            );
+            for group in &self.groups {
+                let _ = writeln!(o, "### {}\n", group.name);
+                if !group.utilities.is_empty() {
+                    let _ = writeln!(o, "| Class | Values |\n|---|---|");
+                    for u in &group.utilities {
+                        let mut parts: Vec<String> = Vec::new();
+                        if u.bare {
+                            parts.push(format!("`{}` alone", u.root));
+                        }
+                        for kind in &u.kinds {
+                            if let Some((_, words)) = KIND_WORDS.iter().find(|(k, _)| k == kind) {
+                                parts.push((*words).to_owned());
+                            }
+                        }
+                        if !u.keywords.is_empty() {
+                            parts.push(
+                                u.keywords
+                                    .iter()
+                                    .map(|k| format!("`{k}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                            );
+                        }
+                        if u.negative {
+                            parts.push("negative".to_owned());
+                        }
+                        let _ = writeln!(o, "| `{}-*` | {} |", u.root, parts.join("; "));
+                    }
+                    o.push('\n');
+                }
+                if !group.classes.is_empty() {
+                    let _ = writeln!(
+                        o,
+                        "{}{}\n",
+                        if group.utilities.is_empty() {
+                            ""
+                        } else {
+                            "Also: "
+                        },
+                        group
+                            .classes
+                            .iter()
+                            .map(|c| format!("`{c}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+            }
+        }
         let _ = writeln!(
             o,
             "\n## Not supported, and what to do instead\n\n\
              Each refusal carries the hint below. `*` stands for any text."
         );
         for (kind, heading) in GAP_KINDS {
+            if !self.gaps.iter().any(|g| g.kind == kind) {
+                continue;
+            }
             let _ = writeln!(o, "\n### {heading}\n\n| Refused | Instead |\n|---|---|");
             for gap in self.gaps.iter().filter(|g| g.kind == kind) {
                 let names = gap
@@ -459,39 +513,10 @@ impl Supported {
             json_string(&mut out, s);
             out
         };
-        let _ = write!(o, "  \"tailwind\": {},\n  \"tags\": ", q(self.tailwind));
+        o.push_str("  \"tags\": ");
         list(&mut o, &mut self.tags.iter().map(|t| q(t)));
-        o.push_str(",\n  \"variants\": ");
-        list(&mut o, &mut self.variants.iter().map(|v| q(v)));
-        o.push_str(",\n  \"classes\": [\n");
-        for (gi, group) in self.groups.iter().enumerate() {
-            let _ = writeln!(o, "    {{\"group\": {}, \"utilities\": [", q(group.name));
-            for (ui, u) in group.utilities.iter().enumerate() {
-                let _ = write!(
-                    o,
-                    "      {{\"root\": {}, \"bare\": {}, \"negative\": {}, \"kinds\": ",
-                    q(u.root),
-                    u.bare,
-                    u.negative
-                );
-                list(&mut o, &mut u.kinds.iter().map(|k| q(k)));
-                o.push_str(", \"keywords\": ");
-                list(&mut o, &mut u.keywords.iter().map(|k| q(k)));
-                o.push('}');
-                if ui + 1 < group.utilities.len() {
-                    o.push(',');
-                }
-                o.push('\n');
-            }
-            o.push_str("    ], \"classes\": ");
-            list(&mut o, &mut group.classes.iter().map(|c| q(c)));
-            o.push('}');
-            if gi + 1 < self.groups.len() {
-                o.push(',');
-            }
-            o.push('\n');
-        }
-        o.push_str("  ],\n  \"properties\": [\n");
+        o.push_str(",\n  \"bases\": [\"browser\", \"tailwind\"],\n");
+        o.push_str("  \"properties\": [\n");
         for (i, p) in self.properties.iter().enumerate() {
             let _ = write!(
                 o,
@@ -544,6 +569,38 @@ impl Supported {
                 "\n"
             });
         }
+        let tailwind = self.tailwind.map_or("null".to_owned(), q);
+        let _ = write!(o, "  ],\n  \"tailwind\": {tailwind}");
+        o.push_str(",\n  \"variants\": ");
+        list(&mut o, &mut self.variants.iter().map(|v| q(v)));
+        o.push_str(",\n  \"classes\": [\n");
+        for (gi, group) in self.groups.iter().enumerate() {
+            let _ = writeln!(o, "    {{\"group\": {}, \"utilities\": [", q(group.name));
+            for (ui, u) in group.utilities.iter().enumerate() {
+                let _ = write!(
+                    o,
+                    "      {{\"root\": {}, \"bare\": {}, \"negative\": {}, \"kinds\": ",
+                    q(u.root),
+                    u.bare,
+                    u.negative
+                );
+                list(&mut o, &mut u.kinds.iter().map(|k| q(k)));
+                o.push_str(", \"keywords\": ");
+                list(&mut o, &mut u.keywords.iter().map(|k| q(k)));
+                o.push('}');
+                if ui + 1 < group.utilities.len() {
+                    o.push(',');
+                }
+                o.push('\n');
+            }
+            o.push_str("    ], \"classes\": ");
+            list(&mut o, &mut group.classes.iter().map(|c| q(c)));
+            o.push('}');
+            if gi + 1 < self.groups.len() {
+                o.push(',');
+            }
+            o.push('\n');
+        }
         o.push_str("  ],\n  \"gaps\": [\n");
         for (i, g) in self.gaps.iter().enumerate() {
             let _ = write!(o, "    {{\"kind\": {}, \"patterns\": ", q(g.kind.as_str()));
@@ -579,6 +636,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "tailwind")]
     fn every_gap_kind_has_a_heading_and_gaps() {
         let s = supported();
         for (kind, _) in GAP_KINDS {

@@ -30,6 +30,15 @@ impl SvgOptions {
         }
     }
 
+    /// Sets the stylesheet under the tree's own styles: [`Base::Browser`](crate::Base::Browser)
+    /// (the default), or [`Base::Tailwind`](crate::Base::Tailwind) for templates written with
+    /// Tailwind's classes.
+    #[must_use]
+    pub fn base(mut self, base: crate::Base) -> Self {
+        self.page.base = base;
+        self
+    }
+
     /// Turns the page so its longer side is horizontal, as CSS's
     /// `landscape`. Already landscape, it stays as it is.
     #[must_use]

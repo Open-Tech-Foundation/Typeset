@@ -1,18 +1,25 @@
 //! End-to-end: trees through `compute`, from classes and `style` objects to
 //! computed styles, and the errors unsupported input gives.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_style::{
-    BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ComputedStyle, Direction,
-    Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size, Styles, TableLayout,
-    TextAlign, Theme, VerticalAlign, ZIndex, compute,
+    Base, BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ComputedStyle,
+    Direction, Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size, Styles,
+    TableLayout, TextAlign, Theme, VerticalAlign, ZIndex, compute,
 };
 use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
 const A4: Media = Media::new(794.0, 1123.0);
 
 fn styles_with(json: &str, theme: &Theme, media: Media) -> Result<Styles, otf_typeset_tree::Error> {
-    compute(&Tree::from_json(json.as_bytes())?, theme, media)
+    compute(
+        &Tree::from_json(json.as_bytes())?,
+        theme,
+        Base::Tailwind,
+        media,
+    )
 }
 
 fn styles(json: &str) -> Styles {
@@ -37,7 +44,7 @@ fn ink(text: &str) -> Color {
     let tree =
         Tree::from_json(format!(r##"{{"type":"div","style":{{"color":"{text}"}}}}"##).as_bytes())
             .unwrap();
-    compute(&tree, &Theme::new(), A4)
+    compute(&tree, &Theme::new(), Base::Tailwind, A4)
         .unwrap()
         .get(0)
         .unwrap()
@@ -321,7 +328,11 @@ fn deep_trees_do_not_overflow_the_stack() {
     let tree = Tree::with_limits(node, &Limits::new().max_depth(1024)).unwrap();
     let count = std::thread::Builder::new()
         .stack_size(256 * 1024)
-        .spawn(move || compute(&tree, &Theme::new(), A4).unwrap().len())
+        .spawn(move || {
+            compute(&tree, &Theme::new(), Base::Tailwind, A4)
+                .unwrap()
+                .len()
+        })
         .unwrap()
         .join()
         .unwrap();

@@ -4,14 +4,17 @@ use std::collections::BTreeMap;
 
 use otf_typeset_tree::Error;
 
+#[cfg(feature = "tailwind")]
 use crate::generated::DEFAULT_THEME;
 
-/// The design tokens utilities read, as Tailwind v4's `@theme` holds them:
-/// CSS variables in namespaces. `bg-brand` reads `--color-brand`, `p-4` is 4
+/// The design tokens Tailwind's utilities and [`Base::Tailwind`](crate::Base)
+/// read, as Tailwind v4's `@theme` holds them: CSS variables in namespaces. `bg-brand` reads `--color-brand`, `p-4` is 4
 /// times `--spacing`, `text-sm` reads `--text-sm` and
 /// `--text-sm--line-height`, `md:` reads `--breakpoint-md`.
 ///
-/// [`Theme::new`] has Tailwind's defaults. [`Theme::set`] adds or overrides a
+/// `style` objects take plain values and read no tokens.
+///
+/// [`Theme::new`] has Tailwind's defaults (with the `tailwind` feature). [`Theme::set`] adds or overrides a
 /// token, as `@theme { --color-brand: #0f766e; }` does; [`Theme::remove_namespace`]
 /// clears one, as `--color-*: initial;` does. Values are plain CSS values
 /// (no `var()` or `calc()`), checked when a class uses them.
@@ -37,9 +40,12 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// Tailwind's default theme, from the release in
-    /// [`TAILWIND_VERSION`](crate::TAILWIND_VERSION).
+    /// The default theme. With the `tailwind` feature, Tailwind's, from the
+    /// release `TAILWIND_VERSION` names; without it, no tokens.
     pub fn new() -> Self {
+        #[cfg(not(feature = "tailwind"))]
+        return Self::empty();
+        #[cfg(feature = "tailwind")]
         Self {
             vars: DEFAULT_THEME
                 .iter()
@@ -103,6 +109,7 @@ impl Theme {
     }
 
     /// `--{namespace}-{key}`.
+    #[cfg(feature = "tailwind")]
     pub(crate) fn lookup(&self, namespace: &str, key: &str) -> Option<&str> {
         self.get(&format!("--{namespace}-{key}"))
     }
@@ -112,6 +119,7 @@ impl Theme {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "tailwind")]
     #[test]
     fn defaults_come_from_tailwind() {
         let theme = Theme::new();
@@ -130,6 +138,7 @@ mod tests {
         assert!(theme.iter().count() > 300);
     }
 
+    #[cfg(feature = "tailwind")]
     #[test]
     fn set_remove_and_namespaces() {
         let mut theme = Theme::new();
@@ -140,6 +149,15 @@ mod tests {
         assert_eq!(theme.lookup("color", "red-500"), None);
         assert!(theme.get("--spacing").is_some());
         assert_eq!(Theme::empty().iter().count(), 0);
+    }
+
+    #[cfg(not(feature = "tailwind"))]
+    #[test]
+    fn without_tailwind_a_theme_starts_empty_and_still_works() {
+        let mut theme = Theme::new();
+        assert_eq!(theme, Theme::empty());
+        theme.set("--color-brand", "#0f766e").unwrap();
+        assert_eq!(theme.get("--color-brand"), Some("#0f766e"));
     }
 
     #[test]

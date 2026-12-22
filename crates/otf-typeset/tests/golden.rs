@@ -1,21 +1,25 @@
 //! Golden images: whole documents rendered and compared byte for byte with
 //! the references in `tests/golden/`. `OTF_BLESS=1 cargo test` writes them
 //! anew; look at every changed image before committing it.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_2d_engine_testing::golden::{GoldenCase, GoldenSuite};
 use otf_2d_engine_testing::image::Image as Golden;
 use otf_typeset::{
-    ImageFormat, ImageOptions, PageSize, SvgOptions, Tree, render_image, render_svg,
+    Base, ImageFormat, ImageOptions, PageSize, SvgOptions, Tree, render_image, render_svg,
 };
 
 mod documents;
 
 use documents::*;
 
-fn render(json: &str, width: f32, height: f32) -> Result<Golden, String> {
+fn render(json: &str, width: f32, height: f32, base: Base) -> Result<Golden, String> {
     let tree = Tree::from_json(json.as_bytes()).map_err(|e| e.to_string())?;
-    let options = ImageOptions::new((width, height)).format(ImageFormat::Rgba);
+    let options = ImageOptions::new((width, height))
+        .base(base)
+        .format(ImageFormat::Rgba);
     let rgba = render_image(&tree, &resources(), &options).map_err(|e| e.to_string())?;
     Golden::from_rgba8(width.ceil() as u32, height.ceil() as u32, rgba)
         .map_err(|e| format!("{e:?}"))
@@ -28,11 +32,12 @@ fn goldens() {
     // Each case renders by its place in `cases()`: the suite takes plain
     // functions, not closures that capture.
     fn case<const I: usize>(_: bool) -> Result<Golden, String> {
-        let (_, json, width, height) = cases().swap_remove(I);
-        render(&json, width, height)
+        let (_, json, width, height, base) = cases().swap_remove(I);
+        render(&json, width, height, base)
     }
-    let runs: [fn(bool) -> Result<Golden, String>; 8] = [
+    let runs: [fn(bool) -> Result<Golden, String>; 9] = [
         case::<0>, case::<1>, case::<2>, case::<3>, case::<4>, case::<5>, case::<6>, case::<7>,
+        case::<8>,
     ];
     assert_eq!(runs.len(), cases().len(), "a case for every document");
     for ((name, ..), run) in cases().into_iter().zip(runs) {
@@ -51,9 +56,9 @@ const SVG_DIR: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/svg-goldens");
 fn svg_goldens() {
     std::fs::create_dir_all(SVG_DIR).unwrap();
     let resources = resources();
-    for (name, json, width, height) in cases() {
+    for (name, json, width, height, base) in cases() {
         let tree = Tree::from_json(json.as_bytes()).unwrap();
-        let options = SvgOptions::new((width, height));
+        let options = SvgOptions::new((width, height)).base(base);
         let svg = render_svg(&tree, &resources, &options).unwrap();
         assert_eq!(
             svg,
@@ -121,6 +126,7 @@ fn svg_rasters_match_the_goldens() {
 fn landscape_a3_golden() {
     fn run(_: bool) -> Result<Golden, String> {
         let options = ImageOptions::new(PageSize::A3)
+            .base(Base::Tailwind)
             .landscape()
             .format(ImageFormat::Rgba);
         let (w, h) = (options.page.width, options.page.height);

@@ -6,23 +6,25 @@ The reference for writing Typeset templates, by hand or as an AI agent. Anything
 
 The same data is in [`supported.json`](supported.json), and the input tree's shape in [`tree.schema.json`](tree.schema.json) (JSON Schema 2020-12).
 
-Classes are Tailwind CSS 4.3.5's, with its default theme; they give the CSS Tailwind would, applied in Tailwind's order.
+The tree and its `style` objects are a complete styling system: tags start from the base styles, and `style` sets CSS properties over them. Tailwind's classes are an add-on.
 
 ## Contents
 
 - [Nodes](#nodes)
 - [Container tags](#container-tags)
-- [Variants](#variants)
-- [Classes](#classes)
+- [Base styles](#base-styles)
 - [Style properties](#style-properties)
 - [Page sizes](#page-sizes)
 - [Limits](#limits)
 - [Checked only when rendering](#checked-only-when-rendering)
+- [Tailwind classes](#tailwind-classes)
+- [Variants](#variants)
+- [Classes](#classes)
 - [Not supported, and what to do instead](#not-supported-and-what-to-do-instead)
 
 ## Nodes
 
-Every node is an object with a `type`. Containers, `img` and `svg` take `className`, `style` (camelCase CSS properties; bare numbers are px), `id`, `dir` (`ltr`, `rtl`, `auto`) and `lang` (a BCP 47 tag); containers and `svg` take `children`. Any other property is an error.
+Every node is an object with a `type`. Containers, `img` and `svg` take `style` (camelCase CSS properties; bare numbers are px), `className` (Tailwind classes), `id`, `dir` (`ltr`, `rtl`, `auto`) and `lang` (a BCP 47 tag); containers and `svg` take `children`. Any other property is an error.
 
 | `type` | What | Its own properties |
 |---|---|---|
@@ -39,9 +41,183 @@ SVG children: `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`
 
 ## Container tags
 
-A tag picks default styles only (Tailwind's preflight and the HTML spec's): headings are bold and keep with what follows, `strong` and `b` are bold, `em`, `i` and `address` italic, `pre` and `code` monospace, and so on.
+A tag picks its default styles only, from the [base styles](#base-styles).
 
 `div`, `p`, `span`, `h1`, `h2`, `h3`, `h4`, `h5`, `h6`, `ul`, `ol`, `li`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`, `a`, `strong`, `em`, `b`, `i`, `u`, `s`, `small`, `sub`, `sup`, `br`, `hr`, `code`, `pre`, `section`, `article`, `header`, `footer`, `nav`, `main`, `aside`, `figure`, `figcaption`, `blockquote`, `address`, `mark`
+
+## Base styles
+
+The `base` option picks the stylesheet under the tree's own styles.
+
+| `Base` | What tags look like |
+|---|---|
+| `Browser` (default) | Plain HTML, by the HTML spec's built-in stylesheet: headings large and bold, margins around paragraphs, lists and quotations, discs and numbers in lists, links blue and underlined, `th` bold and centred, `box-sizing: content-box` |
+| `Tailwind` | Tailwind's preflight over that: no margins, headings the size of text (still bold here), no list markers, links in the text's colour, `box-sizing: border-box` |
+
+In both, `strong` and `b` are bold, `em`, `i` and `address` italic, `pre` and `code` monospace, and a page never breaks right after a heading.
+
+## Style properties
+
+`style` objects take these, camelCase (`paddingLeft: 16`). Bare numbers are px where CSS takes a length. Inherited properties pass to children.
+
+| Property | `style` key | Inherited |
+|---|---|---|
+| `align-content` | `alignContent` | no |
+| `align-items` | `alignItems` | no |
+| `align-self` | `alignSelf` | no |
+| `background-color` | `backgroundColor` | no |
+| `background-image` | `backgroundImage` | no |
+| `border-bottom-color` | `borderBottomColor` | no |
+| `border-bottom-left-radius` | `borderBottomLeftRadius` | no |
+| `border-bottom-right-radius` | `borderBottomRightRadius` | no |
+| `border-bottom-style` | `borderBottomStyle` | no |
+| `border-bottom-width` | `borderBottomWidth` | no |
+| `border-collapse` | `borderCollapse` | yes |
+| `border-left-color` | `borderLeftColor` | no |
+| `border-left-style` | `borderLeftStyle` | no |
+| `border-left-width` | `borderLeftWidth` | no |
+| `border-right-color` | `borderRightColor` | no |
+| `border-right-style` | `borderRightStyle` | no |
+| `border-right-width` | `borderRightWidth` | no |
+| `border-spacing` | `borderSpacing` | yes |
+| `border-top-color` | `borderTopColor` | no |
+| `border-top-left-radius` | `borderTopLeftRadius` | no |
+| `border-top-right-radius` | `borderTopRightRadius` | no |
+| `border-top-style` | `borderTopStyle` | no |
+| `border-top-width` | `borderTopWidth` | no |
+| `bottom` | `bottom` | no |
+| `box-decoration-break` | `boxDecorationBreak` | no |
+| `box-sizing` | `boxSizing` | no |
+| `break-after` | `breakAfter` | no |
+| `break-before` | `breakBefore` | no |
+| `break-inside` | `breakInside` | no |
+| `color` | `color` | yes |
+| `column-gap` | `columnGap` | no |
+| `direction` | `direction` | yes |
+| `display` | `display` | no |
+| `fill` | `fill` | yes |
+| `flex-basis` | `flexBasis` | no |
+| `flex-direction` | `flexDirection` | no |
+| `flex-grow` | `flexGrow` | no |
+| `flex-shrink` | `flexShrink` | no |
+| `flex-wrap` | `flexWrap` | no |
+| `font-family` | `fontFamily` | yes |
+| `font-size` | `fontSize` | yes |
+| `font-style` | `fontStyle` | yes |
+| `font-weight` | `fontWeight` | yes |
+| `grid-column` | `gridColumn` | no |
+| `grid-row` | `gridRow` | no |
+| `grid-template-columns` | `gridTemplateColumns` | no |
+| `grid-template-rows` | `gridTemplateRows` | no |
+| `height` | `height` | no |
+| `justify-content` | `justifyContent` | no |
+| `left` | `left` | no |
+| `letter-spacing` | `letterSpacing` | yes |
+| `line-clamp` | `lineClamp` | no |
+| `line-height` | `lineHeight` | yes |
+| `list-style-position` | `listStylePosition` | yes |
+| `list-style-type` | `listStyleType` | yes |
+| `margin-bottom` | `marginBottom` | no |
+| `margin-left` | `marginLeft` | no |
+| `margin-right` | `marginRight` | no |
+| `margin-top` | `marginTop` | no |
+| `max-height` | `maxHeight` | no |
+| `max-width` | `maxWidth` | no |
+| `min-height` | `minHeight` | no |
+| `min-width` | `minWidth` | no |
+| `mix-blend-mode` | `mixBlendMode` | no |
+| `object-fit` | `objectFit` | no |
+| `opacity` | `opacity` | no |
+| `orphans` | `orphans` | yes |
+| `overflow` | `overflow` | no |
+| `overflow-wrap` | `overflowWrap` | yes |
+| `padding-bottom` | `paddingBottom` | no |
+| `padding-left` | `paddingLeft` | no |
+| `padding-right` | `paddingRight` | no |
+| `padding-top` | `paddingTop` | no |
+| `position` | `position` | no |
+| `right` | `right` | no |
+| `rotate` | `rotate` | no |
+| `row-gap` | `rowGap` | no |
+| `scale` | `scale` | no |
+| `stroke` | `stroke` | yes |
+| `stroke-width` | `strokeWidth` | yes |
+| `table-layout` | `tableLayout` | no |
+| `text-align` | `textAlign` | yes |
+| `text-decoration-color` | `textDecorationColor` | no |
+| `text-decoration-line` | `textDecorationLine` | no |
+| `text-decoration-style` | `textDecorationStyle` | no |
+| `text-decoration-thickness` | `textDecorationThickness` | no |
+| `text-overflow` | `textOverflow` | no |
+| `text-transform` | `textTransform` | yes |
+| `top` | `top` | no |
+| `translate` | `translate` | no |
+| `vertical-align` | `verticalAlign` | no |
+| `white-space` | `whiteSpace` | yes |
+| `widows` | `widows` | yes |
+| `width` | `width` | no |
+| `word-break` | `wordBreak` | yes |
+| `z-index` | `zIndex` | no |
+| `padding` | `padding` | shorthand |
+| `margin` | `margin` | shorthand |
+| `inset` | `inset` | shorthand |
+| `gap` | `gap` | shorthand |
+| `border` | `border` | shorthand |
+| `border-top` | `borderTop` | shorthand |
+| `border-right` | `borderRight` | shorthand |
+| `border-bottom` | `borderBottom` | shorthand |
+| `border-left` | `borderLeft` | shorthand |
+| `border-width` | `borderWidth` | shorthand |
+| `border-style` | `borderStyle` | shorthand |
+| `border-color` | `borderColor` | shorthand |
+| `border-radius` | `borderRadius` | shorthand |
+| `flex` | `flex` | shorthand |
+| `list-style` | `listStyle` | shorthand |
+| `text-decoration` | `textDecoration` | shorthand |
+| `background` | `background` | shorthand |
+
+## Page sizes
+
+The CSS Paged Media 3 keywords, upright; `.landscape()` turns them. `PageSize::custom(width, height, unit)` takes any size in px, pt, mm or in, and a `(width, height)` pair is CSS px.
+
+| `PageSize` | CSS keyword | Size | CSS px |
+|---|---|---|---|
+| `A5` | `A5` | 148 × 210 mm | 559.37 × 793.7 |
+| `A4` | `A4` | 210 × 297 mm | 793.7 × 1122.52 |
+| `A3` | `A3` | 297 × 420 mm | 1122.52 × 1587.4 |
+| `B5` | `B5` | 176 × 250 mm | 665.2 × 944.88 |
+| `B4` | `B4` | 250 × 353 mm | 944.88 × 1334.17 |
+| `JisB5` | `JIS-B5` | 182 × 257 mm | 687.87 × 971.34 |
+| `JisB4` | `JIS-B4` | 257 × 364 mm | 971.34 × 1375.75 |
+| `Letter` | `letter` | 8.5 × 11 in | 816 × 1056 |
+| `Legal` | `legal` | 8.5 × 14 in | 816 × 1344 |
+| `Ledger` | `ledger` | 11 × 17 in | 1056 × 1632 |
+
+## Limits
+
+Going over one is `ERR_TYPESET_LIMIT`, naming it. Each can be set.
+
+| Limit | Default | Set on | Bounds |
+|---|---|---|---|
+| `max_input_bytes` | 16,777,216 | `Limits` | bytes of JSON input |
+| `max_json_values` | 2,000,000 | `Limits` | JSON values (objects, arrays, strings, numbers…) |
+| `max_depth` | 128 | `Limits` | levels of nesting; at most 1024 take effect |
+| `max_nodes` | 200,000 | `Limits` | nodes in the tree |
+| `max_text_bytes` | 16,777,216 | `Limits` | bytes of text in all text nodes |
+| `max_image_pixels` | 100,000,000 | `PageOptions` | pixels of all images, decoded (each key counts once) |
+| `max_pages` | 1,000 | `PageOptions` | pages a document breaks into |
+| `max_output_pixels` | 64,000,000 | `ImageOptions` | pixels of a rendered image, after scaling |
+
+## Checked only when rendering
+
+`validate` reports every other problem. These two need the layout itself:
+
+- more pages than `max_pages` (`ERR_TYPESET_LIMIT`);
+- an `#id` link whose target lands on no page, such as a `hidden` element (`ERR_TYPESET_INVALID`).
+
+## Tailwind classes
+
+An add-on over the tree and `style`: every class is shorthand for the CSS properties above, and `style` wins over it. `className` takes Tailwind CSS 4.3.5's classes with its default theme, giving the CSS Tailwind would, in Tailwind's order. Render with `Base::Tailwind`, which adds the resets the classes are written for. The classes come with the `tailwind` feature, on by default; without it a `className` is an error.
 
 ## Variants
 
@@ -72,7 +248,7 @@ Breakpoints (`sm:` to `2xl:`) compare with the page area's width; `print:` alway
 | `top-*` | spacing scale (`4` = 1rem, any multiple of 0.25; `px` = 1px); fractions (`1/2`, `2/3`); arbitrary values (`[…]`); `auto`, `full`; negative |
 | `z-*` | whole numbers; arbitrary values (`[…]`); `auto`; negative |
 
-Also: `absolute`, `block`, `fixed`, `hidden`, `inline`, `inline-block`, `relative`, `static`
+Also: `absolute`, `block`, `box-border`, `box-content`, `fixed`, `hidden`, `inline`, `inline-block`, `list-item`, `relative`, `static`
 
 ### Sizing
 
@@ -146,7 +322,7 @@ Also: `grid`
 | `tracking-*` | arbitrary values (`[…]`); `normal`, `tight`, `tighter`, `wide`, `wider`, `widest` |
 | `whitespace-*` | `break-spaces`, `normal`, `nowrap`, `pre`, `pre-line`, `pre-wrap` |
 
-Also: `break-all`, `break-keep`, `break-normal`, `break-words`, `capitalize`, `italic`, `line-through`, `lowercase`, `no-underline`, `normal-case`, `not-italic`, `text-justify`, `truncate`, `underline`, `uppercase`
+Also: `break-all`, `break-keep`, `break-normal`, `break-words`, `capitalize`, `italic`, `line-through`, `list-decimal`, `list-disc`, `list-none`, `list-outside`, `lowercase`, `no-underline`, `normal-case`, `not-italic`, `text-justify`, `truncate`, `underline`, `uppercase`
 
 ### Backgrounds and gradients
 
@@ -225,160 +401,6 @@ Also: `break-all`, `break-keep`, `break-normal`, `break-words`, `capitalize`, `i
 
 Also: `border-collapse`, `border-separate`, `table`, `table-auto`, `table-cell`, `table-fixed`, `table-footer-group`, `table-header-group`, `table-row`, `table-row-group`
 
-## Style properties
-
-`style` objects take these, camelCase (`paddingLeft: 16`). Bare numbers are px where CSS takes a length. Inherited properties pass to children.
-
-| Property | `style` key | Inherited |
-|---|---|---|
-| `align-content` | `alignContent` | no |
-| `align-items` | `alignItems` | no |
-| `align-self` | `alignSelf` | no |
-| `background-color` | `backgroundColor` | no |
-| `background-image` | `backgroundImage` | no |
-| `border-bottom-color` | `borderBottomColor` | no |
-| `border-bottom-left-radius` | `borderBottomLeftRadius` | no |
-| `border-bottom-right-radius` | `borderBottomRightRadius` | no |
-| `border-bottom-style` | `borderBottomStyle` | no |
-| `border-bottom-width` | `borderBottomWidth` | no |
-| `border-collapse` | `borderCollapse` | yes |
-| `border-left-color` | `borderLeftColor` | no |
-| `border-left-style` | `borderLeftStyle` | no |
-| `border-left-width` | `borderLeftWidth` | no |
-| `border-right-color` | `borderRightColor` | no |
-| `border-right-style` | `borderRightStyle` | no |
-| `border-right-width` | `borderRightWidth` | no |
-| `border-spacing` | `borderSpacing` | yes |
-| `border-top-color` | `borderTopColor` | no |
-| `border-top-left-radius` | `borderTopLeftRadius` | no |
-| `border-top-right-radius` | `borderTopRightRadius` | no |
-| `border-top-style` | `borderTopStyle` | no |
-| `border-top-width` | `borderTopWidth` | no |
-| `bottom` | `bottom` | no |
-| `box-decoration-break` | `boxDecorationBreak` | no |
-| `break-after` | `breakAfter` | no |
-| `break-before` | `breakBefore` | no |
-| `break-inside` | `breakInside` | no |
-| `color` | `color` | yes |
-| `column-gap` | `columnGap` | no |
-| `direction` | `direction` | yes |
-| `display` | `display` | no |
-| `fill` | `fill` | yes |
-| `flex-basis` | `flexBasis` | no |
-| `flex-direction` | `flexDirection` | no |
-| `flex-grow` | `flexGrow` | no |
-| `flex-shrink` | `flexShrink` | no |
-| `flex-wrap` | `flexWrap` | no |
-| `font-family` | `fontFamily` | yes |
-| `font-size` | `fontSize` | yes |
-| `font-style` | `fontStyle` | yes |
-| `font-weight` | `fontWeight` | yes |
-| `grid-column` | `gridColumn` | no |
-| `grid-row` | `gridRow` | no |
-| `grid-template-columns` | `gridTemplateColumns` | no |
-| `grid-template-rows` | `gridTemplateRows` | no |
-| `height` | `height` | no |
-| `justify-content` | `justifyContent` | no |
-| `left` | `left` | no |
-| `letter-spacing` | `letterSpacing` | yes |
-| `line-clamp` | `lineClamp` | no |
-| `line-height` | `lineHeight` | yes |
-| `margin-bottom` | `marginBottom` | no |
-| `margin-left` | `marginLeft` | no |
-| `margin-right` | `marginRight` | no |
-| `margin-top` | `marginTop` | no |
-| `max-height` | `maxHeight` | no |
-| `max-width` | `maxWidth` | no |
-| `min-height` | `minHeight` | no |
-| `min-width` | `minWidth` | no |
-| `mix-blend-mode` | `mixBlendMode` | no |
-| `object-fit` | `objectFit` | no |
-| `opacity` | `opacity` | no |
-| `orphans` | `orphans` | yes |
-| `overflow` | `overflow` | no |
-| `overflow-wrap` | `overflowWrap` | yes |
-| `padding-bottom` | `paddingBottom` | no |
-| `padding-left` | `paddingLeft` | no |
-| `padding-right` | `paddingRight` | no |
-| `padding-top` | `paddingTop` | no |
-| `position` | `position` | no |
-| `right` | `right` | no |
-| `rotate` | `rotate` | no |
-| `row-gap` | `rowGap` | no |
-| `scale` | `scale` | no |
-| `stroke` | `stroke` | yes |
-| `stroke-width` | `strokeWidth` | yes |
-| `table-layout` | `tableLayout` | no |
-| `text-align` | `textAlign` | yes |
-| `text-decoration-color` | `textDecorationColor` | no |
-| `text-decoration-line` | `textDecorationLine` | no |
-| `text-decoration-style` | `textDecorationStyle` | no |
-| `text-decoration-thickness` | `textDecorationThickness` | no |
-| `text-overflow` | `textOverflow` | no |
-| `text-transform` | `textTransform` | yes |
-| `top` | `top` | no |
-| `translate` | `translate` | no |
-| `vertical-align` | `verticalAlign` | no |
-| `white-space` | `whiteSpace` | yes |
-| `widows` | `widows` | yes |
-| `width` | `width` | no |
-| `word-break` | `wordBreak` | yes |
-| `z-index` | `zIndex` | no |
-| `padding` | `padding` | shorthand |
-| `margin` | `margin` | shorthand |
-| `inset` | `inset` | shorthand |
-| `gap` | `gap` | shorthand |
-| `border` | `border` | shorthand |
-| `border-top` | `borderTop` | shorthand |
-| `border-right` | `borderRight` | shorthand |
-| `border-bottom` | `borderBottom` | shorthand |
-| `border-left` | `borderLeft` | shorthand |
-| `border-width` | `borderWidth` | shorthand |
-| `border-style` | `borderStyle` | shorthand |
-| `border-color` | `borderColor` | shorthand |
-| `border-radius` | `borderRadius` | shorthand |
-| `flex` | `flex` | shorthand |
-| `text-decoration` | `textDecoration` | shorthand |
-| `background` | `background` | shorthand |
-
-## Page sizes
-
-The CSS Paged Media 3 keywords, upright; `.landscape()` turns them. `PageSize::custom(width, height, unit)` takes any size in px, pt, mm or in, and a `(width, height)` pair is CSS px.
-
-| `PageSize` | CSS keyword | Size | CSS px |
-|---|---|---|---|
-| `A5` | `A5` | 148 × 210 mm | 559.37 × 793.7 |
-| `A4` | `A4` | 210 × 297 mm | 793.7 × 1122.52 |
-| `A3` | `A3` | 297 × 420 mm | 1122.52 × 1587.4 |
-| `B5` | `B5` | 176 × 250 mm | 665.2 × 944.88 |
-| `B4` | `B4` | 250 × 353 mm | 944.88 × 1334.17 |
-| `JisB5` | `JIS-B5` | 182 × 257 mm | 687.87 × 971.34 |
-| `JisB4` | `JIS-B4` | 257 × 364 mm | 971.34 × 1375.75 |
-| `Letter` | `letter` | 8.5 × 11 in | 816 × 1056 |
-| `Legal` | `legal` | 8.5 × 14 in | 816 × 1344 |
-| `Ledger` | `ledger` | 11 × 17 in | 1056 × 1632 |
-
-## Limits
-
-Going over one is `ERR_TYPESET_LIMIT`, naming it. Each can be set.
-
-| Limit | Default | Set on | Bounds |
-|---|---|---|---|
-| `max_input_bytes` | 16,777,216 | `Limits` | bytes of JSON input |
-| `max_json_values` | 2,000,000 | `Limits` | JSON values (objects, arrays, strings, numbers…) |
-| `max_depth` | 128 | `Limits` | levels of nesting; at most 1024 take effect |
-| `max_nodes` | 200,000 | `Limits` | nodes in the tree |
-| `max_text_bytes` | 16,777,216 | `Limits` | bytes of text in all text nodes |
-| `max_image_pixels` | 100,000,000 | `PageOptions` | pixels of all images, decoded (each key counts once) |
-| `max_pages` | 1,000 | `PageOptions` | pages a document breaks into |
-| `max_output_pixels` | 64,000,000 | `ImageOptions` | pixels of a rendered image, after scaling |
-
-## Checked only when rendering
-
-`validate` reports every other problem. These two need the layout itself:
-
-- more pages than `max_pages` (`ERR_TYPESET_LIMIT`);
-- an `#id` link whose target lands on no page, such as a `hidden` element (`ERR_TYPESET_INVALID`).
 
 ## Not supported, and what to do instead
 
@@ -428,7 +450,7 @@ Each refusal carries the hint below. `*` stands for any text.
 | `columns-*` | Use `grid grid-cols-*`. |
 | `underline-offset-*`, `-underline-offset-*` | Not supported yet: the underline sits where the font puts it. |
 | `indent-*`, `-indent-*` | Indent with padding (`pl-*`) on the paragraph instead. |
-| `list-*` | List markers are not drawn: write the marker in the text ("• ", "1. "), with `flex gap-2` to hang it. |
+| `list-inside`, `list-image-*`, `list-[*` | Markers hang outside the item: use `list-disc`, `list-decimal` or `list-none` with `pl-*` on the list, or the `listStyleType` style property for letters and roman numerals. |
 | `skew-*`, `-skew-*`, `rotate-x-*`, `rotate-y-*`, `rotate-z-*`, `-rotate-x-*`, `-rotate-y-*`, `-rotate-z-*`, `perspective-*`, `transform-3d`, `transform-flat`, `backface-*`, `translate-z-*`, `-translate-z-*`, `scale-z-*`, `scale-3d`, `translate-3d` | Transforms are 2D: `rotate-*`, `scale-*` and `translate-*`. |
 | `origin-*` | Not supported yet: transforms turn and scale about the box's centre. |
 | `transform`, `transform-none`, `transform-gpu`, `transform-cpu` | Not needed: `rotate-*`, `scale-*` and `translate-*` apply on their own. Remove it. |
@@ -442,8 +464,6 @@ Each refusal carries the hint below. `*` stands for any text.
 | `*[*ch]`, `*[*ex]`, `*[*cqw]`, `*[*cqh]`, `*[*cap]`, `*[*ic]`, `*[*lh]` | Use px, rem, em, % or the theme's scale. |
 | `*[calc(*`, `*[min(*`, `*[max(*`, `*[clamp(*`, `*[var(*` | Use a fixed value, or let `flex` or `grid` size it. |
 | `box-decoration-clone` | Not supported: `box-decoration-slice` is the default and the only mode. |
-| `box-border` | Boxes are already border-box (Tailwind's preflight): remove it. |
-| `box-content` | Not supported: boxes are border-box, so take the padding and border off the size. |
 | `object-fill`, `object-none`, `object-scale-down`, `object-top*`, `object-bottom*`, `object-left*`, `object-right*`, `object-center` | Use `object-contain` or `object-cover`; images are centred. |
 | `sr-only`, `not-sr-only` | Text is drawn or it is not: leave it out of the tree, or use `hidden`. |
 | `content-none`, `content-[*` | Pseudo-elements are not drawn: add a real element to the tree. |
@@ -478,14 +498,13 @@ Each refusal carries the hint below. `*` stands for any text.
 | `aspect-ratio` | Give the box both a width and a height. |
 | `outline*` | Use a border: `border-2 border-sky-500`, or `outline`-like with a wrapping `div` and padding. |
 | `columns`, `column-*` | Use `display: grid` with `gridTemplateColumns`. |
-| `list-style*` | List markers are not drawn: write the marker in the text ("• ", "1. "), with `flex gap-2` to hang it. |
+| `list-style-position`, `list-style-image` | Markers hang outside the item (`outside`, with `paddingLeft` on the list for room) and are text or drawn shapes: use `listStyleType`. |
 | `text-indent` | Indent with `paddingLeft` on the paragraph instead. |
 | `text-underline-offset` | Not supported yet: the underline sits where the font puts it. |
 | `background-blend-mode` | Only normal blending, until 2D-Engine has blend modes. |
 | `perspective*`, `transform-style`, `backface-visibility` | Transforms are 2D: `rotate-*`, `scale-*` and `translate-*`. |
 | `transform-origin` | Not supported yet: transforms turn and scale about the box's centre. |
 | `box-decoration-break` | Not supported: `slice` is the default and the only mode. |
-| `box-sizing` | Boxes are always border-box: remove it. |
 | `isolation` | Not needed: positioned boxes with `zIndex` already make their own stacking context. |
 | `font-variant-numeric`, `font-feature-settings` | Not supported yet: numbers use the font's default figures. |
 | `background-size`, `background-position*`, `background-repeat`, `background-attachment`, `background-origin`, `background-clip` | Background images are not supported: put an `img` behind the content (`absolute inset-0 h-full w-full object-cover`). |

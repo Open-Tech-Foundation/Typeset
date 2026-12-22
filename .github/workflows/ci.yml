@@ -26,6 +26,19 @@ jobs:
       - run: tsr test
       - run: tsr test:doc
 
+  # The build without Tailwind: the tree and `style` objects alone.
+  css:
+    name: no Tailwind (pdf only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-tsr
+      - run: tsr test:css
+
   lint:
     name: fmt, clippy and readmes
     runs-on: ubuntu-latest

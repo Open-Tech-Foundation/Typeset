@@ -26,6 +26,11 @@ run = "cargo clippy -p otf-typeset --no-default-features --lib"
 [tasks.test]
 run = "cargo test --workspace --lib --bins --tests --examples"
 
+# Without Tailwind: the tree and its `style` objects stand alone. One output,
+# so that build is checked too.
+[tasks."test:css"]
+run = "cargo clippy -p otf-typeset -p otf-typeset-layout -p otf-typeset-style --no-default-features --features otf-typeset/pdf --all-targets && cargo test -p otf-typeset -p otf-typeset-layout -p otf-typeset-style --no-default-features --features otf-typeset/pdf --lib --tests"
+
 [tasks."test:doc"]
 run = "cargo test --workspace --doc"
 
@@ -95,7 +100,7 @@ run = "./scripts/fuzz.sh"
 # What a pull request must pass, needing nothing beyond a Rust toolchain.
 # `msrv`, `deny` and `fuzz` need extra tools and run as their own CI jobs.
 [tasks.ci]
-deps = ["fmt", "clippy", "clippy:minimal", "readmes", "test", "test:doc", "doc"]
+deps = ["fmt", "clippy", "clippy:minimal", "readmes", "test", "test:css", "test:doc", "doc"]
 
 # What `cargo publish` would upload and build, in dependency order, without
 # uploading: tree, style, layout, then otf-typeset, each verified against the

@@ -1,6 +1,6 @@
 [package]
 name = "otf-typeset-style"
-description = "Typeset styling: the Tailwind v4 class parser and table, the theme, and computed styles."
+description = "Typeset styling: base styles, CSS style objects and computed styles, with Tailwind v4 classes as an optional layer."
 readme = "README.md"
 # Only what a dependent builds against: no tests, goldens, fixtures or fonts
 # (src/fixture.rs is a test module over the excluded Tailwind fixture).
@@ -13,6 +13,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+
+[features]
+default = ["tailwind"]
+## `className`: Tailwind v4's classes, and its default theme.
+tailwind = []
 
 [dependencies]
 otf-typeset-tree.workspace = true

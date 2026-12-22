@@ -7,7 +7,7 @@
     clippy::indexing_slicing
 )]
 
-use otf_typeset::Resources;
+use otf_typeset::{Base, Resources};
 
 pub const FONT: &[u8] = include_bytes!("../fonts/Cantarell-VF.otf");
 
@@ -685,20 +685,86 @@ pub fn landscape_board() -> String {
     )
 }
 
-pub fn cases() -> Vec<(&'static str, String, f32, f32)> {
+/// Style objects only, over [`Base::Browser`]: headings, lists, a table,
+/// links and the inline tags as a browser shows them with no CSS.
+pub const BROWSER_DEFAULTS: &str = r##"{"type": "div", "style": {"padding": "0 24px"}, "children": [
+  {"type": "h1", "children": [{"type": "#text", "text": "Release notes"}]},
+  {"type": "p", "children": [
+    {"type": "#text", "text": "Plain HTML looks like this: "},
+    {"type": "strong", "children": [{"type": "#text", "text": "strong"}]}, {"type": "#text", "text": ", "},
+    {"type": "em", "children": [{"type": "#text", "text": "emphasis"}]}, {"type": "#text", "text": ", "},
+    {"type": "small", "children": [{"type": "#text", "text": "small print"}]}, {"type": "#text", "text": ", "},
+    {"type": "mark", "children": [{"type": "#text", "text": "marked"}]}, {"type": "#text", "text": ", H"},
+    {"type": "sub", "children": [{"type": "#text", "text": "2"}]}, {"type": "#text", "text": "O, x"},
+    {"type": "sup", "children": [{"type": "#text", "text": "2"}]}, {"type": "#text", "text": ", and "},
+    {"type": "a", "href": "https://opentechf.org/", "children": [{"type": "#text", "text": "a link to follow"}]},
+    {"type": "#text", "text": ". It wraps onto a second line at the width of the page."}]},
+  {"type": "h2", "children": [{"type": "#text", "text": "Lists"}]},
+  {"type": "ul", "children": [
+    {"type": "li", "children": [{"type": "#text", "text": "A disc"}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Another, with a list inside"},
+      {"type": "ul", "children": [
+        {"type": "li", "children": [{"type": "#text", "text": "A circle"},
+          {"type": "ul", "children": [{"type": "li", "children": [{"type": "#text", "text": "A square"}]}]}]}]}]}]},
+  {"type": "ol", "children": [
+    {"type": "li", "children": [{"type": "#text", "text": "First"}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Second"},
+      {"type": "ol", "style": {"listStyleType": "lower-roman"}, "children": [
+        {"type": "li", "children": [{"type": "#text", "text": "Roman"}]},
+        {"type": "li", "children": [{"type": "#text", "text": "numerals"}]}]}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Third"}]}]},
+  {"type": "h3", "children": [{"type": "#text", "text": "A table"}]},
+  {"type": "table", "style": {"border": "1px solid black"}, "children": [
+    {"type": "thead", "children": [{"type": "tr", "children": [
+      {"type": "th", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "Format"}]},
+      {"type": "th", "style": {"border": "1px solid gray", "width": 120}, "children": [{"type": "#text", "text": "Pages"}]}]}]},
+    {"type": "tbody", "children": [
+      {"type": "tr", "children": [
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "PDF"}]},
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "many"}]}]},
+      {"type": "tr", "children": [
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "Image"}]},
+        {"type": "td", "style": {"border": "1px solid gray"}, "children": [{"type": "#text", "text": "one"}]}]}]}]},
+  {"type": "blockquote", "children": [{"type": "#text", "text": "A quotation, set in from both sides."}]},
+  {"type": "hr"},
+  {"type": "div", "style": {"width": 200, "padding": 10, "borderStyle": "solid", "backgroundColor": "#eef2ff"},
+   "children": [{"type": "#text", "text": "200 px of content, 226 px across"}]}]}"##;
+
+/// The golden documents: name, tree, page size and base styles.
+pub fn cases() -> Vec<(&'static str, String, f32, f32, Base)> {
     vec![
-        ("social-card", SOCIAL_CARD.to_owned(), 1200.0, 630.0),
-        ("badge", BADGE.to_owned(), 400.0, 340.0),
-        ("certificate", CERTIFICATE.to_owned(), 1056.0, 816.0),
-        ("invoice", invoice(), 816.0, 1056.0),
-        ("report", report(), 816.0, 1056.0),
-        ("icons", icon_sheet(), 640.0, 476.0),
+        (
+            "social-card",
+            SOCIAL_CARD.to_owned(),
+            1200.0,
+            630.0,
+            Base::Tailwind,
+        ),
+        ("badge", BADGE.to_owned(), 400.0, 340.0, Base::Tailwind),
+        (
+            "certificate",
+            CERTIFICATE.to_owned(),
+            1056.0,
+            816.0,
+            Base::Tailwind,
+        ),
+        ("invoice", invoice(), 816.0, 1056.0, Base::Tailwind),
+        ("report", report(), 816.0, 1056.0, Base::Tailwind),
+        ("icons", icon_sheet(), 640.0, 476.0, Base::Tailwind),
         (
             "radial-gradients",
             RADIAL_GRADIENTS.to_owned(),
             640.0,
             360.0,
+            Base::Tailwind,
         ),
-        ("article", ARTICLE.to_owned(), 640.0, 520.0),
+        ("article", ARTICLE.to_owned(), 640.0, 520.0, Base::Tailwind),
+        (
+            "browser-defaults",
+            BROWSER_DEFAULTS.to_owned(),
+            560.0,
+            960.0,
+            Base::Browser,
+        ),
     ]
 }

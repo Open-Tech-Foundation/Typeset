@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use otf_2d_engine_draw::parse_path;
 use otf_typeset_style::{
-    BlendMode, ComputedStyle, Direction, Display, Position, Styles, VerticalAlign, svg_paint,
+    BlendMode, BorderStyle, ComputedStyle, Direction, Display, Length, ListStyleType, Position,
+    Radius, Styles, TextAlign, TextTransform, VerticalAlign, WhiteSpace, svg_paint,
 };
 use otf_typeset_tree::{
-    Error, ImageSource, Node, NodePath, Paint, Segment, Shape, ShapeKind, Text, Tree, Vector,
+    Error, ImageSource, Node, NodePath, Paint, Segment, Shape, ShapeKind, Tag, Text, Tree, Vector,
 };
 
 /// A box.
@@ -26,6 +27,22 @@ pub(crate) struct BoxNode {
     pub kind: BoxKind,
     /// `absolute` or `fixed`: out of flow.
     pub out_of_flow: bool,
+    /// A `list-item`'s marker, hanging beside it.
+    pub marker: Option<Box<Marker>>,
+}
+
+/// A list item's marker: a box of its own, laid out apart from the item.
+#[derive(Debug)]
+pub(crate) enum Marker {
+    /// Its number, as a one-line paragraph.
+    Text(BoxNode),
+    /// A disc, circle or square, by the style that paints it: a background
+    /// or border in the item's colour.
+    Symbol {
+        style: usize,
+        /// A circle's 1 px line runs along the shape's edge.
+        hollow: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -160,6 +177,10 @@ pub(crate) struct Builder<'a> {
     /// When checking: the problems met, each skipped so building goes on.
     /// `None` stops at the first.
     pub problems: Option<Vec<Error>>,
+    /// The `list-item` counter of each list being read, innermost last:
+    /// `ul` and `ol` start one at 0, each list item adds 1 (HTML's
+    /// `counter-reset: list-item`).
+    counters: Vec<u32>,
 }
 
 /// What one child turns into.
@@ -188,6 +209,7 @@ impl<'a> Builder<'a> {
             next_number: 0,
             anchors: std::collections::HashSet::new(),
             problems: None,
+            counters: vec![0],
         }
     }
 
@@ -248,6 +270,7 @@ impl<'a> Builder<'a> {
                     segment: None,
                     kind: BoxKind::Inline(items),
                     out_of_flow: false,
+                    marker: None,
                 })
             }
         })
@@ -361,7 +384,17 @@ impl<'a> Builder<'a> {
             segment: Some(segment.clone()),
             kind,
             out_of_flow,
+            marker: None,
         };
+        let marker = if display == Display::ListItem {
+            self.marker(index)
+        } else {
+            None
+        };
+        let is_list = matches!(node, Node::Element(e) if matches!(e.tag, Tag::Ul | Tag::Ol));
+        if is_list {
+            self.counters.push(0);
+        }
         let kind = match node {
             Node::Image(image) => {
                 let (width, height) = match (self.image_size)(index, &image.src) {
@@ -446,7 +479,11 @@ impl<'a> Builder<'a> {
                 }
             },
         };
-        let b = make(kind, out_of_flow);
+        if is_list {
+            self.counters.pop();
+        }
+        let mut b = make(kind, out_of_flow);
+        b.marker = marker;
         if out_of_flow {
             return Ok(Built::Block(b));
         }
@@ -465,6 +502,63 @@ impl<'a> Builder<'a> {
             }
             _ => Built::Block(b),
         })
+    }
+
+    /// Counts a list item and makes its marker, if its style has one.
+    fn marker(&mut self, item: usize) -> Option<Box<Marker>> {
+        let n = match self.counters.last_mut() {
+            Some(n) => {
+                *n = n.saturating_add(1);
+                *n
+            }
+            None => 1,
+        };
+        let kind = self.style(item).list_style_type;
+        if kind == ListStyleType::None {
+            return None;
+        }
+        let style = self.anonymous(item, Display::Block);
+        let Some(text) = kind.text(n) else {
+            let s = self.styles.get_mut(style)?;
+            let hollow = kind == ListStyleType::Circle;
+            if kind != ListStyleType::Square {
+                let round = Radius::Length(Length::Percent(50.0));
+                s.border_top_left_radius = round;
+                s.border_top_right_radius = round;
+                s.border_bottom_right_radius = round;
+                s.border_bottom_left_radius = round;
+            }
+            if hollow {
+                s.border_top_style = BorderStyle::Solid;
+                s.border_right_style = BorderStyle::Solid;
+                s.border_bottom_style = BorderStyle::Solid;
+                s.border_left_style = BorderStyle::Solid;
+            } else {
+                s.background_color = s.color.clone();
+            }
+            return Some(Box::new(Marker::Symbol { style, hollow }));
+        };
+        if let Some(s) = self.styles.get_mut(style) {
+            // CSS Lists 3 §3.2's rules for `::marker`, and no alignment: the
+            // marker's box is as wide as its text.
+            s.white_space = WhiteSpace::Pre;
+            s.text_transform = TextTransform::None;
+            s.text_align = TextAlign::Start;
+        }
+        let id = self.id();
+        Some(Box::new(Marker::Text(BoxNode {
+            id,
+            style,
+            node: None,
+            segment: None,
+            kind: BoxKind::Inline(vec![InlineItem::Text {
+                text,
+                style,
+                slot: None,
+            }]),
+            out_of_flow: false,
+            marker: None,
+        })))
     }
 
     /// A table part's children, which must be the parts it holds: row
@@ -608,6 +702,7 @@ impl<'a> Builder<'a> {
                 segment: None,
                 kind: BoxKind::TableGroup(std::mem::take(run)),
                 out_of_flow: false,
+                marker: None,
             });
         };
         for (part, _) in parts {
@@ -748,6 +843,7 @@ impl<'a> Builder<'a> {
             segment: None,
             kind: BoxKind::Inline(items),
             out_of_flow: false,
+            marker: None,
         });
     }
 
@@ -808,6 +904,7 @@ impl<'a> Builder<'a> {
             segment: None,
             kind: BoxKind::Inline(taken),
             out_of_flow: false,
+            marker: None,
         });
     }
 }

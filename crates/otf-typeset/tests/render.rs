@@ -1,11 +1,13 @@
 //! `render_image` and `render_scenes` from JSON to encoded images: formats,
 //! scale, background, images, limits and errors.
+// Written with Tailwind classes; `style`-only trees are tested in every build.
+#![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_pixels::{EncodeOptions, Format, Image, ImageDescriptor, PixelFormat};
 use otf_typeset::{
-    Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, Resources, Tree, render_image,
-    render_scenes,
+    Base, Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, Resources, Tree,
+    render_image, render_scenes,
 };
 
 const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
@@ -43,7 +45,11 @@ const BOXES: &str = r#"{"type": "div", "className": "h-full bg-white p-2", "chil
 
 #[test]
 fn boxes_paint_where_layout_put_them() {
-    let data = rgba(&tree(BOXES), &resources(), ImageOptions::new((20.0, 20.0)));
+    let data = rgba(
+        &tree(BOXES),
+        &resources(),
+        ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    );
     assert_eq!(data.len(), 20 * 20 * 4);
     // `p-2` is 8 px; the 16 px box runs off the page's edge.
     assert_eq!(pixel(&data, 20, 5, 5), [255, 255, 255, 255]);
@@ -57,32 +63,46 @@ fn scale_multiplies_the_pixels() {
     let data = rgba(
         &tree(BOXES),
         &resources(),
-        ImageOptions::new((20.0, 20.0)).scale(2.0),
+        ImageOptions::new((20.0, 20.0))
+            .base(Base::Tailwind)
+            .scale(2.0),
     );
     assert_eq!(data.len(), 40 * 40 * 4);
     // The red box starts at 16 device pixels now.
     assert_eq!(pixel(&data, 40, 20, 20), [255, 0, 0, 255]);
     assert_eq!(pixel(&data, 40, 12, 12), [255, 255, 255, 255]);
     // A fractional size rounds up.
-    let data = rgba(&tree(BOXES), &resources(), ImageOptions::new((10.5, 10.0)));
+    let data = rgba(
+        &tree(BOXES),
+        &resources(),
+        ImageOptions::new((10.5, 10.0)).base(Base::Tailwind),
+    );
     assert_eq!(data.len(), 11 * 10 * 4);
 }
 
 #[test]
 fn the_background_shows_where_nothing_is_drawn() {
     let empty = tree(r#"{"type": "div"}"#);
-    let data = rgba(&empty, &resources(), ImageOptions::new((4.0, 4.0)));
+    let data = rgba(
+        &empty,
+        &resources(),
+        ImageOptions::new((4.0, 4.0)).base(Base::Tailwind),
+    );
     assert_eq!(pixel(&data, 4, 0, 0), [255, 255, 255, 255]);
     let data = rgba(
         &empty,
         &resources(),
-        ImageOptions::new((4.0, 4.0)).background(None),
+        ImageOptions::new((4.0, 4.0))
+            .base(Base::Tailwind)
+            .background(None),
     );
     assert_eq!(pixel(&data, 4, 0, 0)[3], 0);
     let data = rgba(
         &empty,
         &resources(),
-        ImageOptions::new((4.0, 4.0)).background(Some(Color::from_srgb8(0, 0, 255, 255))),
+        ImageOptions::new((4.0, 4.0))
+            .base(Base::Tailwind)
+            .background(Some(Color::from_srgb8(0, 0, 255, 255))),
     );
     assert_eq!(pixel(&data, 4, 2, 2), [0, 0, 255, 255]);
 }
@@ -98,21 +118,32 @@ fn every_format_encodes() {
         (ImageFormat::Avif { quality: 60 }, b""),
     ];
     for (format, magic) in cases {
-        let bytes = render_image(&t, &r, &ImageOptions::new((20.0, 20.0)).format(format)).unwrap();
+        let bytes = render_image(
+            &t,
+            &r,
+            &ImageOptions::new((20.0, 20.0))
+                .base(Base::Tailwind)
+                .format(format),
+        )
+        .unwrap();
         assert!(bytes.starts_with(magic), "{format:?}");
         // Each decodes back to the page's size.
         let image = Image::from_stream(std::io::Cursor::new(bytes)).unwrap();
         let d = image.descriptor().unwrap();
         assert_eq!((d.width, d.height), (20, 20), "{format:?}");
     }
-    let options = ImageOptions::new((20.0, 20.0)).format(ImageFormat::Avif { quality: 60 });
+    let options = ImageOptions::new((20.0, 20.0))
+        .base(Base::Tailwind)
+        .format(ImageFormat::Avif { quality: 60 });
     let bytes = render_image(&t, &r, &options).unwrap();
     assert_eq!(&bytes[4..8], b"ftyp");
 }
 
 #[test]
 fn a_bad_quality_is_an_error() {
-    let options = ImageOptions::new((20.0, 20.0)).format(ImageFormat::Jpeg { quality: 0 });
+    let options = ImageOptions::new((20.0, 20.0))
+        .base(Base::Tailwind)
+        .format(ImageFormat::Jpeg { quality: 0 });
     let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("quality"), "{e}");
@@ -127,12 +158,13 @@ fn images_by_key_and_by_bytes() {
         {"type": "img", "src": "red", "className": "w-[8px]"},
         {"type": "img", "src": "red", "className": "h-[2px]"}]}"#,
     );
-    let data = rgba(&t, &r, ImageOptions::new((20.0, 20.0)));
+    let data = rgba(&t, &r, ImageOptions::new((20.0, 20.0)).base(Base::Tailwind));
     // 4 × 2 scaled to 8 × 4, then the same image at its own ratio.
     assert_eq!(pixel(&data, 20, 2, 2), [255, 0, 0, 255]);
     assert_eq!(pixel(&data, 20, 2, 6), [255, 255, 255, 255]);
     assert_eq!(pixel(&data, 20, 10, 1), [255, 0, 0, 255]);
-    let scenes = render_scenes(&t, &r, &PageOptions::new((20.0, 20.0))).unwrap();
+    let scenes =
+        render_scenes(&t, &r, &PageOptions::new((20.0, 20.0)).base(Base::Tailwind)).unwrap();
     assert_eq!(scenes[0].images.len(), 2);
     assert_eq!(scenes[0].images[0].width, 4);
     // Bytes in the tree, from Rust.
@@ -143,20 +175,34 @@ fn images_by_key_and_by_bytes() {
         [0, 0, 255, 255],
     ))));
     let t = Tree::new(node).unwrap();
-    let data = rgba(&t, &resources(), ImageOptions::new((2.0, 2.0)));
+    let data = rgba(
+        &t,
+        &resources(),
+        ImageOptions::new((2.0, 2.0)).base(Base::Tailwind),
+    );
     assert_eq!(pixel(&data, 2, 1, 1), [0, 0, 255, 255]);
 }
 
 #[test]
 fn image_errors_name_the_image() {
     let t = tree(r#"{"type": "div", "children": [{"type": "img", "src": "nope"}]}"#);
-    let e = render_image(&t, &resources(), &ImageOptions::new((20.0, 20.0))).unwrap_err();
+    let e = render_image(
+        &t,
+        &resources(),
+        &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    )
+    .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("\"nope\""), "{e}");
     let mut r = resources();
     r.add_image("junk", b"not an image".to_vec());
     let t = tree(r#"{"type": "img", "src": "junk"}"#);
-    let e = render_image(&t, &r, &ImageOptions::new((20.0, 20.0))).unwrap_err();
+    let e = render_image(
+        &t,
+        &r,
+        &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    )
+    .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("\"junk\""), "{e}");
 }
@@ -166,22 +212,30 @@ fn limits_stop_large_images_and_outputs() {
     let mut r = resources();
     r.add_image("big", png(100, 100, [0, 0, 0, 255]));
     let t = tree(r#"{"type": "img", "src": "big"}"#);
-    let mut options = ImageOptions::new((20.0, 20.0));
+    let mut options = ImageOptions::new((20.0, 20.0)).base(Base::Tailwind);
     options.page.max_image_pixels = 9_999;
     let e = render_image(&t, &r, &options).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Limit);
     assert_eq!(e.limit(), Some(Limit::ImagePixels));
     assert!(e.to_string().contains("max_image_pixels"), "{e}");
-    let mut options = ImageOptions::new((100.0, 100.0)).scale(2.0);
+    let mut options = ImageOptions::new((100.0, 100.0))
+        .base(Base::Tailwind)
+        .scale(2.0);
     options.max_output_pixels = 39_999;
     let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
     assert_eq!(e.limit(), Some(Limit::OutputPixels));
     for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-        let options = ImageOptions::new((20.0, 20.0)).scale(bad);
+        let options = ImageOptions::new((20.0, 20.0))
+            .base(Base::Tailwind)
+            .scale(bad);
         let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
         assert_eq!(e.code(), ErrorCode::Invalid, "scale {bad}");
-        let e =
-            render_image(&tree(BOXES), &resources(), &ImageOptions::new((bad, 20.0))).unwrap_err();
+        let e = render_image(
+            &tree(BOXES),
+            &resources(),
+            &ImageOptions::new((bad, 20.0)).base(Base::Tailwind),
+        )
+        .unwrap_err();
         assert_eq!(e.code(), ErrorCode::Invalid, "width {bad}");
     }
 }
@@ -192,7 +246,12 @@ fn text_without_fonts_is_an_error_without_the_bundled_ones() {
     let mut r = Resources::new();
     r.fonts.set_bundled(false);
     assert!(!r.fonts.bundled());
-    let e = render_image(&t, &r, &ImageOptions::new((20.0, 20.0))).unwrap_err();
+    let e = render_image(
+        &t,
+        &r,
+        &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    )
+    .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Invalid);
     assert!(e.to_string().contains("no fonts"), "{e}");
     #[cfg(not(feature = "bundled-fonts"))]
@@ -200,7 +259,14 @@ fn text_without_fonts_is_an_error_without_the_bundled_ones() {
         // Without the feature there is nothing to turn on.
         r.fonts.set_bundled(true);
         assert!(!r.fonts.bundled());
-        assert!(render_image(&t, &Resources::new(), &ImageOptions::new((20.0, 20.0))).is_err());
+        assert!(
+            render_image(
+                &t,
+                &Resources::new(),
+                &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind)
+            )
+            .is_err()
+        );
     }
 }
 
@@ -211,7 +277,11 @@ fn words(r: &Resources, class: &str, text: &str) -> Vec<u8> {
         r##"{{"type": "p", "className": "h-full bg-white text-black text-xl {class}",
         "children": [{{"type": "#text", "text": "{text}"}}]}}"##
     );
-    rgba(&tree(&json), r, ImageOptions::new((120.0, 30.0)))
+    rgba(
+        &tree(&json),
+        r,
+        ImageOptions::new((120.0, 30.0)).base(Base::Tailwind),
+    )
 }
 
 #[cfg(feature = "bundled-fonts")]
@@ -247,7 +317,7 @@ fn added_fonts_always_win_over_the_bundled_ones() {
         "style": {"fontFamily": "\u0000bundled Noto Sans"},
         "children": [{"type": "#text", "text": "Hello"}]}"##;
     if let Ok(t) = Tree::from_json(json.as_bytes()) {
-        let options = ImageOptions::new((120.0, 30.0));
+        let options = ImageOptions::new((120.0, 30.0)).base(Base::Tailwind);
         assert_eq!(rgba(&t, &with, options.clone()), rgba(&t, &strict, options));
     }
 }
@@ -270,7 +340,12 @@ fn what_cannot_be_drawn_is_an_error_not_dropped() {
     let t = tree(
         r#"{"type": "div", "children": [{"type": "div", "className": "mix-blend-multiply h-4"}]}"#,
     );
-    let e = render_image(&t, &resources(), &ImageOptions::new((20.0, 20.0))).unwrap_err();
+    let e = render_image(
+        &t,
+        &resources(),
+        &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    )
+    .unwrap_err();
     assert_eq!(e.code(), ErrorCode::Unsupported);
     assert!(e.to_string().contains("mix-blend-mode"), "{e}");
 }
@@ -281,7 +356,11 @@ fn text_draws_in_its_colour() {
         r##"{"type": "div", "className": "h-full bg-black p-1 text-[48px] leading-none text-[#00ff00]",
         "children": [{"type": "#text", "text": "HHH"}]}"##,
     );
-    let data = rgba(&t, &resources(), ImageOptions::new((120.0, 60.0)));
+    let data = rgba(
+        &t,
+        &resources(),
+        ImageOptions::new((120.0, 60.0)).base(Base::Tailwind),
+    );
     let green = (0..120)
         .flat_map(|x| (0..60).map(move |y| (x, y)))
         .filter(|&(x, y)| {
@@ -291,14 +370,29 @@ fn text_draws_in_its_colour() {
         .count();
     assert!(green > 100, "{green} green pixels");
     // Scenes carry the faces their runs use.
-    let scenes = render_scenes(&t, &resources(), &PageOptions::new((120.0, 60.0))).unwrap();
+    let scenes = render_scenes(
+        &t,
+        &resources(),
+        &PageOptions::new((120.0, 60.0)).base(Base::Tailwind),
+    )
+    .unwrap();
     assert_eq!(scenes[0].fonts.len(), 1);
 }
 
 #[test]
 fn the_same_input_renders_the_same_bytes() {
-    let a = render_image(&tree(BOXES), &resources(), &ImageOptions::new((20.0, 20.0))).unwrap();
-    let b = render_image(&tree(BOXES), &resources(), &ImageOptions::new((20.0, 20.0))).unwrap();
+    let a = render_image(
+        &tree(BOXES),
+        &resources(),
+        &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    )
+    .unwrap();
+    let b = render_image(
+        &tree(BOXES),
+        &resources(),
+        &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    )
+    .unwrap();
     assert_eq!(a, b);
 }
 
@@ -308,7 +402,11 @@ fn inline_box_backgrounds_cover_padding_not_margin() {
     // 32 px red border box (the two paddings), then the page again.
     let json = r#"{"type": "p", "className": "h-full bg-white leading-6", "children": [
         {"type": "span", "className": "ml-4 px-4 bg-[#ff0000]"}]}"#;
-    let data = rgba(&tree(json), &resources(), ImageOptions::new((60.0, 24.0)));
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((60.0, 24.0)).base(Base::Tailwind),
+    );
     assert_eq!(pixel(&data, 60, 8, 12), [255, 255, 255, 255], "margin");
     assert_eq!(pixel(&data, 60, 20, 12), [255, 0, 0, 255], "left padding");
     assert_eq!(pixel(&data, 60, 44, 12), [255, 0, 0, 255], "right padding");
@@ -325,7 +423,11 @@ const WHITE: [u8; 4] = [255, 255, 255, 255];
 
 /// The colour at the centre of a 20 × 20 page.
 fn centre(json: &str) -> [u8; 4] {
-    let data = rgba(&tree(json), &resources(), ImageOptions::new((20.0, 20.0)));
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    );
     pixel(&data, 20, 10, 10)
 }
 
@@ -414,7 +516,7 @@ fn a_lifted_box_keeps_its_containing_blocks_clip() {
     let data = rgba(
         &tree(&page("relative")),
         &resources(),
-        ImageOptions::new((20.0, 20.0)),
+        ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
     );
     assert_eq!(pixel(&data, 20, 10, 4), RED, "inside the clip");
     assert_eq!(pixel(&data, 20, 10, 15), WHITE, "outside it");
@@ -423,7 +525,7 @@ fn a_lifted_box_keeps_its_containing_blocks_clip() {
     let data = rgba(
         &tree(&page("static")),
         &resources(),
-        ImageOptions::new((20.0, 20.0)),
+        ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
     );
     assert_eq!(pixel(&data, 20, 10, 15), RED);
 }
@@ -434,20 +536,32 @@ const BLACK: [u8; 4] = [0, 0, 0, 255];
 fn double_borders_draw_their_outer_and_inner_thirds() {
     // border-9: 3 px line, 3 px gap, 3 px line.
     let json = r#"{"type": "div", "className": "h-full bg-white border-[9px] border-double border-black"}"#;
-    let data = rgba(&tree(json), &resources(), ImageOptions::new((40.0, 40.0)));
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((40.0, 40.0)).base(Base::Tailwind),
+    );
     assert_eq!(pixel(&data, 40, 1, 20), BLACK, "outer line");
     assert_eq!(pixel(&data, 40, 4, 20), WHITE, "gap");
     assert_eq!(pixel(&data, 40, 7, 20), BLACK, "inner line");
     assert_eq!(pixel(&data, 40, 20, 4), WHITE, "gap on the top too");
     // A solid side beside double ones stays solid across its width.
     let mixed = r#"{"type": "div", "className": "h-full bg-white border-[9px] border-double border-black", "style": {"borderLeftStyle": "solid"}}"#;
-    let data = rgba(&tree(mixed), &resources(), ImageOptions::new((40.0, 40.0)));
+    let data = rgba(
+        &tree(mixed),
+        &resources(),
+        ImageOptions::new((40.0, 40.0)).base(Base::Tailwind),
+    );
     assert_eq!(pixel(&data, 40, 4, 20), BLACK, "solid left side");
     assert_eq!(pixel(&data, 40, 20, 4), WHITE, "double top side");
     // Under 3 px, double draws solid, as in Chrome.
     let thin =
         r#"{"type": "div", "className": "h-full bg-white border-2 border-double border-black"}"#;
-    let data = rgba(&tree(thin), &resources(), ImageOptions::new((40.0, 40.0)));
+    let data = rgba(
+        &tree(thin),
+        &resources(),
+        ImageOptions::new((40.0, 40.0)).base(Base::Tailwind),
+    );
     assert_eq!(pixel(&data, 40, 1, 20), BLACK);
 }
 
@@ -457,7 +571,11 @@ fn underlined(classes: &str) -> Vec<u8> {
         r##"{{"type": "p", "className": "h-full bg-white p-2 text-[40px] leading-none underline {classes}",
             "children": [{{"type": "#text", "text": "Hxxxx"}}]}}"##
     );
-    rgba(&tree(&json), &resources(), ImageOptions::new((160.0, 64.0)))
+    rgba(
+        &tree(&json),
+        &resources(),
+        ImageOptions::new((160.0, 64.0)).base(Base::Tailwind),
+    )
 }
 
 fn count(data: &[u8], color: [u8; 4]) -> usize {
@@ -521,7 +639,11 @@ fn right_to_left_documents_start_on_the_right() {
                 "children": [{{"type": "p", "children": [{{"type": "#text", "text": "Hi"}}]}},
                              {{"type": "div", "className": "w-8 h-2 bg-[#ff0000]"}}]}}"##
         );
-        let data = rgba(&tree(&json), &resources(), ImageOptions::new((200.0, 60.0)));
+        let data = rgba(
+            &tree(&json),
+            &resources(),
+            ImageOptions::new((200.0, 60.0)).base(Base::Tailwind),
+        );
         let dark =
             |x0: u32, x1: u32| (x0..x1).any(|x| (0..30).any(|y| pixel(&data, 200, x, y)[0] < 128));
         let red = |x: u32| pixel(&data, 200, x, 36) == RED;
@@ -537,7 +659,11 @@ fn radial(class: &str) -> Vec<u8> {
         r#"{{"type": "div", "className": "h-full bg-white", "children": [
         {{"type": "div", "className": "h-[50px] w-[100px] {class}"}}]}}"#
     );
-    rgba(&tree(&json), &resources(), ImageOptions::new((100.0, 50.0)))
+    rgba(
+        &tree(&json),
+        &resources(),
+        ImageOptions::new((100.0, 50.0)).base(Base::Tailwind),
+    )
 }
 
 fn near(a: [u8; 4], b: [u8; 4], tolerance: u8) -> bool {
@@ -606,7 +732,11 @@ fn radial_stops_past_the_end_grow_the_circle() {
             r#"{{"type": "div", "className": "h-full bg-white", "children": [
             {{"type": "div", "className": "h-[50px] w-[100px]", "style": {{"backgroundImage": "{image}"}}}}]}}"#
         );
-        rgba(&tree(&json), &resources(), ImageOptions::new((100.0, 50.0)))
+        rgba(
+            &tree(&json),
+            &resources(),
+            ImageOptions::new((100.0, 50.0)).base(Base::Tailwind),
+        )
     };
     let data = style("radial-gradient(circle 10px at left top, #f00, #00f 200%)");
     // 15 px out is three quarters of the way to blue at 20 px, not blue.
@@ -626,7 +756,11 @@ fn radial_stops_past_the_end_grow_the_circle() {
 fn translucent_fills_composite_as_in_browsers() {
     let json = r#"{"type": "div", "className": "h-full bg-black", "children": [
         {"type": "div", "className": "h-full bg-white/60"}]}"#;
-    let data = rgba(&tree(json), &resources(), ImageOptions::new((4.0, 4.0)));
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((4.0, 4.0)).base(Base::Tailwind),
+    );
     assert!(
         near(pixel(&data, 4, 1, 1), [153, 153, 153, 255], 2),
         "{:?}",
@@ -638,8 +772,12 @@ fn translucent_fills_composite_as_in_browsers() {
 fn conic_gradients_are_unsupported() {
     for class in ["bg-conic from-red-500 to-blue-500", "bg-conic-90"] {
         let json = format!(r#"{{"type": "div", "className": "{class}"}}"#);
-        let err =
-            render_image(&tree(&json), &resources(), &ImageOptions::new((10.0, 10.0))).unwrap_err();
+        let err = render_image(
+            &tree(&json),
+            &resources(),
+            &ImageOptions::new((10.0, 10.0)).base(Base::Tailwind),
+        )
+        .unwrap_err();
         assert_eq!(err.code(), ErrorCode::Unsupported, "{class}: {err}");
     }
 }

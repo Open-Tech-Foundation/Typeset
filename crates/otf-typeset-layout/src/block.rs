@@ -1,17 +1,18 @@
 //! Block layout: sizes, margins (collapsing as CSS collapses them), block
 //! children, and absolutely and relatively positioned boxes.
 //!
-//! Every box is `box-sizing: border-box`, as Tailwind's preflight sets.
+//! Sizes are of the border box throughout: `box-sizing: content-box` sizes
+//! have padding and borders added when read ([`definite_box`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use otf_typeset_style::{
-    ComputedStyle, Direction, Length, LengthAuto, ObjectFit, Overflow, Position, Size,
+    BoxSizing, ComputedStyle, Direction, Length, LengthAuto, ObjectFit, Overflow, Position, Size,
 };
 use otf_typeset_tree::{Error, NodePath};
 
-use crate::boxtree::{BoxKind, BoxNode};
+use crate::boxtree::{BoxKind, BoxNode, Marker};
 use crate::fonts::FontCache;
 use crate::fragment::{Content, Fragment, Rect, Sides};
 
@@ -154,6 +155,21 @@ pub(crate) fn definite(size: Size, base: Option<f32>) -> Option<f32> {
         Size::Length(l) => Some(len(l, 0.0)),
         _ => None,
     }
+}
+
+/// A `width` or `height` (or a minimum or maximum) of a box, if definite, as
+/// a border-box size: `floor` is its padding and borders on that axis, which
+/// `box-sizing: content-box` leaves out.
+pub(crate) fn definite_box(
+    style: &ComputedStyle,
+    size: Size,
+    base: Option<f32>,
+    floor: f32,
+) -> Option<f32> {
+    definite(size, base).map(|v| match style.box_sizing {
+        BoxSizing::ContentBox => v + floor,
+        BoxSizing::BorderBox => v,
+    })
 }
 
 pub(crate) fn padding(style: &ComputedStyle, base: f32) -> Sides {
@@ -347,9 +363,9 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let positioned = style.position != Position::Static;
 
         // Width.
-        let min_w = definite(style.min_width, Some(avail));
-        let max_w = definite(style.max_width, Some(avail));
-        let specified_w = self.size_keyword(b, style.width, avail)?;
+        let min_w = definite_box(style, style.min_width, Some(avail), floor_w);
+        let max_w = definite_box(style, style.max_width, Some(avail), floor_w);
+        let specified_w = self.size_keyword(b, style.width, avail, floor_w)?;
         let image = match &b.kind {
             BoxKind::Image {
                 node,
@@ -367,8 +383,8 @@ impl<'a, 'b> Ctx<'a, 'b> {
                     return None;
                 }
                 let h = (w - floor_w).max(0.0) * ih / iw + floor_h;
-                let min = definite(style.min_height, cb_height);
-                let max = definite(style.max_height, cb_height);
+                let min = definite_box(style, style.min_height, cb_height, floor_h);
+                let max = definite_box(style, style.max_height, cb_height, floor_h);
                 Some(clamp(h, min, max, floor_h))
             });
             (w, h)
@@ -415,12 +431,12 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let content_w = (width - floor_w).max(0.0);
 
         // Height, when known before the content.
-        let min_h = definite(style.min_height, cb_height);
-        let max_h = definite(style.max_height, cb_height);
-        let known_h = sizing
-            .height
-            .or(image_height)
-            .or_else(|| definite(style.height, cb_height).map(|h| clamp(h, min_h, max_h, floor_h)));
+        let min_h = definite_box(style, style.min_height, cb_height, floor_h);
+        let max_h = definite_box(style, style.max_height, cb_height, floor_h);
+        let known_h = sizing.height.or(image_height).or_else(|| {
+            definite_box(style, style.height, cb_height, floor_h)
+                .map(|h| clamp(h, min_h, max_h, floor_h))
+        });
         let content_h_known = known_h.map(|h| (h - floor_h).max(0.0));
 
         let mut frag = Fragment::new(b.style, b.node, Rect::new(0.0, 0.0, width, 0.0));
@@ -547,6 +563,22 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 flex.height
             }
         };
+        let mut content_h = content_h;
+        if let Some(marker) = &b.marker {
+            let baseline = first_baseline.map(|y| y - origin.1);
+            let (mark, line) = self.marker(marker, b.style, width, origin, baseline)?;
+            frag.marker = Some(Box::new(mark));
+            // An empty item is still as tall as its marker's line.
+            if let Some((height, baseline)) = line
+                && content_h == 0.0
+            {
+                content_h = height;
+                through = false;
+                (top, bottom) = (Margin::of(margin_t), Margin::of(margin_b));
+                first_baseline = Some(baseline + origin.1);
+                last_baseline = first_baseline;
+            }
+        }
         let height = known_h.unwrap_or_else(|| clamp(content_h + floor_h, min_h, max_h, floor_h));
         frag.rect.height = height;
         Ok(Laid {
@@ -561,12 +593,94 @@ impl<'a, 'b> Ctx<'a, 'b> {
         })
     }
 
+    /// A list item's marker, beside its border box `width` wide, on the
+    /// baseline of its first line (`baseline`, from its content's top). With
+    /// no line, gives the height and baseline of the line the marker makes.
+    #[allow(clippy::type_complexity)]
+    fn marker(
+        &mut self,
+        marker: &'b Marker,
+        item: usize,
+        width: f32,
+        origin: (f32, f32),
+        baseline: Option<f32>,
+    ) -> Result<(Fragment, Option<(f32, f32)>), Error> {
+        let style = self.style(item);
+        let rtl = style.direction == Direction::Rtl;
+        match marker {
+            Marker::Text(b) => {
+                let sizing = Sizing {
+                    shrink: true,
+                    bfc: true,
+                    ..Sizing::default()
+                };
+                // As wide as it needs: it never wraps.
+                let laid = self.layout(b, f32::MAX.sqrt(), None, sizing)?;
+                let own = laid.first_baseline.unwrap_or(0.0);
+                let mut frag = laid.frag;
+                // Its suffix's space is the gap to the item. It hangs at the
+                // line's end, so the box does not count it.
+                let size = crate::inline::font_px(self.style(b.style));
+                let gap = crate::inline::space(self.fonts.stack(style, "")?.as_ref(), size);
+                frag.rect.x = if rtl {
+                    width + gap
+                } else {
+                    -frag.rect.width - gap
+                };
+                frag.rect.y = origin.1 + baseline.unwrap_or(own) - own;
+                let line = baseline.is_none().then_some((frag.rect.height, own));
+                Ok((frag, line))
+            }
+            Marker::Symbol {
+                style: mark,
+                hollow,
+            } => {
+                let size = crate::inline::font_px(style);
+                // With no font at all, the metrics of a common one.
+                let (ascent, descent) = if self.fonts.is_empty() {
+                    (size * 0.9, size * 0.25)
+                } else {
+                    let stack = self.fonts.stack(style, "")?;
+                    crate::inline::content_area(&stack, size)
+                };
+                let line = crate::inline::normal_or(style, ascent + descent);
+                let own = (line - ascent - descent) / 2.0 + ascent;
+                let y = origin.1 + baseline.unwrap_or(own);
+                // Chrome's sizes, which are whole pixels from the font's
+                // rounded ascent (its `ListMarker` code).
+                let ascent = ascent.round();
+                let offset = (ascent * 2.0 / 3.0).floor();
+                let side = ((offset + 1.0) / 2.0).floor();
+                let top = (3.0 * (ascent - offset) / 2.0).floor();
+                // A circle's line is centred on the disc's edge.
+                let grow = if *hollow { 0.5 } else { 0.0 };
+                let gap = offset + 7.0 - side;
+                let x = if rtl { width + gap } else { -gap - side };
+                let mut frag = Fragment::new(
+                    *mark,
+                    None,
+                    Rect::new(
+                        x - grow,
+                        y - ascent + top - grow,
+                        side + 2.0 * grow,
+                        side + 2.0 * grow,
+                    ),
+                );
+                if *hollow {
+                    frag.border = Sides::all(1.0);
+                }
+                Ok((frag, baseline.is_none().then_some((line, own))))
+            }
+        }
+    }
+
     /// `w-min`, `w-max`, `w-fit` and lengths, as a border-box width.
     fn size_keyword(
         &mut self,
         b: &'b BoxNode,
         size: Size,
         avail: f32,
+        floor: f32,
     ) -> Result<Option<f32>, Error> {
         Ok(match size {
             Size::MinContent => Some(self.intrinsic(b)?.0),
@@ -575,7 +689,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
                 let (min, max) = self.intrinsic(b)?;
                 Some(min.max(avail).min(max))
             }
-            other => definite(other, Some(avail)),
+            other => definite_box(self.style(b.style), other, Some(avail), floor),
         })
     }
 
@@ -593,18 +707,24 @@ impl<'a, 'b> Ctx<'a, 'b> {
         floor_h: f32,
     ) -> (f32, f32) {
         let ratio = if ih > 0.0 { iw / ih } else { 1.0 };
-        let w_spec = definite(style.width, Some(avail)).map(|w| (w - floor_w).max(0.0));
-        let h_spec = definite(style.height, cb_height).map(|h| (h - floor_h).max(0.0));
+        let w_spec =
+            definite_box(style, style.width, Some(avail), floor_w).map(|w| (w - floor_w).max(0.0));
+        let h_spec =
+            definite_box(style, style.height, cb_height, floor_h).map(|h| (h - floor_h).max(0.0));
         let (mut w, mut h) = match (w_spec, h_spec) {
             (Some(w), Some(h)) => (w, h),
             (Some(w), None) => (w, if ratio > 0.0 { w / ratio } else { 0.0 }),
             (None, Some(h)) => (h * ratio, h),
             (None, None) => (iw, ih),
         };
-        let max_w = definite(style.max_width, Some(avail)).map(|m| (m - floor_w).max(0.0));
-        let max_h = definite(style.max_height, cb_height).map(|m| (m - floor_h).max(0.0));
-        let min_w = definite(style.min_width, Some(avail)).map(|m| (m - floor_w).max(0.0));
-        let min_h = definite(style.min_height, cb_height).map(|m| (m - floor_h).max(0.0));
+        let max_w = definite_box(style, style.max_width, Some(avail), floor_w)
+            .map(|m| (m - floor_w).max(0.0));
+        let max_h = definite_box(style, style.max_height, cb_height, floor_h)
+            .map(|m| (m - floor_h).max(0.0));
+        let min_w = definite_box(style, style.min_width, Some(avail), floor_w)
+            .map(|m| (m - floor_w).max(0.0));
+        let min_h = definite_box(style, style.min_height, cb_height, floor_h)
+            .map(|m| (m - floor_h).max(0.0));
         if let Some(max) = max_w
             && w > max
         {
@@ -818,20 +938,15 @@ impl<'a, 'b> Ctx<'a, 'b> {
 
     pub(crate) fn intrinsic(&mut self, b: &'b BoxNode) -> Result<(f32, f32), Error> {
         let style = self.style(b.style);
-        if let Some(w) = definite(style.width, None) {
-            let (pad, bord) = self.frame(b, 0.0);
-            let floor = pad.horizontal() + bord.horizontal();
-            let w = clamp(
-                w,
-                definite(style.min_width, None),
-                definite(style.max_width, None),
-                floor,
-            );
+        let (pad, bord) = self.frame(b, 0.0);
+        let floor = pad.horizontal() + bord.horizontal();
+        let min_w = definite_box(style, style.min_width, None, floor);
+        let max_w = definite_box(style, style.max_width, None, floor);
+        if let Some(w) = definite_box(style, style.width, None, floor) {
+            let w = clamp(w, min_w, max_w, floor);
             return Ok((w, w));
         }
         let (min, max) = self.content_sizes(b)?;
-        let min_w = definite(style.min_width, None);
-        let max_w = definite(style.max_width, None);
         Ok((clamp(min, min_w, max_w, 0.0), clamp(max, min_w, max_w, 0.0)))
     }
 
@@ -847,9 +962,9 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let (min, max) = match &b.kind {
             BoxKind::Image { width, height, .. } => {
                 let ratio = if *height > 0.0 { width / height } else { 1.0 };
-                let w = definite(style.height, None).map_or(*width, |h| {
-                    (h - pad.vertical() - bord.vertical()).max(0.0) * ratio
-                });
+                let floor_h = pad.vertical() + bord.vertical();
+                let w = definite_box(style, style.height, None, floor_h)
+                    .map_or(*width, |h| (h - floor_h).max(0.0) * ratio);
                 (w, w)
             }
             BoxKind::Flow(children) => {

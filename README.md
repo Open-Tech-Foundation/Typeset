@@ -2,7 +2,7 @@
 
 # Typeset
 
-***JSX and Tailwind to PDF, SVG and images: pure Rust, built for untrusted input***
+***JSX and CSS to PDF, SVG and images, Tailwind included: pure Rust, built for untrusted input***
 
 [crates.io](https://crates.io/crates/otf-typeset) | [Docs](https://docs.rs/otf-typeset) | [Plan](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md)
 
@@ -14,9 +14,9 @@
 
 </div>
 
-> You describe a page as a tree of elements, with the Tailwind classes you
-> would write for a browser. Typeset lays it out the way the browser would,
-> breaks it into pages, and draws it. The tree comes as JSON (what a JSX
+> You describe a page as a tree of HTML tags, styled with CSS properties
+> (`style` objects) or Tailwind classes. Typeset lays it out the way a browser
+> would, breaks it into pages, and draws it. The tree comes as JSON (what a JSX
 > runtime produces) or is built in Rust.
 
 ```rust,no_run
@@ -28,11 +28,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     resources.add_font(std::fs::read("Inter.ttf")?)?;
 
     let card = Tree::from_json(br##"{"type": "div",
-        "className": "flex h-full flex-col justify-between bg-linear-to-br from-indigo-600 to-purple-700 p-16 text-white",
+        "style": {"display": "flex", "flexDirection": "column", "justifyContent": "space-between",
+                  "boxSizing": "border-box", "height": "100%", "padding": 64, "color": "white",
+                  "backgroundImage": "linear-gradient(to bottom right, #4f39f6, #8200db)"},
         "children": [
-          {"type": "p", "className": "text-2xl font-semibold uppercase tracking-wide",
+          {"type": "p", "style": {"margin": 0, "fontSize": 24, "letterSpacing": 1},
            "children": [{"type": "#text", "text": "Open Tech Foundation"}]},
-          {"type": "h1", "className": "text-7xl font-bold",
+          {"type": "h1", "style": {"margin": 0, "fontSize": 72},
            "children": [{"type": "#text", "text": "Hello, Typeset"}]}]}"##)?;
 
     // A 1200 × 630 social card, as PNG and as SVG.
@@ -42,6 +44,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("card.svg", svg)?;
     Ok(())
 }
+```
+
+Prefer Tailwind? The same tree takes its classes in `className`, over
+Tailwind's own resets:
+
+```rust,ignore
+let card = Tree::from_json(br##"{"type": "div",
+    "className": "flex h-full flex-col justify-between bg-indigo-600 p-16 text-white",
+    "children": [{"type": "h1", "className": "text-7xl font-bold",
+                  "children": [{"type": "#text", "text": "Hello, Typeset"}]}]}"##)?;
+let options = ImageOptions::new((1200.0, 630.0)).base(Base::Tailwind);
 ```
 
 `render_pdf` takes the same tree and lays it out on as many pages as it
@@ -55,7 +68,8 @@ needs, with headers and footers, page numbers, links and bookmarks.
 
 | Need | How Typeset meets it |
 | --- | --- |
-| 🎨 **Write it like the web** | Tailwind 4.3.5 classes, checked class by class against the CSS Tailwind itself generates; layout matches what Chrome and Firefox draw. |
+| 🎨 **Write it like the web** | HTML tags with the defaults browsers give them, and CSS properties in `style` objects; layout matches what Chrome and Firefox draw. |
+| 🌬️ **Tailwind, if you want it** | Tailwind 4.3.5 classes, checked class by class against the CSS Tailwind itself generates; a feature you can leave out. |
 | 📄 **Real documents, not just cards** | Pagination designed in from the start: lines, table rows and blocks break across pages, with orphans, widows and `break-*`. |
 | 🦀 **Pure Rust** | No browser, no Node, no C libraries; fonts, images, drawing and PDF all come from the Open Tech Foundation's own crates. |
 | 🔒 **Safe on hostile input** | `unsafe` is forbidden; limits on input size, depth, nodes, pages and pixels; every target is fuzzed. |
@@ -68,7 +82,7 @@ needs, with headers and footers, page numbers, links and bookmarks.
 | --- | --- | --- | --- |
 | **Runs in** | Rust, as a library | [Browser, Node.js and Web Workers](https://github.com/vercel/satori#runtime-support) | [Browser and server](https://react-pdf.org/) |
 | **Output** | PDF, SVG, PNG, JPEG, WebP, AVIF | [SVG](https://github.com/vercel/satori#overview) (PNG through Sharp) | [PDF](https://react-pdf.org/) |
-| **Styling** | Tailwind classes and `style` objects | [`style` objects](https://github.com/vercel/satori#use-without-jsx) and [`<style>` stylesheets](https://github.com/vercel/satori#stylesheets) | [`StyleSheet` and `style` objects](https://react-pdf.org/styling#stylesheet-api) |
+| **Styling** | `style` objects and Tailwind classes | [`style` objects](https://github.com/vercel/satori#use-without-jsx) and [`<style>` stylesheets](https://github.com/vercel/satori#stylesheets) | [`StyleSheet` and `style` objects](https://react-pdf.org/styling#stylesheet-api) |
 | **Layout** | Block, inline, flex, grid, tables | [Flexbox, grid and block](https://github.com/vercel/satori#css) | [Flexbox](https://react-pdf.org/styling#valid-css-properties) |
 | **Tables** | `table`, both border models, `colspan` | [`display: table` throws](https://github.com/vercel/satori#css) | [`display` is `flex` or `none`](https://react-pdf.org/styling#valid-css-properties) |
 | **Pages** | Breaks, repeated table heads, page numbers | — | [Automatic page wrapping](https://react-pdf.org/docs/v4/advanced/page-wrapping) |
@@ -82,7 +96,8 @@ it comes from; — means that documentation does not cover it.
 | --- | --- |
 | 📐 **Layout** | Block flow with collapsing margins; inline text with real shaping, bidi and line breaking; flexbox; grid; tables (both border models, `colspan`); `relative`, `absolute` and `fixed` positioning and `z-index`; left to right and right to left (`dir`, `rtl:`) |
 | 📄 **Pages** | A3 to ledger in the CSS page-size keywords, or any size in px, pt, mm or inches, portrait or landscape; breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
-| 🎨 **Style** | Tailwind 4.3.5 utilities with variants, breakpoints, arbitrary values and theme overrides (`@theme`); `style` objects for one-off values |
+| 🎨 **Style** | `style` objects of CSS properties over base styles: plain HTML's, list markers included, or Tailwind's preflight |
+| 🌬️ **Tailwind** | 4.3.5 utilities with variants, breakpoints, arbitrary values and theme overrides (`@theme`) |
 | 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, linear and radial gradients, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
 | 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; `https:`, `mailto:` and `tel:` links and `#id` jumps; bookmarks from h1–h6; title, author, subject, keywords and language |
 | 🖼️ **SVG and images** | SVG 1.1 with text as outlines, so it needs no font; PNG, JPEG, WebP or AVIF through [otf-pixels](https://crates.io/crates/otf-pixels) |
@@ -105,6 +120,7 @@ Requires Rust 1.98.1+. Every output is on by default; for a smaller build, use
 
 | Feature | Adds |
 | --- | --- |
+| `tailwind` | Tailwind's classes in `className`, and its default theme; without it a `className` is an error |
 | `pdf` | `render_pdf`, through [otf-pdf](https://crates.io/crates/otf-pdf) |
 | `svg` | `render_svg`, through [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg) |
 | `raster` | `render_image` and images in documents, through [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu) and [otf-pixels](https://crates.io/crates/otf-pixels) |
@@ -124,14 +140,14 @@ Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 | --- | --- |
 | [`otf-typeset`](https://crates.io/crates/otf-typeset) | **Start here.** `render_pdf`, `render_image`, `render_svg`, `render_scenes` |
 | [`otf-typeset-layout`](https://crates.io/crates/otf-typeset-layout) | The box tree, layout and pagination |
-| [`otf-typeset-style`](https://crates.io/crates/otf-typeset-style) | Tailwind classes and `style` objects to computed styles |
+| [`otf-typeset-style`](https://crates.io/crates/otf-typeset-style) | Base styles, `style` objects and Tailwind classes to computed styles |
 | [`otf-typeset-tree`](https://crates.io/crates/otf-typeset-tree) | The input tree: node types, the JSON reader, limits and errors |
 
 ## Documentation
 
 | Doc | Purpose |
 | --- | --- |
-| [SUPPORTED.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/SUPPORTED.md) | Every tag, class, variant, `style` property, page size and limit, and what to use instead of what is not supported; generated from the engine. Also as [JSON](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/supported.json), with a [JSON Schema](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/tree.schema.json) for the input tree |
+| [SUPPORTED.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/SUPPORTED.md) | Every tag, `style` property, Tailwind class and variant, page size and limit, and what to use instead of what is not supported; generated from the engine. Also as [JSON](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/supported.json), with a [JSON Schema](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/tree.schema.json) for the input tree |
 | [PLAN.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/PLAN.md) | Decisions, the input model, supported classes, layout and pagination, tasks |
 | [CHANGELOG.md](https://github.com/Open-Tech-Foundation/Typeset/blob/main/CHANGELOG.md) | What changed, per release |
 
@@ -139,6 +155,7 @@ Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 
 ```sh
 tsr ci              # fmt, clippy, tests, docs, README checks
+tsr test:css        # the build without Tailwind
 tsr deny            # licences, advisories, duplicate crates
 tsr tailwind:check  # the Tailwind fixture matches the pinned Tailwind release
 tsr reference       # regenerate docs/SUPPORTED.md, supported.json, tree.schema.json

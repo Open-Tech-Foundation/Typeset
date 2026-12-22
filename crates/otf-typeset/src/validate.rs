@@ -229,6 +229,7 @@ pub(crate) fn json_string(out: &mut String, text: &str) {
 /// page.
 ///
 /// ```
+/// # #[cfg(feature = "tailwind")] {
 /// use otf_typeset::{PageOptions, PageSize, Resources, validate};
 /// use otf_typeset_tree::Tree;
 ///
@@ -239,6 +240,7 @@ pub(crate) fn json_string(out: &mut String, text: &str) {
 /// assert_eq!(subjects, ["float-left", "hover:underline", "shadow-md"]);
 /// assert_eq!(found[2].path.as_deref(), Some("div > p[1]"));
 /// assert!(found.iter().all(|d| d.hint.is_some()));
+/// # }
 /// # Ok::<(), otf_typeset_tree::Error>(())
 /// ```
 pub fn validate(
@@ -349,11 +351,17 @@ pub(crate) fn before_layout(
     // part as well.
     let styles = match &mut problems {
         Some(p) => {
-            let (styles, found) = otf_typeset_style::compute_checked(tree, &resources.theme, media);
+            let (styles, found) =
+                otf_typeset_style::compute_checked(tree, &resources.theme, options.base, media);
             p.extend(found);
             styles
         }
-        None => Some(otf_typeset_style::compute(tree, &resources.theme, media)?),
+        None => Some(otf_typeset_style::compute(
+            tree,
+            &resources.theme,
+            options.base,
+            media,
+        )?),
     };
     #[cfg(feature = "raster")]
     let decoded = crate::images::decode(

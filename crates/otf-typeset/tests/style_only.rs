@@ -1,0 +1,70 @@
+//! Trees with `style` objects only, end to end to PDF, in every build with
+//! the `pdf` feature: what `--no-default-features --features pdf` still does.
+#![cfg(feature = "pdf")]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+use otf_pdf::{Document, OpenOptions, TextExtractor};
+use otf_typeset::{Base, PageOptions, PdfOptions, Resources, Tree, render_pdf, validate};
+
+const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
+
+const DOC: &str = r##"{"type": "div", "style": {"padding": 24}, "children": [
+  {"type": "h1", "children": [{"type": "#text", "text": "Notes"}]},
+  {"type": "ol", "children": [
+    {"type": "li", "children": [{"type": "#text", "text": "First"}]},
+    {"type": "li", "children": [{"type": "#text", "text": "Second"}]}]},
+  {"type": "a", "href": "https://opentechf.org/", "style": {"fontWeight": 700},
+   "children": [{"type": "#text", "text": "A link"}]}]}"##;
+
+fn resources() -> Resources {
+    let mut r = Resources::new();
+    r.add_font(FONT).unwrap();
+    r
+}
+
+fn tree(json: &str) -> Tree {
+    Tree::from_json(json.as_bytes()).unwrap()
+}
+
+#[test]
+fn a_style_only_tree_renders() {
+    let r = resources();
+    assert_eq!(validate(&tree(DOC), &r, PdfOptions::a4()), []);
+    let pdf = render_pdf(&tree(DOC), &r, &PdfOptions::a4()).unwrap();
+    let doc = Document::open(pdf, OpenOptions::default()).unwrap();
+    let text = TextExtractor::new(&doc).page_text(0).unwrap();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // Markers read before their items.
+    assert_eq!(words, ["Notes", "1.", "First", "2.", "Second", "A", "link"]);
+}
+
+#[test]
+fn the_browser_base_is_the_default() {
+    assert_eq!(PageOptions::new((10.0, 10.0)).base, Base::Browser);
+    assert_eq!(PdfOptions::a4().page.base, Base::Browser);
+    assert_eq!(
+        PdfOptions::a4().base(Base::Tailwind).page.base,
+        Base::Tailwind
+    );
+    let r = resources();
+    let render = |o: PdfOptions| render_pdf(&tree(DOC), &r, &o).unwrap();
+    assert_ne!(
+        render(PdfOptions::a4()),
+        render(PdfOptions::a4().base(Base::Tailwind))
+    );
+}
+
+#[cfg(not(feature = "tailwind"))]
+#[test]
+fn a_class_name_is_an_error_with_a_hint() {
+    let t = tree(r#"{"type":"div","children":[{"type":"p","className":"p-4"}]}"#);
+    let found = validate(&t, &resources(), PdfOptions::a4());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].hint.as_deref().unwrap().contains("`style`"));
+    let e = render_pdf(&t, &resources(), &PdfOptions::a4()).unwrap_err();
+    assert_eq!(e.to_string(), found[0].to_string());
+    let s = otf_typeset::reference::supported();
+    assert_eq!(s.tailwind, None);
+    assert!(!s.to_markdown().contains("## Classes"));
+    assert!(s.to_json().contains("\"tailwind\": null"));
+}

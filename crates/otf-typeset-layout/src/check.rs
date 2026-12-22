@@ -15,7 +15,7 @@ use otf_typeset_style::{ComputedStyle, Length, LineHeight, Styles, VerticalAlign
 use otf_typeset_tree::{Error, Node, NodePath, Segment, Tree};
 
 use crate::block::{Ctx, border, len};
-use crate::boxtree::{BoxKind, BoxNode, Builder, InlineItem};
+use crate::boxtree::{BoxKind, BoxNode, Builder, InlineItem, Marker};
 use crate::inline::font_px;
 use crate::{Fonts, PageNumbers};
 
@@ -216,6 +216,9 @@ pub(crate) fn walk(
     let mut stack: Vec<&BoxNode> = vec![root];
     while let Some(b) = stack.pop() {
         let mut children: Vec<&BoxNode> = Vec::new();
+        if let Some(Marker::Text(marker)) = b.marker.as_deref() {
+            children.push(marker);
+        }
         match &b.kind {
             BoxKind::Flow(boxes)
             | BoxKind::Flex(boxes)
