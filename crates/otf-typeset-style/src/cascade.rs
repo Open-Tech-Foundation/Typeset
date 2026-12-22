@@ -205,6 +205,8 @@ fn run(
     struct Frame<'t> {
         /// The element's resolved style, its children's parent.
         style: ComputedStyle,
+        /// Its font size follows no set length ([`monospace_scale`]).
+        relative_size: bool,
         /// Its `dir` directionality is right to left (for `rtl:`).
         rtl: bool,
         /// Its language.
@@ -225,13 +227,15 @@ fn run(
     let root = tree.root();
     path.push(Segment::root(root.name()).with_id(root.id()));
     let (rtl, lang) = dir_and_lang(root, false, None);
-    let (style, child_ops) = cascade.node(root, &page, &[], &path, rtl, 0)?;
+    let (style, relative_size, child_ops) =
+        cascade.node(root, (&page, true), &[], &path, rtl, 0)?;
     let mut stack = Vec::new();
     if let Some(style) = style {
         langs.push(lang.clone());
         if let Node::Element(element) = root {
             stack.push(Frame {
                 style: style.clone(),
+                relative_size,
                 rtl,
                 lang,
                 lists: usize::from(is_list(element)),
@@ -263,7 +267,9 @@ fn run(
         path.push(segment);
         let lists = frame.lists;
         let (rtl, lang) = dir_and_lang(node, frame.rtl, frame.lang.as_ref());
-        let (style, child_ops) = cascade.node(node, &frame.style, ops, &path, rtl, lists)?;
+        let parent = (&frame.style, frame.relative_size);
+        let (style, relative_size, child_ops) =
+            cascade.node(node, parent, ops, &path, rtl, lists)?;
         if style.is_some() {
             langs.push(lang.clone());
         }
@@ -272,6 +278,7 @@ fn run(
                 styles.push(style.clone());
                 stack.push(Frame {
                     style,
+                    relative_size,
                     rtl,
                     lang,
                     lists: lists + usize::from(is_list(element)),
@@ -418,18 +425,20 @@ impl Cascade<'_> {
         }
     }
 
-    /// A node's style and the rules it sets on its children; text has none.
+    /// A node's style, whether its font size is relative
+    /// ([`monospace_scale`]; the parent's comes with its style), and the
+    /// rules it sets on its children; text has none.
     fn node(
         &mut self,
         node: &Node,
-        parent: &ComputedStyle,
+        (parent, parent_relative): (&ComputedStyle, bool),
         inherited_ops: &[Op],
         path: &NodePath,
         rtl: bool,
         lists: usize,
-    ) -> Result<(Option<ComputedStyle>, Vec<Op>), Error> {
+    ) -> Result<(Option<ComputedStyle>, bool, Vec<Op>), Error> {
         let Some(props) = node.props() else {
-            return Ok((None, Vec::new()));
+            return Ok((None, parent_relative, Vec::new()));
         };
         let context = base::Context {
             parent,
@@ -473,11 +482,26 @@ impl Cascade<'_> {
             == Direction::Rtl;
         let declarations = resolve_ops(&ops, rtl_direction);
         let mut style = ComputedStyle::inherit(parent);
+        let mut sizes_font = false;
         for declaration in declarations {
+            sizes_font |= matches!(declaration, Declaration::FontSize(_));
             style.apply(inherit_value(declaration, parent));
         }
-        finish(&mut style, parent, self.media);
-        Ok((Some(style), child_ops))
+        // `em` and percentages follow the parent's size; other lengths set
+        // one.
+        let relative = parent_relative
+            && match style.font_size {
+                _ if !sizes_font => true,
+                Length::Em(_) | Length::Percent(_) => true,
+                Length::Px(_) | Length::Vw(_) | Length::Vh(_) => false,
+            };
+        let scale = if self.base == Base::Browser && relative {
+            monospace_scale(&style, parent)
+        } else {
+            1.0
+        };
+        finish(&mut style, parent, scale, self.media);
+        Ok((Some(style), relative, child_ops))
     }
 
     /// Without the `tailwind` feature there are no classes: each is an
@@ -858,14 +882,44 @@ fn presentation(vector: &Vector) -> Result<Vec<Declaration>, Error> {
     Ok(out)
 }
 
-/// Resolves relative values once every declaration has applied.
-fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, media: Media) {
+/// Browsers' default font size, and their smaller one for monospace.
+const DEFAULT_FONT_SIZE: f32 = 16.0;
+const DEFAULT_MONOSPACE_SIZE: f32 = 13.0;
+
+/// What the font size is multiplied by where the family becomes, or stops
+/// being, exactly `monospace`.
+///
+/// Chrome and Firefox start monospace text from 13 px, not 16, when
+/// `font-family` is the one generic name; `monospace, monospace` or a named
+/// font before it keeps 16. A size that only follows its parents' scales
+/// with it (`code` in an `h1` is 26 px), and a set one (`px`, `rem`) does
+/// not. This is Chromium's `FontBuilder::CheckForGenericFamilyChange`
+/// (blink/renderer/core/css/resolver/font_builder.cc) and its
+/// `FontDescription::IsMonospace`; the HTML spec's stylesheet does not have
+/// it.
+fn monospace_scale(style: &ComputedStyle, parent: &ComputedStyle) -> f32 {
+    let monospace = |s: &ComputedStyle| match s.font_family.as_slice() {
+        [only] => only.eq_ignore_ascii_case("monospace"),
+        _ => false,
+    };
+    match (monospace(parent), monospace(style)) {
+        (false, true) => DEFAULT_MONOSPACE_SIZE / DEFAULT_FONT_SIZE,
+        (true, false) => DEFAULT_FONT_SIZE / DEFAULT_MONOSPACE_SIZE,
+        _ => 1.0,
+    }
+}
+
+/// Resolves relative values once every declaration has applied; the font
+/// size is scaled by `font_scale` ([`monospace_scale`]).
+fn finish(style: &mut ComputedStyle, parent: &ComputedStyle, font_scale: f32, media: Media) {
     let parent_px = px(parent.font_size, 16.0, media);
-    style.font_size = Length::Px(match style.font_size {
-        Length::Em(em) => em * parent_px,
-        Length::Percent(p) => p / 100.0 * parent_px,
-        other => px(other, parent_px, media),
-    });
+    style.font_size = Length::Px(
+        match style.font_size {
+            Length::Em(em) => em * parent_px,
+            Length::Percent(p) => p / 100.0 * parent_px,
+            other => px(other, parent_px, media),
+        } * font_scale,
+    );
     let font_px = px(style.font_size, 16.0, media);
     style.font_weight = match style.font_weight {
         FontWeight::Bolder => FontWeight::Weight(bolder(weight(parent.font_weight))),

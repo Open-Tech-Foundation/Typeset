@@ -122,6 +122,59 @@ fn links_and_cells() {
     );
 }
 
+/// `font-family: monospace` alone starts from 13 px. Every size is what
+/// Chrome computes for the same HTML.
+#[test]
+fn monospace_starts_from_13_px() {
+    let code = |style: &str, children: &str| {
+        format!(r#"{{"type":"code","style":{{{style}}},"children":[{children}]}}"#)
+    };
+    let span = |style: &str| format!(r#"{{"type":"span","style":{{{style}}}}}"#);
+    let under = |tag: &str, style: &str, child: &str| {
+        format!(r#"{{"type":"{tag}","style":{{{style}}},"children":[{child}]}}"#)
+    };
+    let plain = code("", "");
+    // The last node's font size.
+    let cases = [
+        (plain.clone(), 13.0),
+        (under("div", "", &plain), 13.0),
+        // Once, however deep.
+        (under("pre", "", &plain), 13.0),
+        (under("h1", "", &plain), 26.0),
+        (under("div", r#""fontSize":"150%""#, &plain), 19.5),
+        // A set size stays, set above it or on it.
+        (under("div", r#""fontSize":20"#, &plain), 20.0),
+        (under("div", r#""fontSize":"1rem""#, &plain), 16.0),
+        (code(r#""fontSize":20"#, ""), 20.0),
+        (
+            code(r#""fontSize":20"#, &span(r#""fontFamily":"serif""#)),
+            20.0,
+        ),
+        // A relative one scales.
+        (code(r#""fontSize":"1em""#, ""), 13.0),
+        (code(r#""fontSize":"50%""#, ""), 6.5),
+        (code("", &span(r#""fontSize":"2em""#)), 26.0),
+        (code("", r#"{"type":"small"}"#), 13.0 / 1.2),
+        // Leaving monospace undoes it.
+        (code("", &span(r#""fontFamily":"sans-serif""#)), 16.0),
+        // Exactly the one generic name, in any case.
+        (span(r#""fontFamily":"MONOSPACE""#), 13.0),
+        (span(r#""fontFamily":"monospace, monospace""#), 16.0),
+        (span(r#""fontFamily":"Arial, monospace""#), 16.0),
+    ];
+    for (json, want) in cases {
+        let Length::Px(got) = browser(&json).pop().unwrap().font_size else {
+            panic!("{json}");
+        };
+        assert!((got - want).abs() < 0.001, "{json}: {got}, not {want}");
+    }
+    // `em` lengths follow the computed size.
+    assert_eq!(margins(&tag("pre")), (px(13.0), px(13.0)));
+    // Tailwind's base keeps 16 px.
+    let s = compute_with(&under("div", "", &plain), Base::Tailwind).unwrap();
+    assert_eq!(s.get(1).unwrap().font_size, Length::Px(16.0));
+}
+
 /// `Base::Tailwind` is in every build: the preflight's resets.
 #[test]
 fn the_tailwind_base_resets() {

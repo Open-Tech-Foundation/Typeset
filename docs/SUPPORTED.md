@@ -52,7 +52,7 @@ The `base` option picks the stylesheet under the tree's own styles.
 
 | `Base` | What tags look like |
 |---|---|
-| `Browser` (default) | Plain HTML, by the HTML spec's built-in stylesheet: headings large and bold, margins around paragraphs, lists and quotations, discs and numbers in lists, links blue and underlined, `th` bold and centred, `box-sizing: content-box` |
+| `Browser` (default) | Plain HTML, by the HTML spec's built-in stylesheet: headings large and bold, margins around paragraphs, lists and quotations, discs and numbers in lists, links blue and underlined, `th` bold and centred, `code` and `pre` at 13 px, `box-sizing: content-box` |
 | `Tailwind` | Tailwind's preflight over that: no margins, headings the size of text (still bold here), no list markers, links in the text's colour, `box-sizing: border-box` |
 
 In both, `strong` and `b` are bold, `em`, `i` and `address` italic, `pre` and `code` monospace, and a page never breaks right after a heading.

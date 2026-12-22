@@ -310,7 +310,7 @@ impl Supported {
              | `Browser` (default) | Plain HTML, by the HTML spec's built-in stylesheet: \
              headings large and bold, margins around paragraphs, lists and quotations, \
              discs and numbers in lists, links blue and underlined, `th` bold and centred, \
-             `box-sizing: content-box` |\n\
+             `code` and `pre` at 13 px, `box-sizing: content-box` |\n\
              | `Tailwind` | Tailwind's preflight over that: no margins, headings the size of \
              text (still bold here), no list markers, links in the text's colour, \
              `box-sizing: border-box` |\n\n\

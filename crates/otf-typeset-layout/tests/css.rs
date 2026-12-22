@@ -201,3 +201,90 @@ fn only_numbers_need_fonts() {
     let e = lay_with(&list("ol", "", item), &empty).unwrap_err();
     assert!(e.message().contains("font"), "{e}");
 }
+
+const HEBREW: &[u8] = include_bytes!("../../otf-typeset/tests/fonts/NotoSansHebrew-Regular.ttf");
+
+fn text_of(f: &Fragment) -> Option<&otf_typeset_layout::Text> {
+    match &f.content {
+        Content::Text(t) => Some(t),
+        _ => f.children.iter().find_map(text_of),
+    }
+}
+
+/// The lines of element `node`'s text: top, baseline and height.
+fn lines(page: &Page, node: usize) -> Vec<(f32, f32, f32)> {
+    let text = text_of(find(&page.root, node).unwrap()).unwrap();
+    let lines = text.layout.lines.iter();
+    lines.map(|l| (l.top, l.baseline, l.height)).collect()
+}
+
+fn para(style: &str, text: &str) -> String {
+    format!(
+        r##"{{"type":"div","style":{{{style}}},"children":[{{"type":"#text","text":"{text}"}}]}}"##
+    )
+}
+
+/// `line-height: normal` lines are whole pixels: the heights and baselines
+/// Chrome gives Cantarell at each size.
+#[test]
+fn normal_lines_are_whole_pixels() {
+    for (size, height, baseline) in [
+        (10.0, 12.0, 10.0),
+        (12.0, 15.0, 12.0),
+        (13.0, 16.0, 13.0),
+        (16.0, 19.0, 16.0),
+        (18.72, 22.0, 18.0),
+        (20.0, 24.0, 20.0),
+        (24.0, 29.0, 24.0),
+        (32.0, 38.0, 31.0),
+    ] {
+        let style = format!(r#""fontSize":{size},"whiteSpace":"pre""#);
+        let page = lay(&para(&style, r"one\n\ntwo\nthree"));
+        // The empty line too, each below the last.
+        let want: Vec<_> = (0u8..4)
+            .map(|i| f32::from(i) * height)
+            .map(|top| (top, top + baseline, height))
+            .collect();
+        assert_eq!(lines(&page, 0), want, "{size} px");
+        let block = find(&page.root, 0).unwrap();
+        assert_eq!(block.rect.height, 4.0 * height, "{size} px");
+        // Glyphs move with their line.
+        let text = text_of(block).unwrap();
+        for line in &text.layout.lines {
+            for run in &line.runs {
+                assert_eq!(run.baseline, line.baseline);
+                assert!(run.glyphs.iter().all(|g| g.y == line.baseline));
+            }
+        }
+    }
+}
+
+/// A set line height is untouched, and a line mixing both takes each
+/// style's own.
+#[test]
+fn set_line_heights_keep_their_fractions() {
+    let page = lay(&para(
+        r#""lineHeight":1.33,"whiteSpace":"pre""#,
+        r"one\ntwo",
+    ));
+    for (_, _, height) in lines(&page, 0) {
+        assert!((height - 16.0 * 1.33).abs() < 0.001, "{height}");
+    }
+    let mixed = r##"{"type":"div","children":[{"type":"#text","text":"a "},
+        {"type":"span","style":{"lineHeight":"40px"},"children":[{"type":"#text","text":"b"}]}]}"##;
+    let got = lines(&lay(mixed), 0);
+    assert!((got[0].2 - 40.0).abs() < 1.0, "{got:?}");
+}
+
+/// A fallback font makes a `normal` line taller, by its own rounded
+/// metrics, and only the lines it is on.
+#[test]
+fn fallback_fonts_count_in_normal_lines() {
+    let mut fonts = fonts();
+    fonts.add(HEBREW).unwrap();
+    let json = para(r#""whiteSpace":"pre""#, r"one\nשלום\ntwo");
+    let got = lines(&lay_with(&json, &fonts).unwrap(), 0);
+    assert_eq!((got[0].2, got[2].2), (19.0, 19.0));
+    assert!(got[1].2 > 19.0 && got[1].2.fract() == 0.0, "{got:?}");
+    assert_eq!(got[2].0, got[0].2 + got[1].2, "lines stay stacked");
+}

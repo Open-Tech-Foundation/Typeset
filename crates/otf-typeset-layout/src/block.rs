@@ -8,13 +8,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use otf_typeset_style::{
-    BoxSizing, ComputedStyle, Direction, Length, LengthAuto, ObjectFit, Overflow, Position, Size,
+    BoxSizing, ComputedStyle, Direction, Length, LengthAuto, LineHeight, ObjectFit, Overflow,
+    Position, Size,
 };
 use otf_typeset_tree::{Error, NodePath};
 
 use crate::boxtree::{BoxKind, BoxNode, Marker};
 use crate::fonts::FontCache;
 use crate::fragment::{Content, Fragment, Rect, Sides};
+use crate::inline::NormalMetrics;
 
 /// Collapsible margins: the largest positive and the most negative.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -637,18 +639,24 @@ impl<'a, 'b> Ctx<'a, 'b> {
             } => {
                 let size = crate::inline::font_px(style);
                 // With no font at all, the metrics of a common one.
-                let (ascent, descent) = if self.fonts.is_empty() {
-                    (size * 0.9, size * 0.25)
+                let metrics = if self.fonts.is_empty() {
+                    NormalMetrics::new(size * 0.9, size * 0.25, 0.0)
                 } else {
                     let stack = self.fonts.stack(style, "")?;
-                    crate::inline::content_area(&stack, size)
+                    crate::inline::normal_metrics(&stack, 0, size)
                 };
-                let line = crate::inline::normal_or(style, ascent + descent);
-                let own = (line - ascent - descent) / 2.0 + ascent;
+                let NormalMetrics {
+                    ascent, descent, ..
+                } = metrics;
+                let line = crate::inline::normal_or(style, metrics.line_spacing());
+                let own = if style.line_height == LineHeight::Normal {
+                    metrics.line_box().0
+                } else {
+                    (line - ascent - descent) / 2.0 + ascent
+                };
                 let y = origin.1 + baseline.unwrap_or(own);
                 // Chrome's sizes, which are whole pixels from the font's
                 // rounded ascent (its `ListMarker` code).
-                let ascent = ascent.round();
                 let offset = (ascent * 2.0 / 3.0).floor();
                 let side = ((offset + 1.0) / 2.0).floor();
                 let top = (3.0 * (ascent - offset) / 2.0).floor();

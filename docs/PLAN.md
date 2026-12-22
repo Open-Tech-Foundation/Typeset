@@ -90,8 +90,10 @@ write UI.
   Headings are large and bold, paragraphs, lists and quotations have
   margins, `ul` nests disc, circle and square, `ol` counts, links with an
   `href` are blue and underlined, and boxes are `content-box`. The page has
-  no margin of its own (margins are a page option), and Chrome's 13 px
-  default for monospace, which is not in the spec, is left out.
+  no margin of its own (margins are a page option). One rule is not the
+  spec's but Chrome's and Firefox's: a `font-family` of exactly `monospace`
+  starts from 13 px, and sizes that only follow their parent's (`em`, `%`,
+  none) scale by 13/16 with it.
 - **`Base::Tailwind`**: Tailwind's preflight over it, which its classes are
   written for: no margins or list markers, `border-box`, 0 px solid borders.
 - In both, a page never breaks right after a heading, and `th` takes an

@@ -128,6 +128,16 @@ versioning: [SemVer](https://semver.org/).
 - **otf-typeset-style (breaking):** `compute` takes a `Base` after the
   theme. A border's initial value is CSS's `medium none` under
   `Base::Browser`: a style alone draws 3 px, a width alone nothing.
+- **otf-typeset-layout:** `line-height: normal` rounds each font's ascent,
+  descent and line gap to whole pixels, as Chromium does
+  (`SimpleFontData::PlatformInit`), so text set with it takes the height
+  it has in a browser. Set line heights, which every Tailwind text class
+  and `Base::Tailwind` give, are unchanged. Changed golden:
+  `browser-defaults`.
+- **otf-typeset-style:** under `Base::Browser`, a `font-family` of exactly
+  `monospace` (`code` and `pre` have it) starts from 13 px, as in Chrome
+  and Firefox. A size that follows its parent's scales with it (`code` in
+  an `h1` is 26 px); one set in `px` or `rem` does not.
 - **otf-typeset-layout:** `mix-blend-*` other than `normal` is refused on
   every element with a box, inline ones included, when the box tree is
   built; inline boxes ignored it before. Text with no font is one error
