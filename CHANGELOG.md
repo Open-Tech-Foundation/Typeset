@@ -8,6 +8,8 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 - **otf-typeset:** `PageSize`, with the CSS Paged Media 3 §7.1 keywords
   (`A5`, `A4`, `A3`, `B5`, `B4`, `JisB5`, `JisB4`, `Letter`, `Legal`,

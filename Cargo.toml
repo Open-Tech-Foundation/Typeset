@@ -20,7 +20,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 # The organisation's one Rust version, as in Fonts and 2D-Engine.
 rust-version = "1.98.1"
@@ -30,9 +30,9 @@ authors = ["Open Tech Foundation <https://opentechf.org> and its contributors"]
 
 # Run-time dependencies are limited to the allowlist in docs/PLAN.md §8.
 [workspace.dependencies]
-otf-typeset-tree = { version = "0.1.0", path = "crates/otf-typeset-tree" }
-otf-typeset-style = { version = "0.1.0", path = "crates/otf-typeset-style", default-features = false }
-otf-typeset-layout = { version = "0.1.0", path = "crates/otf-typeset-layout", default-features = false }
+otf-typeset-tree = { version = "0.2.0", path = "crates/otf-typeset-tree" }
+otf-typeset-style = { version = "0.2.0", path = "crates/otf-typeset-style", default-features = false }
+otf-typeset-layout = { version = "0.2.0", path = "crates/otf-typeset-layout", default-features = false }
 otf-2d-engine-draw = { version = "0.3.0", default-features = false }
 otf-2d-engine-geom = "0.3.0"
 otf-2d-engine-color = "0.3.0"
