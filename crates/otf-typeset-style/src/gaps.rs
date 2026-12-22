@@ -420,11 +420,6 @@ pub const GAPS: &[Gap] = &[
          always apply.",
     ),
     variant(
-        &["dark"],
-        "Pages render one colour scheme: use the light classes, or choose classes per scheme \
-         before rendering.",
-    ),
-    variant(
         &[
             "before",
             "after",

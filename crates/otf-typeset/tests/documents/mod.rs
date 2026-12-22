@@ -7,7 +7,7 @@
     clippy::indexing_slicing
 )]
 
-use otf_typeset::{Base, Resources};
+use otf_typeset::{Base, ColorScheme, Resources};
 
 pub const FONT: &[u8] = include_bytes!("../fonts/Cantarell-VF.otf");
 
@@ -730,41 +730,80 @@ pub const BROWSER_DEFAULTS: &str = r##"{"type": "div", "style": {"padding": "0 2
   {"type": "div", "style": {"width": 200, "padding": 10, "borderStyle": "solid", "backgroundColor": "#eef2ff"},
    "children": [{"type": "#text", "text": "200 px of content, 226 px across"}]}]}"##;
 
-/// The golden documents: name, tree, page size and base styles.
-pub fn cases() -> Vec<(&'static str, String, f32, f32, Base)> {
+/// One card for both colour schemes: `dark:` classes over light ones, also
+/// inside `md:` (the page is narrower, so its red never shows) and `print:`.
+pub const SCHEME_CARD: &str = r##"{"type": "div",
+  "className": "flex h-full w-full items-center justify-center bg-slate-100 p-8 dark:bg-slate-950 md:dark:bg-red-500",
+  "children": [{"type": "div",
+    "className": "w-full rounded-xl border border-slate-300 bg-white p-6 dark:border-slate-700 dark:bg-slate-900",
+    "children": [
+      {"type": "h1", "className": "text-2xl font-bold text-slate-900 dark:text-white",
+       "children": [{"type": "#text", "text": "Light or dark"}]},
+      {"type": "p", "className": "mt-2 text-slate-600 dark:text-slate-300",
+       "children": [{"type": "#text", "text": "One template, one option: the colours follow the scheme."}]},
+      {"type": "div", "className": "mt-4 flex gap-2", "children": [
+        {"type": "span", "className": "rounded-full bg-indigo-600 px-3 py-1 text-sm text-white print:dark:bg-amber-300 dark:text-slate-950",
+         "children": [{"type": "#text", "text": "Action"}]},
+        {"type": "span", "className": "py-1 text-sm text-slate-500 dark:hidden",
+         "children": [{"type": "#text", "text": "Only in light"}]},
+        {"type": "span", "className": "hidden py-1 text-sm text-slate-400 dark:block",
+         "children": [{"type": "#text", "text": "Only in dark"}]}]}]}]}"##;
+
+/// The base styles and colour scheme a document renders with.
+pub type Look = (Base, ColorScheme);
+
+const TAILWIND: Look = (Base::Tailwind, ColorScheme::Light);
+
+/// The golden documents: name, tree, page size, and base styles with the
+/// colour scheme.
+pub fn cases() -> Vec<(&'static str, String, f32, f32, Look)> {
     vec![
         (
             "social-card",
             SOCIAL_CARD.to_owned(),
             1200.0,
             630.0,
-            Base::Tailwind,
+            TAILWIND,
         ),
-        ("badge", BADGE.to_owned(), 400.0, 340.0, Base::Tailwind),
+        ("badge", BADGE.to_owned(), 400.0, 340.0, TAILWIND),
         (
             "certificate",
             CERTIFICATE.to_owned(),
             1056.0,
             816.0,
-            Base::Tailwind,
+            TAILWIND,
         ),
-        ("invoice", invoice(), 816.0, 1056.0, Base::Tailwind),
-        ("report", report(), 816.0, 1056.0, Base::Tailwind),
-        ("icons", icon_sheet(), 640.0, 476.0, Base::Tailwind),
+        ("invoice", invoice(), 816.0, 1056.0, TAILWIND),
+        ("report", report(), 816.0, 1056.0, TAILWIND),
+        ("icons", icon_sheet(), 640.0, 476.0, TAILWIND),
         (
             "radial-gradients",
             RADIAL_GRADIENTS.to_owned(),
             640.0,
             360.0,
-            Base::Tailwind,
+            TAILWIND,
         ),
-        ("article", ARTICLE.to_owned(), 640.0, 520.0, Base::Tailwind),
+        ("article", ARTICLE.to_owned(), 640.0, 520.0, TAILWIND),
         (
             "browser-defaults",
             BROWSER_DEFAULTS.to_owned(),
             560.0,
             960.0,
-            Base::Browser,
+            (Base::Browser, ColorScheme::Light),
+        ),
+        (
+            "scheme-card-light",
+            SCHEME_CARD.to_owned(),
+            480.0,
+            240.0,
+            TAILWIND,
+        ),
+        (
+            "scheme-card-dark",
+            SCHEME_CARD.to_owned(),
+            480.0,
+            240.0,
+            (Base::Tailwind, ColorScheme::Dark),
         ),
     ]
 }

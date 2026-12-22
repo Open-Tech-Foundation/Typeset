@@ -13,6 +13,7 @@ The tree and its `style` objects are a complete styling system: tags start from 
 - [Nodes](#nodes)
 - [Container tags](#container-tags)
 - [Base styles](#base-styles)
+- [Colour scheme](#colour-scheme)
 - [Style properties](#style-properties)
 - [Page sizes](#page-sizes)
 - [Limits](#limits)
@@ -55,6 +56,10 @@ The `base` option picks the stylesheet under the tree's own styles.
 | `Tailwind` | Tailwind's preflight over that: no margins, headings the size of text (still bold here), no list markers, links in the text's colour, `box-sizing: border-box` |
 
 In both, `strong` and `b` are bold, `em`, `i` and `address` italic, `pre` and `code` monospace, and a page never breaks right after a heading.
+
+## Colour scheme
+
+The `color_scheme` option is `Light` (default) or `Dark`, as CSS's `prefers-color-scheme`. It decides whether `dark:` classes apply, and nothing else: set the page's own colours in both.
 
 ## Style properties
 
@@ -221,13 +226,13 @@ An add-on over the tree and `style`: every class is shorthand for the CSS proper
 
 ## Variants
 
-`sm:`, `md:`, `lg:`, `xl:`, `2xl:`, `print:`, `rtl:`, `ltr:`
+`sm:`, `md:`, `lg:`, `xl:`, `2xl:`, `print:`, `dark:`, `rtl:`, `ltr:`
 
-Breakpoints (`sm:` to `2xl:`) compare with the page area's width; `print:` always applies; `rtl:` and `ltr:` follow `dir`. Variants combine (`md:rtl:pl-4`). Interaction states, `dark:` and pseudo-elements are refused: see the variants under [Not supported](#not-supported-and-what-to-do-instead).
+Breakpoints (`sm:` to `2xl:`) compare with the page area's width; `print:` always applies; `dark:` applies when the `color_scheme` option is `Dark`; `rtl:` and `ltr:` follow `dir`. Variants combine (`md:rtl:pl-4`). Interaction states and pseudo-elements are refused: see the variants under [Not supported](#not-supported-and-what-to-do-instead).
 
 ## Classes
 
-`root-*` families take the values listed. A leading `-` negates where marked (`-mt-2`). Breakpoint, `print:`, `rtl:` and `ltr:` variants work on every class. `!important` is refused.
+`root-*` families take the values listed. A leading `-` negates where marked (`-mt-2`). Variants work on every class. `!important` is refused.
 
 ### Layout
 
@@ -478,7 +483,6 @@ Each refusal carries the hint below. `*` stands for any text.
 | Refused | Instead |
 |---|---|
 | `hover:`, `focus:`, `focus-*:`, `active:`, `visited:`, `target:`, `disabled:`, `enabled:`, `checked:`, `indeterminate:`, `default:`, `required:`, `optional:`, `valid:`, `invalid:`, `user-*:`, `in-range:`, `out-of-range:`, `placeholder-shown:`, `autofill:`, `read-only:`, `open:`, `inert:`, `group-*:`, `peer-*:`, `has-*:`, `in-*:`, `not-*:`, `aria-*:`, `data-*:`, `motion-*:`, `pointer-*:`, `any-pointer-*:`, `forced-colors:`, `inverted-colors:`, `contrast-*:`, `noscript:`, `details-content:` | Pages are not interactive: drop the variant, or keep the plain class if it should always apply. |
-| `dark:` | Pages render one colour scheme: use the light classes, or choose classes per scheme before rendering. |
 | `before:`, `after:`, `placeholder:`, `marker:`, `selection:`, `first-line:`, `first-letter:`, `file:`, `backdrop:` | Pseudo-elements are not drawn: add a real element to the tree. |
 | `first:`, `last:`, `only:`, `odd:`, `even:`, `first-of-type:`, `last-of-type:`, `only-of-type:`, `empty:`, `nth-*:`, `nth-last-*:`, `nth-of-type-*:`, `nth-last-of-type-*:` | Not supported yet: put the class on the specific children. |
 | `min-*:`, `max-*:`, `@*:`, `supports-*:`, `not-supports-*:`, `landscape:`, `portrait:`, `starting:` | Use `sm:` to `2xl:` (minimum widths, compared with the page's width), `print:`, `rtl:` or `ltr:`. |

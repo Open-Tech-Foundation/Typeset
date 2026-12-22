@@ -746,7 +746,8 @@ pub(crate) const VARIANT_ORDER: &[(&str, u32)] = &[
     ("lg", 2),
     ("xl", 3),
     ("2xl", 4),
-    ("print", 7),
+    ("print", 8),
+    ("dark", 7),
     ("rtl", 6),
     ("ltr", 5),
 ];

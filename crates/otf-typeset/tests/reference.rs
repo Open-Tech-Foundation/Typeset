@@ -80,6 +80,8 @@ fn css_comes_before_tailwind() {
     assert!(at("Container tags") < at("Base styles"));
     assert!(at("Base styles") < at("Style properties"));
     assert!(at("Style properties") < at("Tailwind classes"));
+    at("Colour scheme");
+    assert!(text.contains("`dark:`") && text.contains("`color_scheme`"));
     assert!(at("Tailwind classes") < at("Variants"));
     assert!(at("Variants") < at("Classes"));
 }

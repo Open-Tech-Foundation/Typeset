@@ -39,6 +39,14 @@ impl SvgOptions {
         self
     }
 
+    /// Sets the colour scheme the tree is rendered for: in
+    /// [`ColorScheme::Dark`](crate::ColorScheme::Dark), `dark:` classes apply.
+    #[must_use]
+    pub fn color_scheme(mut self, color_scheme: crate::ColorScheme) -> Self {
+        self.page.color_scheme = color_scheme;
+        self
+    }
+
     /// Turns the page so its longer side is horizontal, as CSS's
     /// `landscape`. Already landscape, it stays as it is.
     #[must_use]

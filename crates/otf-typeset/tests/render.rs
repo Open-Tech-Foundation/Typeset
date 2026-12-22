@@ -6,8 +6,8 @@
 
 use otf_pixels::{EncodeOptions, Format, Image, ImageDescriptor, PixelFormat};
 use otf_typeset::{
-    Base, Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, Resources, Tree,
-    render_image, render_scenes,
+    Base, Color, ColorScheme, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, Resources,
+    SvgOptions, Tree, render_image, render_scenes, render_svg,
 };
 
 const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
@@ -780,4 +780,27 @@ fn conic_gradients_are_unsupported() {
         .unwrap_err();
         assert_eq!(err.code(), ErrorCode::Unsupported, "{class}: {err}");
     }
+}
+
+/// Images and SVG take the scheme too, and it leaves the page's own
+/// background alone.
+#[test]
+fn dark_classes_follow_the_colour_scheme() {
+    let t = tree(r#"{"type":"div","className":"h-full w-1/2 bg-white dark:bg-black"}"#);
+    let options = |s| {
+        ImageOptions::new((4.0, 2.0))
+            .base(Base::Tailwind)
+            .color_scheme(s)
+    };
+    let light = rgba(&t, &resources(), options(ColorScheme::Light));
+    let dark = rgba(&t, &resources(), options(ColorScheme::Dark));
+    assert_eq!((light[0], light[12]), (255, 255));
+    assert_eq!((dark[0], dark[12]), (0, 255));
+    let svg = |s| {
+        let options = SvgOptions::new((4.0, 2.0))
+            .base(Base::Tailwind)
+            .color_scheme(s);
+        render_svg(&t, &resources(), &options).unwrap()
+    };
+    assert_ne!(svg(ColorScheme::Light), svg(ColorScheme::Dark));
 }

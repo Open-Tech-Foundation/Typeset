@@ -94,7 +94,7 @@ use std::sync::Arc;
 pub use otf_2d_engine_color::Color;
 pub use otf_2d_engine_scene::Scene;
 pub use otf_typeset_layout::{Face, Fonts, Page, Sides};
-pub use otf_typeset_style::{Base, Theme};
+pub use otf_typeset_style::{Base, ColorScheme, Theme};
 pub use otf_typeset_tree::{Error, ErrorCode, Limit, Limits, Tree};
 
 pub use crate::page::{PageSize, Unit};
@@ -178,6 +178,10 @@ pub struct PageOptions {
     pub max_pages: usize,
     /// The styles tags start from. Default [`Base::Browser`].
     pub base: Base,
+    /// The colour scheme, CSS's `prefers-color-scheme`: whether `dark:`
+    /// classes apply. Nothing else changes, the page's background included.
+    /// Default [`ColorScheme::Light`].
+    pub color_scheme: ColorScheme,
 }
 
 impl PageOptions {
@@ -192,6 +196,7 @@ impl PageOptions {
             max_image_pixels: DEFAULT_MAX_IMAGE_PIXELS,
             max_pages: DEFAULT_MAX_PAGES,
             base: Base::default(),
+            color_scheme: ColorScheme::default(),
         }
     }
 
@@ -215,6 +220,14 @@ impl PageOptions {
     #[must_use]
     pub fn base(mut self, base: Base) -> Self {
         self.base = base;
+        self
+    }
+
+    /// Sets the colour scheme the tree is rendered for: in
+    /// [`ColorScheme::Dark`], `dark:` classes apply.
+    #[must_use]
+    pub fn color_scheme(mut self, color_scheme: ColorScheme) -> Self {
+        self.color_scheme = color_scheme;
         self
     }
 

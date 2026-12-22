@@ -7,8 +7,8 @@
 use std::path::Path;
 
 use otf_typeset::{
-    Base, Diagnostic, ImageOptions, Limits, PageOptions, PageSize, PdfOptions, Sides, SvgOptions,
-    Tree, render_image, render_pdf, render_scenes, render_svg, validate, validate_json,
+    Base, ColorScheme, Diagnostic, ImageOptions, Limits, PageOptions, PageSize, PdfOptions, Sides,
+    SvgOptions, Tree, render_image, render_pdf, render_scenes, render_svg, validate, validate_json,
 };
 
 mod documents;
@@ -27,7 +27,7 @@ const MISTAKES: &str = r##"{"type": "div", "id": "invoice", "className": "float-
     ]},
     {"type": "div", "className": "grid grid-cols-3", "children": [
         {"type": "div", "className": "col-start-2 bg-sky-500"},
-        {"type": "div", "className": "p-4 p-4 dark:text-white", "style": {"width": "wide"}}
+        {"type": "div", "className": "p-4 p-4 focus:text-white", "style": {"width": "wide"}}
     ]},
     {"type": "img", "src": "logo", "className": "w-10"},
     {"type": "span", "className": "box-decoration-clone w-[40ch] frobnicate-3"}
@@ -63,7 +63,7 @@ fn a_tree_with_several_mistakes_reports_all_of_them_in_document_order() {
             (U, "div#invoice > header[1] > h1[1]", "shadow-md", true),
             (U, "div#invoice > header[1] > p[1]", "boxShadow", true),
             (U, "div#invoice > div[1] > div[1]", "col-start-2", true),
-            (U, "div#invoice > div[1] > div[2]", "dark:text-white", true),
+            (U, "div#invoice > div[1] > div[2]", "focus:text-white", true),
             // A bad value: no alternative to suggest.
             (I, "div#invoice > div[1] > div[2]", "width", false),
             (U, "div#invoice > span[1]", "box-decoration-clone", true),
@@ -126,11 +126,13 @@ fn a_tree_with_several_mistakes_reports_all_of_them_in_document_order() {
 #[test]
 fn valid_trees_report_nothing() {
     let r = resources();
-    for (name, json, width, height, base) in cases() {
+    for (name, json, width, height, look) in cases() {
         let found = validate(
             &tree(&json),
             &r,
-            PageOptions::new((width, height)).base(base),
+            PageOptions::new((width, height))
+                .base(look.0)
+                .color_scheme(look.1),
         );
         assert!(found.is_empty(), "{name}: {found:#?}");
     }
@@ -483,4 +485,18 @@ fn only_layout_results_are_render_only() {
         )
         .is_err()
     );
+}
+
+/// `dark:` classes are checked in both schemes, applying or not.
+#[test]
+fn dark_classes_are_validated_in_every_scheme() {
+    let r = resources();
+    let t = tree(r#"{"type":"div","className":"dark:shadow-md dark:hover:p-2 dark:p-4"}"#);
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let options = PageOptions::new(PageSize::A4).color_scheme(scheme);
+        let found = validate(&t, &r, options);
+        let subjects: Vec<_> = found.iter().filter_map(|d| d.subject.as_deref()).collect();
+        assert_eq!(subjects, ["dark:shadow-md", "dark:hover:p-2"], "{scheme:?}");
+        assert!(found.iter().all(|d| d.hint.is_some()), "{found:?}");
+    }
 }

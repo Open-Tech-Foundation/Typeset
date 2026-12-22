@@ -5,8 +5,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use otf_typeset::{
-    Base, Limits, PageOptions, PdfOptions, Resources, Sides, SvgOptions, Tree, render_pdf,
-    render_scenes, render_svg, validate,
+    Base, ColorScheme, Limits, PageOptions, PdfOptions, Resources, Sides, SvgOptions, Tree,
+    render_pdf, render_scenes, render_svg, validate,
 };
 
 const FONT: &[u8] = include_bytes!("../../crates/otf-typeset/tests/fonts/Cantarell-VF.otf");
@@ -40,6 +40,11 @@ fuzz_target!(|data: &[u8]| {
             // at the limit quickly.
             let pages = PageOptions::new((w, h))
                 .base(base)
+                .color_scheme(if w == 400.0 {
+                    ColorScheme::Dark
+                } else {
+                    ColorScheme::Light
+                })
                 .margins(Sides::new(h / 10.0, 0.0, h / 10.0, w / 20.0))
                 .max_pages(16);
             // `validate` finds first what rendering stops at; when it finds

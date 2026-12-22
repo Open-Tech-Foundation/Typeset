@@ -27,6 +27,8 @@ pub(crate) enum Variant {
     Breakpoint(&'static str),
     /// `print:`, which always applies.
     Print,
+    /// `dark:`, in the dark colour scheme.
+    Dark,
     /// `rtl:` (true) and `ltr:` (false): the element's `dir` directionality.
     Dir(bool),
 }
@@ -36,6 +38,7 @@ impl Variant {
         let name = match self {
             Self::Breakpoint(name) => name,
             Self::Print => "print",
+            Self::Dark => "dark",
             Self::Dir(true) => "rtl",
             Self::Dir(false) => "ltr",
         };
@@ -577,7 +580,8 @@ fn child(d: D) -> (Target, Effect) {
 }
 
 /// The variants Typeset has.
-pub(crate) const VARIANTS: [&str; 8] = ["sm", "md", "lg", "xl", "2xl", "print", "rtl", "ltr"];
+pub(crate) const VARIANTS: [&str; 9] =
+    ["sm", "md", "lg", "xl", "2xl", "print", "dark", "rtl", "ltr"];
 
 /// Parses one class. An error names the class and, where the gap table has
 /// one, carries a hint.
@@ -614,11 +618,12 @@ fn parse_class(raw: &str, theme: &Theme) -> Result<Utility, Error> {
             "xl" => Variant::Breakpoint("xl"),
             "2xl" => Variant::Breakpoint("2xl"),
             "print" => Variant::Print,
+            "dark" => Variant::Dark,
             "rtl" => Variant::Dir(true),
             "ltr" => Variant::Dir(false),
             other => {
                 return Err(Error::unsupported(format!(
-                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl:, print:, rtl: and ltr:)"
+                    "variant \"{other}:\" in class \"{raw}\" (Typeset has sm: to 2xl:, print:, dark:, rtl: and ltr:)"
                 )));
             }
         };
@@ -2125,8 +2130,13 @@ mod tests {
             "{e}"
         );
         // A variant's hint wins over the utility's.
+        let e = parse("dark:hover:shadow-md", &theme).unwrap_err();
+        assert!(
+            e.hint().is_some_and(|h| h.contains("not interactive")),
+            "{e}"
+        );
         let e = parse("dark:shadow-md", &theme).unwrap_err();
-        assert!(e.hint().is_some_and(|h| h.contains("colour scheme")), "{e}");
+        assert!(e.hint().is_some_and(|h| h.contains("Shadows")), "{e}");
         let e = parse("md:shadow-md", &theme).unwrap_err();
         assert!(e.hint().is_some_and(|h| h.contains("Shadows")), "{e}");
         let e = parse("p-4!", &theme).unwrap_err();

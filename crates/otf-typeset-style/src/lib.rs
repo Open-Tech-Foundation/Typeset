@@ -44,7 +44,7 @@ mod utilities;
 mod values;
 
 pub use base::Base;
-pub use cascade::{Media, Styles, check, compute, compute_checked};
+pub use cascade::{ColorScheme, Media, Styles, check, compute, compute_checked};
 pub use properties::{ComputedStyle, Declaration, Property};
 pub use theme::Theme;
 pub use values::*;

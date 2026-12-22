@@ -77,7 +77,7 @@ function propertyOrder() {
 }
 const PROPERTY_ORDER = propertyOrder();
 
-const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print', 'rtl', 'ltr'];
+const VARIANTS = ['sm', 'md', 'lg', 'xl', '2xl', 'print', 'dark', 'rtl', 'ltr'];
 // The order map only holds variants Tailwind has parsed, so parse them all
 // first; their relative order is what sorting uses.
 for (const v of VARIANTS) ds.parseCandidate(`${v}:p-0`);
@@ -191,6 +191,7 @@ const EXTRA = [
   'bg-radial-[60%_40%_at_left]', 'bg-radial-[farthest-side_at_top_left]', 'bg-radial-[closest-corner_circle]',
   'text-xs/tight', '-translate-x-1/2', '-rotate-12', 'scale-[1.7]', 'md:p-4', 'print:hidden',
   'lg:flex', 'sm:text-center', 'rtl:text-right', 'ltr:pl-4', 'md:rtl:pr-2', '2xl:w-1/2', 'xl:grid-cols-4', 'md:print:hidden',
+  'dark:bg-black', 'dark:text-white', 'md:dark:p-4', 'dark:md:p-4', 'print:dark:hidden', 'dark:rtl:pr-2',
 ];
 
 // Sets whose classes work together, resolved as one element.
@@ -216,13 +217,14 @@ const SETS = [
   'space-y-4 space-x-2', 'flex-1 basis-1/2', 'grow shrink-0', 'w-4 size-8', 'block hidden',
   'truncate whitespace-normal', 'font-bold font-[350]', 'underline line-through',
   'opacity-50 md:opacity-100', 'p-2 md:p-4 lg:p-8',
+  'dark:bg-black bg-white', 'md:p-2 dark:p-4', 'dark:p-4 print:p-6', 'md:dark:p-4 dark:p-2',
 ];
 
 // Classes Tailwind generates that Typeset must refuse (docs/PLAN.md D4).
 const UNSUPPORTED = [
   'float-left', 'shadow-md', 'shadow-red-500', 'blur-sm', 'inline-flex', 'inline-table',
   'table-caption', 'table-column', 'table-column-group',
-  'sticky', 'overflow-scroll', 'hover:p-2', 'focus:underline', 'dark:bg-black', 'group-hover:flex',
+  'sticky', 'overflow-scroll', 'hover:p-2', 'focus:underline', 'dark:hover:bg-black', 'group-hover:flex',
   'peer-checked:block', 'before:content-none', 'animate-spin', 'transition', 'cursor-pointer',
   'grid-flow-col', 'col-start-2', 'order-1', 'aspect-square', 'ring-2',
   'outline', 'bg-conic', 'bg-conic-90', 'bg-[url(x.png)]', 'container', 'columns-2',

@@ -134,7 +134,10 @@ numbers (decimal, alpha, roman) are text ending a space before the item.
   modifier (`text-green-600/20`) are supported.
 - Breakpoint variants (`md:`, `lg:`) are checked against the page or image
   width, and `print:` always applies.
-- `hover:`, `focus:`, `dark:` and the other state variants are errors (D4).
+- `dark:` applies when the `color_scheme` option is `Dark` (default
+  `Light`), the core's `prefers-color-scheme`. The scheme sets no colour
+  itself, and the image background stays what its option says.
+- `hover:`, `focus:` and the other state variants are errors (D4).
 - Units: CSS px (1/96 in) and `rem` = 16 px; the default spacing step is
   0.25 rem.
 

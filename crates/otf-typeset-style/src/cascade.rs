@@ -33,20 +33,45 @@ use crate::theme::Theme;
 use crate::utilities::{self, Utility, Variant};
 use crate::values::{self, *};
 
-/// What breakpoint variants and `vw`/`vh` are measured against: the page's or
-/// image's size, in CSS px.
+/// The colour scheme a tree is rendered for: what a browser tells CSS's
+/// `prefers-color-scheme`. It decides whether `dark:` classes apply, and
+/// changes nothing else: no default colour, and not the page's background.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ColorScheme {
+    /// Light: `dark:` classes do not apply.
+    #[default]
+    Light,
+    /// Dark: `dark:` classes apply.
+    Dark,
+}
+
+/// What variants and `vw`/`vh` are measured against: the page's or image's
+/// size, in CSS px, and the colour scheme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Media {
     /// The width: `md:` applies when it is at least `--breakpoint-md`.
     pub width: f32,
     /// The height.
     pub height: f32,
+    /// The colour scheme: `dark:` applies when it is dark.
+    pub color_scheme: ColorScheme,
 }
 
 impl Media {
-    /// A page or image of this size, in CSS px.
+    /// A page or image of this size, in CSS px, in the light scheme.
     pub const fn new(width: f32, height: f32) -> Self {
-        Self { width, height }
+        Self {
+            width,
+            height,
+            color_scheme: ColorScheme::Light,
+        }
+    }
+
+    /// Sets the colour scheme.
+    #[must_use]
+    pub const fn color_scheme(mut self, color_scheme: ColorScheme) -> Self {
+        self.color_scheme = color_scheme;
+        self
     }
 }
 
@@ -526,6 +551,7 @@ impl Cascade<'_> {
                         }
                     }
                     Variant::Dir(want_rtl) => applies &= want_rtl == rtl,
+                    Variant::Dark => applies &= self.media.color_scheme == ColorScheme::Dark,
                     Variant::Print => {}
                 }
             }

@@ -105,6 +105,13 @@ versioning: [SemVer](https://semver.org/).
   its `style` objects work in full. `tsr test:css` (in `tsr ci`, and its
   own CI job) builds and tests that. New golden: `browser-defaults`; no
   existing golden changed.
+- **otf-typeset, otf-typeset-style:** a colour scheme, CSS's
+  `prefers-color-scheme`: `color_scheme(ColorScheme)` on all four option
+  types and on `Media`, `Light` by default. Tailwind's `dark:` classes
+  apply when it is `Dark`, combined with other variants too
+  (`md:dark:`, `print:dark:`). It changes no colour by itself, the image
+  background included. `hover:`, `focus:` and the like stay errors with
+  hints. New goldens: `scheme-card-light` and `scheme-card-dark`.
 - **otf-typeset-style, otf-typeset-layout:** list markers: `display:
   list-item`, `list-style-type` (`disc`, `circle`, `square`, `decimal`,
   `lower-` and `upper-alpha`, `-latin` and `-roman`, `none`) and the

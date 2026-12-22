@@ -249,6 +249,7 @@ impl Supported {
             "Nodes",
             "Container tags",
             "Base styles",
+            "Colour scheme",
             "Style properties",
             "Page sizes",
             "Limits",
@@ -314,7 +315,11 @@ impl Supported {
              text (still bold here), no list markers, links in the text's colour, \
              `box-sizing: border-box` |\n\n\
              In both, `strong` and `b` are bold, `em`, `i` and `address` italic, `pre` and \
-             `code` monospace, and a page never breaks right after a heading.\n"
+             `code` monospace, and a page never breaks right after a heading.\n\n\
+             ## Colour scheme\n\n\
+             The `color_scheme` option is `Light` (default) or `Dark`, as CSS's \
+             `prefers-color-scheme`. It decides whether `dark:` classes apply, and nothing \
+             else: set the page's own colours in both.\n"
         );
         let _ = writeln!(
             o,
@@ -399,8 +404,9 @@ impl Supported {
                 o,
                 "## Variants\n\n{}\n\n\
                  Breakpoints (`sm:` to `2xl:`) compare with the page area's width; `print:` \
-                 always applies; `rtl:` and `ltr:` follow `dir`. Variants combine \
-                 (`md:rtl:pl-4`). Interaction states, `dark:` and pseudo-elements are refused: \
+                 always applies; `dark:` applies when the \
+             `color_scheme` option is `Dark`; `rtl:` and `ltr:` follow `dir`. Variants combine \
+                 (`md:rtl:pl-4`). Interaction states and pseudo-elements are refused: \
                  see the variants under [Not supported](#not-supported-and-what-to-do-instead).\n",
                 self.variants
                     .iter()
@@ -412,7 +418,7 @@ impl Supported {
                 o,
                 "## Classes\n\n\
                  `root-*` families take the values listed. A leading `-` negates where \
-                 marked (`-mt-2`). Breakpoint, `print:`, `rtl:` and `ltr:` variants work on \
+                 marked (`-mt-2`). Variants work on \
                  every class. `!important` is refused.\n"
             );
             for group in &self.groups {
@@ -515,7 +521,7 @@ impl Supported {
         };
         o.push_str("  \"tags\": ");
         list(&mut o, &mut self.tags.iter().map(|t| q(t)));
-        o.push_str(",\n  \"bases\": [\"browser\", \"tailwind\"],\n");
+        o.push_str(",\n  \"bases\": [\"browser\", \"tailwind\"],\n  \"colorSchemes\": [\"light\", \"dark\"],\n");
         o.push_str("  \"properties\": [\n");
         for (i, p) in self.properties.iter().enumerate() {
             let _ = write!(

@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_pdf::{Document, OpenOptions, TextExtractor};
-use otf_typeset::{Base, PageOptions, PdfOptions, Resources, Tree, render_pdf, validate};
+use otf_typeset::{
+    Base, ColorScheme, PageOptions, PdfOptions, Resources, Tree, render_pdf, validate,
+};
 
 const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
 
@@ -67,4 +69,20 @@ fn a_class_name_is_an_error_with_a_hint() {
     assert_eq!(s.tailwind, None);
     assert!(!s.to_markdown().contains("## Classes"));
     assert!(s.to_json().contains("\"tailwind\": null"));
+}
+
+/// The scheme changes no style of its own: only `dark:` classes read it.
+#[test]
+fn every_output_takes_a_colour_scheme() {
+    assert_eq!(
+        PageOptions::new((10.0, 10.0)).color_scheme,
+        ColorScheme::Light
+    );
+    let dark = PdfOptions::a4().color_scheme(ColorScheme::Dark);
+    assert_eq!(dark.page.color_scheme, ColorScheme::Dark);
+    let r = resources();
+    assert_eq!(
+        render_pdf(&tree(DOC), &r, &dark).unwrap(),
+        render_pdf(&tree(DOC), &r, &PdfOptions::a4()).unwrap()
+    );
 }

@@ -97,7 +97,7 @@ it comes from; — means that documentation does not cover it.
 | 📐 **Layout** | Block flow with collapsing margins; inline text with real shaping, bidi and line breaking; flexbox; grid; tables (both border models, `colspan`); `relative`, `absolute` and `fixed` positioning and `z-index`; left to right and right to left (`dir`, `rtl:`) |
 | 📄 **Pages** | A3 to ledger in the CSS page-size keywords, or any size in px, pt, mm or inches, portrait or landscape; breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
 | 🎨 **Style** | `style` objects of CSS properties over base styles: plain HTML's, list markers included, or Tailwind's preflight |
-| 🌬️ **Tailwind** | 4.3.5 utilities with variants, breakpoints, arbitrary values and theme overrides (`@theme`) |
+| 🌬️ **Tailwind** | 4.3.5 utilities with breakpoints, `dark:` (the `color_scheme` option), arbitrary values and theme overrides (`@theme`) |
 | 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, linear and radial gradients, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
 | 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; `https:`, `mailto:` and `tel:` links and `#id` jumps; bookmarks from h1–h6; title, author, subject, keywords and language |
 | 🖼️ **SVG and images** | SVG 1.1 with text as outlines, so it needs no font; PNG, JPEG, WebP or AVIF through [otf-pixels](https://crates.io/crates/otf-pixels) |

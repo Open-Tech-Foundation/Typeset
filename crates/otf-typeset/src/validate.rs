@@ -345,7 +345,7 @@ pub(crate) fn before_layout(
         )?;
         return Ok(None);
     }
-    let media = Media::new(area.0, area.1);
+    let media = Media::new(area.0, area.1).color_scheme(options.color_scheme);
     let checking = problems.is_some();
     // Checking computes the styles without what failed, to check layout's
     // part as well.

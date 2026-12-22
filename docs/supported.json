@@ -1,6 +1,7 @@
 {
   "tags": ["div", "p", "span", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "small", "sub", "sup", "br", "hr", "code", "pre", "section", "article", "header", "footer", "nav", "main", "aside", "figure", "figcaption", "blockquote", "address", "mark"],
   "bases": ["browser", "tailwind"],
+  "colorSchemes": ["light", "dark"],
   "properties": [
     {"css": "align-content", "key": "alignContent", "inherited": false, "shorthand": false},
     {"css": "align-items", "key": "alignItems", "inherited": false, "shorthand": false},
@@ -139,7 +140,7 @@
     {"name": "max_output_pixels", "default": 64000000, "setOn": "ImageOptions", "what": "pixels of a rendered image, after scaling"}
   ],
   "tailwind": "4.3.5",
-  "variants": ["sm", "md", "lg", "xl", "2xl", "print", "rtl", "ltr"],
+  "variants": ["sm", "md", "lg", "xl", "2xl", "print", "dark", "rtl", "ltr"],
   "classes": [
     {"group": "Layout", "utilities": [
       {"root": "bottom", "bare": false, "negative": true, "kinds": ["spacing", "fraction", "arbitrary"], "keywords": ["auto", "full"]},
@@ -327,7 +328,6 @@
     {"kind": "class", "patterns": ["hyphens-*"], "hint": "Not supported yet: lines break between words, or anywhere with `break-words`."},
     {"kind": "class", "patterns": ["truncate-*"], "hint": "Use `truncate` or `line-clamp-*`."},
     {"kind": "variant", "patterns": ["hover", "focus", "focus-*", "active", "visited", "target", "disabled", "enabled", "checked", "indeterminate", "default", "required", "optional", "valid", "invalid", "user-*", "in-range", "out-of-range", "placeholder-shown", "autofill", "read-only", "open", "inert", "group-*", "peer-*", "has-*", "in-*", "not-*", "aria-*", "data-*", "motion-*", "pointer-*", "any-pointer-*", "forced-colors", "inverted-colors", "contrast-*", "noscript", "details-content"], "hint": "Pages are not interactive: drop the variant, or keep the plain class if it should always apply."},
-    {"kind": "variant", "patterns": ["dark"], "hint": "Pages render one colour scheme: use the light classes, or choose classes per scheme before rendering."},
     {"kind": "variant", "patterns": ["before", "after", "placeholder", "marker", "selection", "first-line", "first-letter", "file", "backdrop"], "hint": "Pseudo-elements are not drawn: add a real element to the tree."},
     {"kind": "variant", "patterns": ["first", "last", "only", "odd", "even", "first-of-type", "last-of-type", "only-of-type", "empty", "nth-*", "nth-last-*", "nth-of-type-*", "nth-last-of-type-*"], "hint": "Not supported yet: put the class on the specific children."},
     {"kind": "variant", "patterns": ["min-*", "max-*", "@*", "supports-*", "not-supports-*", "landscape", "portrait", "starting"], "hint": "Use `sm:` to `2xl:` (minimum widths, compared with the page's width), `print:`, `rtl:` or `ltr:`."},

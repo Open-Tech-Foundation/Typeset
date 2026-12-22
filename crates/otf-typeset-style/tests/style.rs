@@ -5,9 +5,9 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use otf_typeset_style::{
-    Base, BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ComputedStyle,
-    Direction, Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size, Styles,
-    TableLayout, TextAlign, Theme, VerticalAlign, ZIndex, compute,
+    Base, BorderCollapse, BorderSpacing, BorderStyle, BreakBetween, Color, ColorScheme,
+    ComputedStyle, Direction, Display, FontWeight, Length, LengthAuto, LineHeight, Media, Size,
+    Styles, TableLayout, TextAlign, Theme, VerticalAlign, ZIndex, compute,
 };
 use otf_typeset_tree::{Element, ErrorCode, Limits, Node, Tag, Tree};
 
@@ -825,5 +825,50 @@ fn radial_gradient_classes() {
             r#"{{"type":"div","className":"{class} from-red-500"}}"#
         ));
         assert!(e.contains("ERR_TYPESET_UNSUPPORTED"), "{class}: {e}");
+    }
+}
+
+/// `dark:` applies in the dark scheme, and combines with other variants in
+/// any order: every one must apply.
+#[test]
+fn dark_follows_the_colour_scheme() {
+    let pad = |class: &str, media: Media| {
+        let json = format!(r#"{{"type":"div","dir":"rtl","className":"{class}"}}"#);
+        let s = styles_with(&json, &Theme::new(), media).unwrap();
+        s.get(0).unwrap().padding_top
+    };
+    let (wide, narrow) = (Media::new(800.0, 600.0), Media::new(400.0, 600.0));
+    let dark = |m: Media| m.color_scheme(ColorScheme::Dark);
+    let (on, off) = (Length::Px(16.0), Length::Px(0.0));
+    for class in [
+        "md:dark:p-4",
+        "dark:md:p-4",
+        "print:md:dark:p-4",
+        "dark:rtl:md:p-4",
+    ] {
+        assert_eq!(pad(class, dark(wide)), on, "{class}");
+        assert_eq!(pad(class, wide), off, "{class}: light");
+        assert_eq!(pad(class, dark(narrow)), off, "{class}: narrow");
+    }
+    assert_eq!(pad("print:dark:p-4", dark(narrow)), on);
+    assert_eq!(pad("print:dark:p-4", narrow), off);
+    assert_eq!(pad("dark:ltr:p-4", dark(wide)), off);
+    // Over the plain class, whatever the order written.
+    assert_eq!(pad("dark:p-4 p-2", dark(wide)), on);
+    assert_eq!(pad("dark:p-4 p-2", wide), Length::Px(8.0));
+    assert_eq!(Media::new(1.0, 1.0).color_scheme, ColorScheme::Light);
+    // Interaction states stay refused, inside `dark:` too.
+    for class in ["hover:p-2", "dark:hover:p-2", "focus:dark:p-2"] {
+        let e = styles_with(
+            &format!(r#"{{"type":"div","className":"{class}"}}"#),
+            &Theme::new(),
+            dark(wide),
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported);
+        assert!(
+            e.hint().is_some_and(|h| h.contains("not interactive")),
+            "{e}"
+        );
     }
 }

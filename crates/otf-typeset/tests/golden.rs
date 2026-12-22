@@ -15,10 +15,11 @@ mod documents;
 
 use documents::*;
 
-fn render(json: &str, width: f32, height: f32, base: Base) -> Result<Golden, String> {
+fn render(json: &str, width: f32, height: f32, look: Look) -> Result<Golden, String> {
     let tree = Tree::from_json(json.as_bytes()).map_err(|e| e.to_string())?;
     let options = ImageOptions::new((width, height))
-        .base(base)
+        .base(look.0)
+        .color_scheme(look.1)
         .format(ImageFormat::Rgba);
     let rgba = render_image(&tree, &resources(), &options).map_err(|e| e.to_string())?;
     Golden::from_rgba8(width.ceil() as u32, height.ceil() as u32, rgba)
@@ -32,12 +33,12 @@ fn goldens() {
     // Each case renders by its place in `cases()`: the suite takes plain
     // functions, not closures that capture.
     fn case<const I: usize>(_: bool) -> Result<Golden, String> {
-        let (_, json, width, height, base) = cases().swap_remove(I);
-        render(&json, width, height, base)
+        let (_, json, width, height, look) = cases().swap_remove(I);
+        render(&json, width, height, look)
     }
-    let runs: [fn(bool) -> Result<Golden, String>; 9] = [
+    let runs: [fn(bool) -> Result<Golden, String>; 11] = [
         case::<0>, case::<1>, case::<2>, case::<3>, case::<4>, case::<5>, case::<6>, case::<7>,
-        case::<8>,
+        case::<8>, case::<9>, case::<10>,
     ];
     assert_eq!(runs.len(), cases().len(), "a case for every document");
     for ((name, ..), run) in cases().into_iter().zip(runs) {
@@ -56,9 +57,11 @@ const SVG_DIR: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/svg-goldens");
 fn svg_goldens() {
     std::fs::create_dir_all(SVG_DIR).unwrap();
     let resources = resources();
-    for (name, json, width, height, base) in cases() {
+    for (name, json, width, height, look) in cases() {
         let tree = Tree::from_json(json.as_bytes()).unwrap();
-        let options = SvgOptions::new((width, height)).base(base);
+        let options = SvgOptions::new((width, height))
+            .base(look.0)
+            .color_scheme(look.1);
         let svg = render_svg(&tree, &resources, &options).unwrap();
         assert_eq!(
             svg,
