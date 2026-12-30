@@ -8,6 +8,231 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+The tree, styles, layout and painting are now TreeFrame's crates. Entries below
+that name otf-typeset-tree, -style, -layout or -paint are about code that is in
+otf-treeframe-nodes, -style, -layout and -paint since.
+
+### Added
+- **otf-typeset:** PDF's tags come from TreeFrame's accessibility tree, so `role`
+  and `aria-*` count: a `role` PDF has is that element, `aria-label` describes a
+  figure, and what is `aria-hidden` is decoration.
+- **otf-typeset:** `layout_pages` and `Pages`, which break a tree into pages,
+  `fields`, `PAGE_NUMBER` and `PAGE_COUNT`. They were otf-typeset-layout's.
+- **otf-typeset:** from TreeFrame 0.1: conic and repeating gradients, several
+  backgrounds and images in `background`, gradient text (`bg-clip-text`), and
+  `calc()`, `min()`, `max()` and `clamp()`, in `style` objects and classes.
+- **otf-typeset:** `ImageOptions::png_compression`: the PNG compression
+  level, 0 to 9, passed to Pixels. A lower one is faster and the file
+  larger; the pixels are the same. The default stays at 7. A level out of
+  range is `ERR_TREEFRAME_INVALID`.
+- **otf-typeset:** tagged PDF. Headings, paragraphs, lists, tables with
+  header scopes and spans, figures with their `alt`, links and other
+  languages are elements of the document's structure, in the order of the
+  tree whatever is painted first; backgrounds, borders, shadows and what
+  repeats on later pages are artifacts. Glyphs carry the text they were
+  shaped from.
+- **otf-typeset:** `PdfOptions::profile` and `PdfProfile`: PDF/UA-1, and
+  PDF/A-1a, 1b, 2a, 2b, 2u, 3a, 3b and 3u. What breaks a rule is an error
+  naming the node, such as an `img` without `alt`; `validate` finds what does
+  not depend on the drawing. `tsr verapdf`, also in CI, has veraPDF check
+  the output.
+- `tsr bench`: times Typeset against react-pdf, Satori and Takumi on the same
+  templates ([bench/](bench)), and writes the README's speed table.
+- **otf-typeset-tree, otf-typeset-style, otf-typeset-layout, otf-typeset:**
+  `CancelToken`, and `cancel` on every options type, to stop a render from
+  another thread. It is checked between nodes and pages and gives
+  `ERR_TREEFRAME_CANCELLED` (`ErrorCode::Cancelled`), whatever else is wrong
+  with a tree cancelled before it starts.
+- **otf-typeset-tree:** `alt` on `img` and `svg`, and `scope` on `th`
+  (`HeaderScope`).
+- **otf-typeset-layout:** `TextSpan::text` (the text node a span is from),
+  `Fragment::repeated` and `node_paths`.
+- **otf-typeset-style, otf-typeset-layout, otf-typeset:**
+  `box-decoration-clone` (`boxDecorationBreak: "clone"`). A span that wraps
+  has its border, padding, rounded corners and background on every line's
+  piece, and a box a page break cuts has them on every page's; both make
+  room for them. A sliced span's gradient now runs over all its pieces, as
+  in browsers, not over each.
+- **otf-typeset-layout:** `lang` and `dir` on inline elements. `lang` goes
+  to Fonts with the element's text, for its glyphs, line breaks and case;
+  `dir` isolates the text (HTML's `[dir] { unicode-bidi: isolate }`), so it
+  does not reorder what is around it. Both were errors.
+- **otf-typeset-style, otf-typeset-layout, otf-typeset:** compositing, in
+  PNG, SVG and PDF, each class checked against Tailwind 4.3.5 and the
+  drawing against Chrome:
+  - `mix-blend-*`, `bg-blend-*` (`backgroundBlendMode`) and `isolate`;
+  - `mask-*` (`maskImage` and its longhands): linear and radial gradients,
+    the sides' (`mask-t-from-*` …), and images by their key in the
+    resources, `mask-[url(key)]`;
+  - `drop-shadow-*` (`filter`) and `text-shadow-*` (`textShadow`).
+
+  `opacity-*` and the rest also apply to inline elements, as one group;
+  opacity there was ignored. New goldens: `blend-modes`, `masks`,
+  `cast-shadows`.
+- **otf-typeset-tree, otf-typeset-style, otf-typeset-layout, otf-typeset:**
+  tables take `rowSpan` (0 to 65534; 0 is to the end of the row group) and
+  `caption`, with `caption-top`, `caption-bottom` (`captionSide`) and
+  `table-caption`. Rows share the height a spanning cell needs as in
+  Chrome, stay on one page when they fit, and a caption stays with its
+  table. New golden: `tables`.
+- `tsr chrome:check`, also in CI: every golden document as HTML with the
+  pinned Tailwind, rendered by Chrome, must match its golden within
+  tolerance. New golden: `inline-boxes`.
+- **otf-typeset, otf-typeset-style, otf-typeset-layout:** box shadows and
+  rings, in PNG, SVG and PDF. `box-shadow` in `style` objects takes a CSS
+  list, outer and `inset`, and the classes `shadow-*` (sizes, `shadow-[…]`,
+  colours, `/opacity`), `inset-shadow-*`, `ring-*`, `ring-inset`,
+  `ring-offset-*` and `inset-ring-*` compose into it as in Tailwind 4.3.5,
+  checked class by class. The first shadow is on top; all follow the box's
+  corners; an outer one shows only outside the box, and stops where a line
+  or page break cuts it, as in Chrome. A shadow without blur, such as a
+  ring, is a path in every format; a blurred one is a filter in SVG and a
+  150 dpi soft mask in PDF, coarser past 4 million samples. The theme gains
+  `--shadow-*` and `--inset-shadow-*`; `ComputedStyle` gains `box_shadow`.
+  `shadow-inherit` and the other `-inherit` colours are errors with a hint,
+  as is `outline-*`, which now points to `ring-*`.
+- **otf-typeset:** new goldens `shadow-card` (`shadow-md`, coloured shadows
+  and rings; also checked as SVG and PDF) and `inset-shadows`, tests that
+  `validate` and every render refuse the same shadows, and both pages as
+  fuzz seeds.
+
+### Fixed
+
+- **otf-typeset-paint, otf-typeset:** an inline block, image or icon in an
+  inline element with a background shows: it is painted whole, over the
+  element's background and borders, as in browsers. It was painted under
+  them. New goldens `span-blocks`, `span-images` and `span-icons`, also
+  compared with Chrome.
+- **otf-typeset-paint, otf-typeset:** in tagged PDF, a positioned, translucent
+  or turned element in a table's repeated `thead` or `tfoot` is read once, as
+  the rest of the header is. It was content on every page, so a screen reader
+  read it again on each.
+- **otf-typeset-layout, otf-typeset-paint, otf-typeset:** tables are where
+  Chrome puts them (measured on 1,500 random ones):
+  - automatic columns share width as Chromium shares it: a `colSpan` cell's
+    need goes to its columns by what each lacks, not in equal parts, and
+    percentages come before widths, and widths before the rest;
+  - with collapsed borders, a cell reaches the middle of the lines around it
+    and has half of its own widest one on each side, where every line took
+    the room of its widest border along the whole table;
+  - in right-to-left tables, cells' left and right collapsed borders were
+    swapped;
+  - collapsed lines are drawn on whole pixels, not blurred over two, and
+    where two cross, the narrower ends at the wider;
+  - on later pages, the line under a repeated `thead` no longer covers its
+    last pixel, so rows there are half a line lower.
+
+  Goldens changed: `tables` (columns and lines), `report` (sharp column
+  lines), `statement-page-1` (sharp row lines), `statement-page-2` and
+  `statement-pages` (also rows 1 px lower on later pages).
+- **otf-typeset-layout, otf-typeset:** `add_font` takes WOFF and WOFF2, as its
+  documentation said; it refused them.
+- Fuzzing: only 4% of the `render` target's inputs were read as a tree and
+  0.4% rendered, so its clean runs said little about layout. Both targets now
+  edit their inputs as trees, with every class the Tailwind fixture has and
+  every new feature: about 75% of `render`'s and 40% of `json`'s inputs are
+  rendered. `tsr fuzz` prints each target's share and fails under 20%.
+- **otf-typeset-style:** a bare number for `zIndex` in a `style` object is a
+  number, as in React; it was read as px and refused.
+- **otf-typeset-layout, otf-typeset:** tables, each as in Chrome:
+  - a table taller than its rows shares the rest in proportion to their
+    heights, and leaves rows with a `height` alone; it was shared equally;
+  - backgrounds of rows and row groups show behind cells only, not in the
+    `border-spacing` between them;
+  - with collapsed borders of different widths on one line, backgrounds
+    reach the line, which left a gap, and the widest is on top. Goldens
+    changed, by up to 3 of 255 levels under the row lines:
+    `statement-page-1`, `statement-page-2`, `statement-pages`;
+  - columns that only a `colSpan` makes take no width or spacing, so
+    `colSpan: 1000` works in a table of three columns.
+- **otf-typeset-layout:** a `tr`, `thead`, `tbody` or `tfoot` outside a
+  table is an error; its content was dropped in silence.
+- **otf-typeset-layout:** a character only a bundled font has (`✓`) no
+  longer puts the text after it in the bundled font when `font-family`
+  names no added font. Added fonts always come first.
+- **otf-typeset:** gradients to a corner (`bg-linear-to-br`) in a box that
+  is not square run at the angle CSS gives them: the halfway colour passes
+  through the two other corners. Golden changed: `social-card`.
+- **otf-typeset-layout:** grids follow `justify-content` and
+  `align-content` (`justify-*`, `content-*`), which they ignored: `auto`
+  tracks always stretched into the free space, and other tracks stayed at
+  the start. A grid's `min-height` now counts as room for its rows, for
+  `fr` and `auto` rows and for alignment. No golden changed.
+- **otf-typeset-layout:** in a right-to-left paragraph, an inline element's
+  left and right padding, border and margin were swapped.
+- **otf-typeset:** `validate` finds an image `quality` out of range, and
+  `render_image` stops at it before drawing.
+- `tsr reference` runs again: it set its environment variable in a way the
+  task runner does not read.
+
+### Changed
+- **otf-typeset:** a conic gradient, as a background or a mask, is an
+  `ERR_TREEFRAME_UNSUPPORTED` at its node in PDF, which has none. `validate`
+  reports each one under `PdfOptions`; `render_pdf` stops before layout.
+- **otf-typeset (breaking):** built on TreeFrame 0.1, which has the tree, styles,
+  layout and painting that began here. otf-typeset-tree, -style and -layout are
+  no longer released: use otf-treeframe-nodes, -style and -layout.
+  - Error codes are TreeFrame's. `Error` has `code_name()` for the code as
+    written.
+
+    | Was | Is |
+    | --- | --- |
+    | `ERR_TYPESET_UNSUPPORTED` | `ERR_TREEFRAME_UNSUPPORTED` |
+    | `ERR_TYPESET_INVALID` | `ERR_TREEFRAME_INVALID` |
+    | `ERR_TYPESET_CANCELLED` | `ERR_TREEFRAME_CANCELLED` |
+    | `ERR_TYPESET_LIMIT` | `ERR_TREEFRAME_LIMIT`; over `max_pages` it stays `ERR_TYPESET_LIMIT` |
+  - `Tree`, `Error` and `Limit` are otf-typeset's own types; `Tree` derefs to
+    TreeFrame's.
+- **otf-typeset (breaking):** Fonts 0.12, 2D-Engine 0.9, Pixels 0.12 and PDF 0.9
+  (were 0.9, 0.6, 0.9 and 0.6), whose types are in the API.
+- **otf-typeset:** output that changes with TreeFrame, each file closer to
+  Chrome's than before or as the CSS specification asks:
+  - text, and what is on its lines, is on whole pixels in every line, not only
+    under `line-height: normal`: it moves up or down by less than a pixel;
+  - what is below a line of only an image or a box is 3 px higher;
+  - the gap beside a repeated `thead` or `tfoot` has the table's
+    `border-spacing`;
+  - dashed borders have whole dashes, the same at every corner.
+
+  Goldens changed: all but `browser-defaults`, `icons`, `scheme-card-dark`,
+  `scheme-card-light` and `side-breaks`.
+- `docs/SUPPORTED.md` says that an `img` or `svg` without `alt` is an error under
+  PDF/UA-1, which `validate` reports at its node.
+- x86-64 needs x86-64-v3, which includes AVX2 (Intel Core from 2013, AMD from
+  2015), as the organisation's Code Policy sets out; any 64-bit ARM processor is
+  supported. Build x86-64 programs with `-C target-cpu=x86-64-v3`.
+- The Tailwind fixture and `tsr tailwind:check` are TreeFrame's, as is
+  `tsr paint:deps`. The fuzz targets take their classes from
+  `docs/supported.json`.
+- **otf-typeset-layout:** `text-transform` uses ICU's case mappings
+  (`icu_casemap`), in each element's language: Turkish and Azerbaijani `i`,
+  Lithuanian dots, Greek capitals without accents and final sigma, Dutch
+  `IJ`, `ß` to `SS`. A word that crosses elements is one word, for
+  `capitalize` too, where browsers treat each element's text alone.
+  `capitalize` no longer capitalizes the `t` of `don't`.
+- **otf-typeset, otf-typeset-layout, otf-typeset-style (breaking):**
+  2D-Engine 0.6, otf-fonts 0.9.1, otf-pixels 0.9 and otf-pdf 0.6 (were 0.3,
+  0.7, 0.7 and 0.4), whose types are in the API: `render_scenes` returns
+  2D-Engine 0.6 scenes. A build holds one copy of each. No golden changed.
+- **otf-typeset-layout:** inline boxes are laid out as Fonts' `InlineBox`es,
+  so they nest to any depth, and `InlinePiece`s come from its line
+  fragments: a box bidi reordering pulls apart has a piece for each part.
+- **otf-typeset:** every scene composites in gamma-encoded sRGB, as CSS
+  specifies and browsers do (`BlendSpace::Srgb`), where it was linear light:
+  white at 60 % over black is 153 in a PNG, not 203, and anti-aliased text
+  has a browser's weight. `DecodedImage::pixels` are premultiplied in
+  encoded values to match, and so is an 8-bit target the scenes from
+  `render_scenes` are drawn to; the images Typeset writes keep straight
+  alpha. Every golden is closer to Chrome's rendering of the same page as
+  SVG. Changed goldens, all of them: `a3-landscape`, `article`, `badge`,
+  `browser-defaults`, `certificate`, `icons`, `invoice`,
+  `radial-gradients` (which also has a translucent fade again), `report`,
+  `scheme-card-dark`, `scheme-card-light`, `side-breaks`, `social-card`,
+  `statement-page-1`, `statement-page-2`, `statement-page-40` and
+  `statement-pages`.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

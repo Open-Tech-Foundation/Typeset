@@ -1,7 +1,7 @@
 // Checks docs/supported.json against the pinned Tailwind: every class the
 // reference lists as supported is one Tailwind generates, so a template
 // written from the reference renders the same in a browser. Run by
-// `tsr reference:tailwind` (scripts/tailwind.sh installs the pin).
+// `tsr reference:tailwind` (`tsr tailwind` installs the pin).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

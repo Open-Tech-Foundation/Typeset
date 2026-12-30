@@ -102,8 +102,6 @@ jobs:
       - uses: ./.github/actions/setup-tsr
       - run: tsr fuzz
 
-  # The committed Tailwind and Lucide fixtures (and generated.rs) must be
-  # what the pinned releases give. Only this job needs Node.
   svg:
     name: svg output (SVG 1.1, Chrome)
     runs-on: ubuntu-latest
@@ -115,9 +113,25 @@ jobs:
       # Chrome is on GitHub's Ubuntu images; xmllint and the DTD are not.
       - run: sudo apt-get update && sudo apt-get install -y libxml2-utils sgml-data
       - run: tsr svg:check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: tsr chrome:check
 
+  verapdf:
+    name: PDF/UA and PDF/A (veraPDF)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-tsr
+      - run: tsr verapdf
+
+  # The classes the reference lists must be ones the pinned Tailwind has, and
+  # the Lucide fixture what its pinned release gives.
   tailwind:
-    name: tailwind fixture
+    name: tailwind and lucide
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -125,6 +139,6 @@ jobs:
         with:
           node-version: 24
       - uses: ./.github/actions/setup-tsr
-      - run: tsr tailwind:check
       - run: tsr reference:tailwind
       - run: tsr lucide:check
+      - run: tsr bench:check

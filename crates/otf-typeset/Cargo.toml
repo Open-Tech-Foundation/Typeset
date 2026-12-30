@@ -17,11 +17,11 @@ authors.workspace = true
 default = ["raster", "svg", "pdf", "bundled-fonts", "tailwind"]
 ## Tailwind v4's classes in `className`, and its default theme. Without it a
 ## `className` is an error; the tree and its `style` objects are complete.
-tailwind = ["otf-typeset-style/tailwind"]
+tailwind = ["otf-treeframe-style/tailwind"]
 ## Noto Sans and 235 symbols compiled in (about 0.9 MB, SIL Open Font
 ## License 1.1): text set where no font was added, and characters no added
 ## font covers. Added fonts always win.
-bundled-fonts = ["otf-typeset-layout/bundled-fonts"]
+bundled-fonts = ["otf-treeframe-layout/bundled-fonts"]
 ## Images: decoding `img` sources and `render_image`.
 raster = ["dep:otf-2d-engine-cpu", "dep:otf-pixels"]
 ## `render_svg`.
@@ -30,9 +30,10 @@ svg = ["dep:otf-2d-engine-svg"]
 pdf = ["dep:otf-pdf"]
 
 [dependencies]
-otf-typeset-tree.workspace = true
-otf-typeset-style.workspace = true
-otf-typeset-layout.workspace = true
+otf-treeframe-nodes.workspace = true
+otf-treeframe-style.workspace = true
+otf-treeframe-layout.workspace = true
+otf-treeframe-paint.workspace = true
 otf-fonts.workspace = true
 otf-2d-engine-draw.workspace = true
 otf-2d-engine-geom.workspace = true
@@ -46,11 +47,16 @@ otf-pixels = { workspace = true, optional = true }
 [dev-dependencies]
 # Golden images. Not on crates.io on purpose (docs/PLAN.md §8): a git
 # dependency pinned to a commit, dropped when this crate is published.
-otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "4ae7f6a82f201c0c456cc0737d802f267cabb934" }
+otf-2d-engine-testing = { git = "https://github.com/Open-Tech-Foundation/2D-Engine", rev = "d329600dc99e935f62ad9db397058e417991e2f3" }
 # Reading PDFs back: text, links, bookmarks, metadata.
 otf-pdf = { workspace = true }
 # Reading diagnostics' JSON back.
 serde_json = "1.0.157"
+
+# `tsr bench` runs it.
+[[example]]
+name = "bench"
+required-features = ["raster", "pdf"]
 
 [lints]
 workspace = true

@@ -1,0 +1,23 @@
+{"type": "div", "className": "flex h-full gap-8 bg-white p-6 text-lg/10 text-slate-800", "children": [
+  {"type": "div", "className": "w-64", "children": [
+    {"type": "p", "children": [
+      {"type": "span", "className": "rounded-lg border-2 border-indigo-500 bg-linear-to-r from-pink-300 to-yellow-200 px-2 py-0.5", "children": [
+        {"type": "#text", "text": "A sliced box goes on from one line to the next as one"}]}]},
+    {"type": "p", "className": "mt-6", "children": [
+      {"type": "#text", "text": "An "},
+      {"type": "span", "className": "bg-sky-100 px-1 py-1", "children": [
+        {"type": "#text", "text": "outer box around "},
+        {"type": "span", "className": "rounded-sm border border-sky-600 bg-white px-1", "children": [
+          {"type": "#text", "text": "an inner one that wraps"}]},
+        {"type": "#text", "text": " too"}]}]}]},
+  {"type": "div", "className": "w-64", "children": [
+    {"type": "p", "children": [
+      {"type": "span", "className": "rounded-lg border-2 border-indigo-500 bg-linear-to-r from-pink-300 to-yellow-200 box-decoration-clone px-2 py-0.5", "children": [
+        {"type": "#text", "text": "A cloned box is whole on several lines, edges and all"}]}]},
+    {"type": "p", "dir": "rtl", "className": "mt-6", "children": [
+      {"type": "span", "className": "bg-emerald-100 pr-1 pl-4 border-r-4 border-emerald-600", "children": [
+        {"type": "#text", "text": "Right to left"}]},
+      {"type": "#text", "text": ", "},
+      {"type": "span", "dir": "ltr", "className": "box-decoration-clone rounded-full bg-amber-200 px-3 shadow-md", "children": [
+        {"type": "#text", "text": "and left to right inside it!"}]}]}]}
+]}

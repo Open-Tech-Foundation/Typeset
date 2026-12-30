@@ -43,9 +43,10 @@ let options = ImageOptions::new((1200.0, 630.0)).base(Base::Tailwind);
 Text, block and inline boxes, flexbox, grid, tables, `relative`,
 `absolute` and `fixed` positioning, images with `object-fit`, inline SVG,
 borders (solid, dashed, dotted, double), rounded corners, linear
-gradients, opacity and transforms are drawn. `render_pdf` breaks the tree
+gradients, shadows, masks, blend modes, opacity and transforms are drawn. `render_pdf` breaks the tree
 into as many pages as it needs and writes a PDF, with links, bookmarks from
-headings, title, author and language; `render_image` writes PNG, JPEG,
+headings, title, author and language, tagged for screen readers and, if
+asked, held to PDF/UA-1 and PDF/A; `render_image` writes PNG, JPEG,
 WebP or AVIF, or raw RGBA; `render_svg` writes an SVG 1.1 document, text as
 outlines and images inline; `render_scenes` gives the 2D-Engine scene of
 each page for callers that draw it themselves. What is not supported is an
@@ -66,5 +67,8 @@ font and draw the characters yours lack. Images are decoded by [otf-pixels](http
 and drawn by [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu);
 SVG is written by [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg),
 PDF by [otf-pdf](https://crates.io/crates/otf-pdf).
+
+Requires Rust 1.98.1+ and a modern CPU: x86-64-v3 (with AVX2) or 64-bit ARM
+([more](https://github.com/Open-Tech-Foundation/Typeset#requirements)).
 
 Part of [Typeset](https://github.com/Open-Tech-Foundation/Typeset), an [Open Tech Foundation](https://opentechf.org/) project. Licensed under Apache-2.0.

@@ -6,13 +6,12 @@
 //! return before layout, and an empty list means every check before layout
 //! passes.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use otf_typeset_style::{Media, Styles};
-use otf_typeset_tree::{Error, Limit, Tree};
+use crate::{Error, Limit, Tree};
+use otf_treeframe_style::{Media, Styles};
 
-use crate::{DecodedImage, PageOptions, Resources, page};
+use crate::{PageOptions, Resources, page};
 
 /// What [`validate`] checks a tree for: the page it will be laid out on,
 /// and for image output the scale and pixel limit. Every options type
@@ -24,12 +23,35 @@ pub struct ValidateOptions {
     pub page: PageOptions,
     /// For image output: the scale, and the most pixels the image may have.
     pub raster: Option<(f32, u64)>,
+    /// For image output: what is wrong with the quality or level.
+    #[cfg(feature = "raster")]
+    pub(crate) encoding: Option<Error>,
+    /// For PDF: what it cannot have, and what its profiles ask.
+    #[cfg(feature = "pdf")]
+    pub(crate) pdf: Option<crate::pdf::Needs>,
+}
+
+/// What the kind of output adds to the checks.
+#[derive(Default)]
+pub(crate) struct Output {
+    /// For an image: its scale, and the most pixels it may have.
+    pub raster: Option<(f32, u64)>,
+    /// For PDF: what it cannot have, and what its profiles ask.
+    #[cfg(feature = "pdf")]
+    pub pdf: Option<crate::pdf::Needs>,
 }
 
 impl ValidateOptions {
     /// Checks for laying out on `page`.
     pub fn new(page: PageOptions) -> Self {
-        Self { page, raster: None }
+        Self {
+            page,
+            raster: None,
+            #[cfg(feature = "raster")]
+            encoding: None,
+            #[cfg(feature = "pdf")]
+            pdf: None,
+        }
     }
 }
 
@@ -49,8 +71,9 @@ impl From<&PageOptions> for ValidateOptions {
 impl From<&crate::ImageOptions> for ValidateOptions {
     fn from(options: &crate::ImageOptions) -> Self {
         Self {
-            page: options.page.clone(),
             raster: Some((options.scale, options.max_output_pixels)),
+            encoding: options.encoding().err(),
+            ..Self::new(options.page.clone())
         }
     }
 }
@@ -79,14 +102,17 @@ impl From<crate::SvgOptions> for ValidateOptions {
 #[cfg(feature = "pdf")]
 impl From<&crate::PdfOptions> for ValidateOptions {
     fn from(options: &crate::PdfOptions) -> Self {
-        Self::new(options.page.clone())
+        Self {
+            pdf: Some(options.needs()),
+            ..Self::new(options.page.clone())
+        }
     }
 }
 
 #[cfg(feature = "pdf")]
 impl From<crate::PdfOptions> for ValidateOptions {
     fn from(options: crate::PdfOptions) -> Self {
-        Self::new(options.page)
+        Self::from(&options)
     }
 }
 
@@ -95,8 +121,9 @@ impl From<crate::PdfOptions> for ValidateOptions {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Diagnostic {
-    /// The stable code: `ERR_TYPESET_UNSUPPORTED`, `ERR_TYPESET_INVALID` or
-    /// `ERR_TYPESET_LIMIT`.
+    /// The stable code: `ERR_TREEFRAME_UNSUPPORTED`, `ERR_TREEFRAME_INVALID` or
+    /// `ERR_TREEFRAME_LIMIT`; `ERR_TREEFRAME_CANCELLED` last, if checking was
+    /// stopped.
     pub code: &'static str,
     /// The node at fault, as `div#invoice > p[2]`; `None` for problems
     /// with the options or the document as a whole.
@@ -108,7 +135,7 @@ pub struct Diagnostic {
     /// What to do instead, where Typeset has an alternative; or that there
     /// is none yet.
     pub hint: Option<String>,
-    /// For `ERR_TYPESET_LIMIT`, the limit's option name, such as
+    /// For `ERR_TREEFRAME_LIMIT`, the limit's option name, such as
     /// `max_depth`.
     pub limit: Option<&'static str>,
 }
@@ -116,7 +143,7 @@ pub struct Diagnostic {
 impl From<&Error> for Diagnostic {
     fn from(error: &Error) -> Self {
         Self {
-            code: error.code().as_str(),
+            code: error.code_name(),
             path: error.path().map(ToString::to_string),
             subject: error.subject().map(str::to_owned),
             message: error.message().to_owned(),
@@ -150,7 +177,7 @@ impl Diagnostic {
     /// (`null` where there is nothing):
     ///
     /// ```json
-    /// {"code":"ERR_TYPESET_UNSUPPORTED","path":"div > p[2]","subject":"float-left",
+    /// {"code":"ERR_TREEFRAME_UNSUPPORTED","path":"div > p[2]","subject":"float-left",
     ///  "message":"class \"float-left\"","hint":"Floats are not supported: …","limit":null}
     /// ```
     pub fn to_json(&self) -> String {
@@ -214,12 +241,13 @@ pub(crate) fn json_string(out: &mut String, text: &str) {
 
 /// Every problem rendering `tree` would stop at that the tree, its styles,
 /// the images and the fonts decide, in the order rendering meets them: the
-/// options (scale, page size, output pixels, margins), then the tree in
+/// options (quality or compression level, scale, page size, output pixels, margins), then the tree in
 /// document order (within an element: its SVG attributes, its classes as
-/// written, its `style` properties), then its images, then what layout
+/// written, its `style` properties), then its images, then for a PDF what its
+/// profiles refuse and conic gradients, then what layout
 /// checks before measuring (table structure and collapsed borders, an
 /// inline element's `lang` and `dir`, `vertical-align` on inline boxes,
-/// `mix-blend-*`, SVG paint and paths, text with no font).
+/// masks on inline elements, SVG paint and paths, text with no font).
 ///
 /// The first diagnostic is the error
 /// [`render_image`](crate::render_image), [`render_svg`](crate::render_svg)
@@ -230,18 +258,17 @@ pub(crate) fn json_string(out: &mut String, text: &str) {
 ///
 /// ```
 /// # #[cfg(feature = "tailwind")] {
-/// use otf_typeset::{PageOptions, PageSize, Resources, validate};
-/// use otf_typeset_tree::Tree;
+/// use otf_typeset::{PageOptions, PageSize, Resources, Tree, validate};
 ///
 /// let tree = Tree::from_json(br##"{"type": "div", "className": "p-4 float-left",
-///     "children": [{"type": "p", "className": "hover:underline shadow-md"}]}"##)?;
+///     "children": [{"type": "p", "className": "hover:underline blur-md"}]}"##)?;
 /// let found = validate(&tree, &Resources::new(), PageOptions::new(PageSize::A4));
 /// let subjects: Vec<_> = found.iter().filter_map(|d| d.subject.as_deref()).collect();
-/// assert_eq!(subjects, ["float-left", "hover:underline", "shadow-md"]);
+/// assert_eq!(subjects, ["float-left", "hover:underline", "blur-md"]);
 /// assert_eq!(found[2].path.as_deref(), Some("div > p[1]"));
 /// assert!(found.iter().all(|d| d.hint.is_some()));
 /// # }
-/// # Ok::<(), otf_typeset_tree::Error>(())
+/// # Ok::<(), otf_typeset::Error>(())
 /// ```
 pub fn validate(
     tree: &Tree,
@@ -250,8 +277,16 @@ pub fn validate(
 ) -> Vec<Diagnostic> {
     let options = options.into();
     let mut problems = Vec::new();
-    let raster = options.raster;
-    if let Err(e) = before_layout(tree, resources, &options.page, raster, Some(&mut problems)) {
+    let output = Output {
+        raster: options.raster,
+        #[cfg(feature = "pdf")]
+        pdf: options.pdf,
+    };
+    #[cfg(feature = "raster")]
+    if options.page.go_on().is_ok() {
+        problems.extend(options.encoding);
+    }
+    if let Err(e) = before_layout(tree, resources, &options.page, &output, Some(&mut problems)) {
         problems.push(e);
     }
     problems.iter().map(Diagnostic::from).collect()
@@ -259,7 +294,7 @@ pub fn validate(
 
 /// [`validate`] for JSON: a tree the reader refuses gives its one error;
 /// otherwise the tree's diagnostics. Reads with the default
-/// [`Limits`](otf_typeset_tree::Limits), as [`Tree::from_json`].
+/// [`Limits`](otf_treeframe_nodes::Limits), as [`Tree::from_json`].
 pub fn validate_json(
     json: &[u8],
     resources: &Resources,
@@ -277,8 +312,8 @@ pub(crate) struct Ready {
     /// The page area: the page less its margins.
     pub area: (f32, f32),
     pub styles: Styles,
-    #[cfg_attr(not(feature = "raster"), allow(dead_code))]
-    pub decoded: HashMap<usize, DecodedImage>,
+    #[cfg(feature = "raster")]
+    pub decoded: crate::images::Decoded,
 }
 
 /// The checks every render makes before layout, in order. With `problems`,
@@ -289,9 +324,10 @@ pub(crate) fn before_layout(
     tree: &Tree,
     resources: &Resources,
     options: &PageOptions,
-    raster: Option<(f32, u64)>,
+    output: &Output,
     mut problems: Option<&mut Vec<Error>>,
 ) -> Result<Option<Ready>, Error> {
+    options.go_on()?;
     let report = |e: Error, problems: &mut Option<&mut Vec<Error>>| match problems {
         Some(p) => {
             p.push(e);
@@ -299,6 +335,7 @@ pub(crate) fn before_layout(
         }
         None => Err(e),
     };
+    let raster = output.raster;
     let mut page_ok = true;
     if let Some((scale, _)) = raster
         && !(scale.is_finite() && scale > 0.0)
@@ -352,52 +389,59 @@ pub(crate) fn before_layout(
     let styles = match &mut problems {
         Some(p) => {
             let (styles, found) =
-                otf_typeset_style::compute_checked(tree, &resources.theme, options.base, media);
-            p.extend(found);
+                otf_treeframe_style::compute_checked(tree, &resources.theme, options.base, media);
+            p.extend(found.into_iter().map(Error::from));
             styles
         }
-        None => Some(otf_typeset_style::compute(
+        None => Some(otf_treeframe_style::compute_cancellable(
             tree,
             &resources.theme,
             options.base,
             media,
+            &options.token(),
         )?),
     };
+    options.go_on()?;
     #[cfg(feature = "raster")]
     let decoded = crate::images::decode(
         tree,
+        styles.as_ref().map_or(&[][..], Styles::as_slice),
         resources,
-        options.max_image_pixels,
+        options,
         problems.as_deref_mut(),
     )?;
-    #[cfg(not(feature = "raster"))]
-    let decoded: HashMap<usize, DecodedImage> = HashMap::new();
+    #[cfg(feature = "pdf")]
+    if let (Some(pdf), Some(styles)) = (&output.pdf, &styles) {
+        for e in pdf.check(tree, styles.as_slice()) {
+            report(e, &mut problems)?;
+        }
+    }
     if checking {
         // What layout decides before measuring: rendering checks it in
-        // `otf_typeset_layout::layout`, in the same order.
+        // `otf_treeframe_layout::layout`, in the same order.
         if let (Some(styles), Some(p)) = (&styles, problems) {
             #[cfg(feature = "raster")]
-            let sizer =
-                |node: usize, _: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
-                    // An image that failed to decode is reported already.
-                    Ok(decoded
-                        .get(&node)
-                        .map_or((1.0, 1.0), |d| (d.width as f32, d.height as f32)))
-                };
+            let sizer = |node: usize,
+                         source: &otf_treeframe_nodes::ImageSource|
+             -> Result<(f32, f32), otf_treeframe_nodes::Error> {
+                // An image that failed to decode is reported already.
+                Ok(decoded.size(node, source).unwrap_or((1.0, 1.0)))
+            };
             #[cfg(not(feature = "raster"))]
             let sizer = crate::no_raster_sizer;
-            p.extend(otf_typeset_layout::check(
-                tree,
-                styles,
-                &resources.fonts,
-                &sizer,
-            ));
+            let text = |_: &str, _: usize, _: Option<usize>| Ok("1".to_owned());
+            let options = otf_treeframe_layout::LayoutOptions::new(area.0, area.1)
+                .image_size(&sizer)
+                .fields(&text);
+            let found = otf_treeframe_layout::check(tree, styles, &resources.fonts, &options);
+            p.extend(found.into_iter().map(Error::from));
         }
         return Ok(None);
     }
     Ok(styles.map(|styles| Ready {
         area,
         styles,
+        #[cfg(feature = "raster")]
         decoded,
     }))
 }
@@ -406,10 +450,15 @@ pub(crate) fn before_layout(
 /// codes the JSON promises.
 #[cfg(test)]
 fn known(code: &str) -> bool {
-    use otf_typeset_tree::ErrorCode;
-    [ErrorCode::Unsupported, ErrorCode::Invalid, ErrorCode::Limit]
-        .iter()
-        .any(|c| c.as_str() == code)
+    use otf_treeframe_nodes::ErrorCode;
+    [
+        ErrorCode::Unsupported,
+        ErrorCode::Invalid,
+        ErrorCode::Limit,
+        ErrorCode::Cancelled,
+    ]
+    .iter()
+    .any(|c| c.as_str() == code)
 }
 
 #[cfg(test)]
@@ -419,7 +468,7 @@ mod tests {
     #[test]
     fn json_escapes_and_nulls() {
         let d = Diagnostic {
-            code: "ERR_TYPESET_INVALID",
+            code: "ERR_TREEFRAME_INVALID",
             path: None,
             subject: Some("a\"b\\c\n\u{1}".into()),
             message: "m".into(),
@@ -428,7 +477,7 @@ mod tests {
         };
         assert_eq!(
             d.to_json(),
-            r#"{"code":"ERR_TYPESET_INVALID","path":null,"subject":"a\"b\\c\n\u0001","message":"m","hint":null,"limit":null}"#
+            r#"{"code":"ERR_TREEFRAME_INVALID","path":null,"subject":"a\"b\\c\n\u0001","message":"m","hint":null,"limit":null}"#
         );
         assert!(known(d.code));
         assert_eq!(Diagnostic::list_to_json(&[]), "[]");

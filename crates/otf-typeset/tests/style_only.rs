@@ -86,3 +86,29 @@ fn every_output_takes_a_colour_scheme() {
         render_pdf(&tree(DOC), &r, &PdfOptions::a4()).unwrap()
     );
 }
+
+/// `boxShadow` needs no Tailwind: it draws, and a bad one is refused.
+#[test]
+fn box_shadows_work_in_style_objects() {
+    let doc = |shadow: &str| {
+        tree(&format!(
+            r##"{{"type":"div","style":{{"height":40,"boxShadow":"{shadow}"}}}}"##
+        ))
+    };
+    let r = resources();
+    let render = |shadow: &str| render_pdf(&doc(shadow), &r, &PdfOptions::a4());
+    let plain = render("none").unwrap();
+    for shadow in [
+        "0 0 0 2px red",
+        "0 4px 6px -1px #0003, inset 0 1px 2px blue",
+    ] {
+        assert_eq!(validate(&doc(shadow), &r, PdfOptions::a4()), []);
+        assert_ne!(render(shadow).unwrap(), plain, "{shadow}");
+    }
+    let found = validate(&doc("0 0 -2px"), &r, PdfOptions::a4());
+    assert_eq!(found[0].code, "ERR_TREEFRAME_INVALID");
+    assert_eq!(
+        render("0 0 -2px").unwrap_err().to_string(),
+        found[0].to_string()
+    );
+}

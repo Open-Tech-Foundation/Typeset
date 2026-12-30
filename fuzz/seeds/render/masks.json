@@ -1,0 +1,49 @@
+{"type": "div", "className": "grid h-full w-full grid-cols-4 gap-4 bg-amber-50 p-6", "children": [
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-b-from-50%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-b-from-50%"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-x-from-70% mask-y-from-60%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-x and mask-y"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-linear-45 mask-linear-from-20% mask-linear-to-80%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-linear-45"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-t-from-black/80 mask-t-to-black/20"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-t, black/80 to 20"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-radial-from-40% mask-radial-to-70% mask-circle mask-radial-at-top-left"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-circle, top left"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-radial-closest-side mask-radial-from-80%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "closest-side"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-radial-[50%_80%] mask-radial-from-60% mask-r-from-60%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "radial and mask-r"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-[url(stamp.png)] mask-contain mask-no-repeat mask-center"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "image, contain"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-[url(stamp.png)] mask-size-[32px]"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "image, repeated"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-[url(stamp.png)] mask-luminance mask-size-[50%_100%]"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "luminance"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-[url(stamp.png)] mask-repeat-x mask-bottom mask-size-[24px]"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-repeat-x"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 mask-[radial-gradient(circle,#000_30%,transparent_60%),linear-gradient(to_right,#000,transparent_30%)] mask-add"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-add"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 rounded-2xl border-8 border-indigo-900/60 mask-clip-padding mask-l-from-80%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "mask-clip-padding"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 p-4 mask-origin-content mask-clip-content mask-no-repeat mask-b-from-20%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "clip-content"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 rounded-3xl mask-r-from-90%"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "with corners"}]}]},
+  {"type": "div", "children": [
+    {"type": "div", "className": "h-20 bg-linear-to-r from-indigo-600 to-pink-500 rotate-3 mask-[linear-gradient(#fff,#000)] mask-luminance"},
+    {"type": "p", "className": "mt-1 text-xs text-slate-600", "children": [{"type": "#text", "text": "turned, luminance"}]}]}]}

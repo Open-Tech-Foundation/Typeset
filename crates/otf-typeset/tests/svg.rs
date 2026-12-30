@@ -212,3 +212,21 @@ fn a_bad_page_size_is_an_error() {
         assert_eq!(e.code(), ErrorCode::Invalid, "{w} × {h}: {e}");
     }
 }
+
+/// Blurred shadows are filters; rings are paths, sharp at any scale.
+#[test]
+fn shadows_are_filters_and_rings_are_paths() {
+    let options = SvgOptions::new((100.0, 100.0)).base(Base::Tailwind);
+    let blurred = svg(
+        r#"{"type": "div", "className": "m-8 h-8 bg-white shadow-md"}"#,
+        &resources(),
+        &options,
+    );
+    assert_eq!(blurred.matches("<feGaussianBlur").count(), 2, "{blurred}");
+    let ring = svg(
+        r#"{"type": "div", "className": "m-8 h-8 bg-white ring-2 ring-sky-500"}"#,
+        &resources(),
+        &options,
+    );
+    assert!(!ring.contains("filter"), "{ring}");
+}

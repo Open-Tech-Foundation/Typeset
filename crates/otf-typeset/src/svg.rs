@@ -3,9 +3,9 @@
 
 use std::borrow::Cow;
 
+use crate::{Error, Tree};
 use otf_2d_engine_geom::Size;
 use otf_2d_engine_svg::{EncodedImage, SvgError, render_svg as write_svg};
-use otf_typeset_tree::{Error, Tree};
 
 use crate::{DecodedImage, PageOptions, Resources, render_page};
 
@@ -47,6 +47,14 @@ impl SvgOptions {
         self
     }
 
+    /// Lets `cancel` stop the render from another thread: it checks between
+    /// nodes and pages, and returns `ERR_TREEFRAME_CANCELLED`.
+    #[must_use]
+    pub fn cancel(mut self, cancel: crate::CancelToken) -> Self {
+        self.page.cancel = Some(cancel);
+        self
+    }
+
     /// Turns the page so its longer side is horizontal, as CSS's
     /// `landscape`. Already landscape, it stays as it is.
     #[must_use]
@@ -80,8 +88,8 @@ impl SvgOptions {
 ///
 /// # Errors
 ///
-/// As [`render_scenes`](crate::render_scenes); `ERR_TYPESET_INVALID` for an
-/// ID prefix that is not an XML name; `ERR_TYPESET_UNSUPPORTED` for what
+/// As [`render_scenes`](crate::render_scenes); `ERR_TREEFRAME_INVALID` for an
+/// ID prefix that is not an XML name; `ERR_TREEFRAME_UNSUPPORTED` for what
 /// SVG 1.1 cannot express (a colour glyph).
 pub fn render_svg(
     tree: &Tree,
@@ -110,6 +118,7 @@ pub fn render_svg(
         .with_images(&images)
         .with_id_prefix(&options.id_prefix);
     let extent = Size::new(f64::from(page.width), f64::from(page.height));
+    page.go_on()?;
     write_svg(&rendered.scene, extent, &svg).map_err(error)
 }
 
@@ -124,16 +133,10 @@ fn file(image: &DecodedImage) -> Result<Cow<'_, [u8]>, Error> {
 
 #[cfg(feature = "raster")]
 fn png(image: &DecodedImage) -> Result<Vec<u8>, Error> {
-    use otf_pixels::{ChannelOrder, EncodeOptions, Format, Image};
-    Image::from_linear_premultiplied(
-        image.width,
-        image.height,
-        image.width as usize * 4,
-        ChannelOrder::Rgba,
-        &image.pixels,
-    )
-    .and_then(|i| i.output(Format::Png, EncodeOptions::default()).bytes())
-    .map_err(|e| Error::invalid(format!("encoding an image for SVG: {e}")))
+    use otf_pixels::{EncodeOptions, Format};
+    crate::images::from_premultiplied(image.width, image.height, &image.pixels)
+        .and_then(|i| i.output(Format::Png, EncodeOptions::default()).bytes())
+        .map_err(|e| Error::invalid(format!("encoding an image for SVG: {e}")))
 }
 
 /// Without `raster` no image is decoded, so none reaches here.

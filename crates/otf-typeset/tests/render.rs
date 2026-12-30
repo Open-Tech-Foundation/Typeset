@@ -140,13 +140,59 @@ fn every_format_encodes() {
 }
 
 #[test]
-fn a_bad_quality_is_an_error() {
-    let options = ImageOptions::new((20.0, 20.0))
-        .base(Base::Tailwind)
-        .format(ImageFormat::Jpeg { quality: 0 });
-    let e = render_image(&tree(BOXES), &resources(), &options).unwrap_err();
-    assert_eq!(e.code(), ErrorCode::Invalid);
-    assert!(e.to_string().contains("quality"), "{e}");
+fn a_bad_quality_or_level_is_an_error() {
+    let new = || ImageOptions::new((20.0, 20.0)).base(Base::Tailwind);
+    let jpeg = ImageFormat::Jpeg { quality: 0 };
+    let cases = [
+        (new().format(jpeg), "quality"),
+        (new().png_compression(10), "PNG compression level 10"),
+        (new().png_compression(255), "PNG compression level 255"),
+        // Also for a format without one.
+        (
+            new().format(ImageFormat::Rgba).png_compression(10),
+            "PNG compression level 10",
+        ),
+    ];
+    let (t, r) = (tree(BOXES), resources());
+    for (options, message) in cases {
+        let e = render_image(&t, &r, &options).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Invalid);
+        assert!(e.to_string().contains(message), "{e}");
+        let found = otf_typeset::validate(&t, &r, &options);
+        assert_eq!(found, [otf_typeset::Diagnostic::from(&e)]);
+    }
+}
+
+#[test]
+fn png_levels_change_the_size_and_not_the_pixels() {
+    let t = tree(r#"{"type": "div", "className": "h-full bg-radial from-red-500 to-blue-500"}"#);
+    let r = resources();
+    let new = || ImageOptions::new((400.0, 400.0)).base(Base::Tailwind);
+    let pixels = |bytes: &[u8]| {
+        let image = Image::from_stream(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        image
+            .output(
+                otf_pixels::Format::Raw,
+                otf_pixels::EncodeOptions::default(),
+            )
+            .bytes()
+            .unwrap()
+    };
+    let default = render_image(&t, &r, &new()).unwrap();
+    let expected = pixels(&default);
+    let sizes: Vec<usize> = (0..=9)
+        .map(|level| {
+            let bytes = render_image(&t, &r, &new().png_compression(level)).unwrap();
+            assert!(pixels(&bytes) == expected, "level {level}");
+            bytes.len()
+        })
+        .collect();
+    // Stored: all the pixels are there.
+    assert!(sizes[0] > 400 * 400, "{sizes:?}");
+    assert!(sizes[1] < sizes[0], "{sizes:?}");
+    assert!(sizes[9] < sizes[1], "{sizes:?}");
+    // The default is level 7.
+    assert_eq!(default.len(), sizes[7]);
 }
 
 #[test]
@@ -168,7 +214,7 @@ fn images_by_key_and_by_bytes() {
     assert_eq!(scenes[0].images.len(), 2);
     assert_eq!(scenes[0].images[0].width, 4);
     // Bytes in the tree, from Rust.
-    use otf_typeset_tree::{Image as ImageNode, ImageSource, Node};
+    use otf_treeframe_nodes::{Image as ImageNode, ImageSource, Node};
     let node = Node::Image(ImageNode::new(ImageSource::Bytes(png(
         2,
         2,
@@ -338,7 +384,7 @@ fn the_bundled_fonts_cover_what_added_fonts_do_not() {
 #[test]
 fn what_cannot_be_drawn_is_an_error_not_dropped() {
     let t = tree(
-        r#"{"type": "div", "children": [{"type": "div", "className": "mix-blend-multiply h-4"}]}"#,
+        r#"{"type": "div", "children": [{"type": "div", "className": "mask-[url(none.png)] h-4"}]}"#,
     );
     let e = render_image(
         &t,
@@ -346,8 +392,110 @@ fn what_cannot_be_drawn_is_an_error_not_dropped() {
         &ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
     )
     .unwrap_err();
-    assert_eq!(e.code(), ErrorCode::Unsupported);
-    assert!(e.to_string().contains("mix-blend-mode"), "{e}");
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(
+        e.to_string()
+            .contains("image \"none.png\": no image has this key at div > div[1]"),
+        "{e}"
+    );
+}
+
+/// The pixel at the middle of a 20 px square page.
+fn middle(json: &str) -> [u8; 4] {
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((20.0, 20.0)).base(Base::Tailwind),
+    );
+    pixel(&data, 20, 10, 10)
+}
+
+#[test]
+fn a_blend_stops_at_its_stacking_context() {
+    let page = |class: &str, inner: &str| {
+        format!(
+            r##"{{"type": "div", "className": "h-full bg-[#ff8000]", "children": [
+                {{"type": "div", "className": "h-full {class}", "children": [
+                    {{"type": "div", "className": "h-full bg-[#808080] mix-blend-multiply {inner}"}}]}}]}}"##
+        )
+    };
+    let blended = [128, 64, 0, 255];
+    let alone = [128, 128, 128, 255];
+    assert_eq!(middle(&page("", "")), blended);
+    // Clips let it through, one or many, the context's own included.
+    assert_eq!(middle(&page("overflow-hidden", "")), blended);
+    assert_eq!(
+        middle(&page("overflow-hidden rounded-sm", "overflow-hidden")),
+        blended
+    );
+    let clipped = page("", "").replacen("bg-[#ff8000]", "bg-[#ff8000] overflow-hidden", 1);
+    assert_eq!(middle(&clipped), blended);
+    // Everything that makes a stacking context stops it.
+    for class in [
+        "isolate",
+        "relative z-0",
+        "rotate-0 translate-x-[0.001px]",
+        "opacity-99",
+        "drop-shadow-[0_0_0_#fff]",
+        "mask-[linear-gradient(#000,#000)]",
+    ] {
+        let [r, g, b, _] = middle(&page(class, ""));
+        for v in [r, g, b] {
+            assert!(v.abs_diff(alone[0]) <= 3, "{class}: {r} {g} {b}");
+        }
+    }
+}
+
+#[test]
+fn an_inline_element_fades_and_blends_as_one() {
+    let span = |class: &str| {
+        middle(&format!(
+            r##"{{"type": "div", "className": "h-full bg-white text-[40px]/[20px]", "children": [
+                {{"type": "span", "className": "bg-black text-black {class}", "children": [
+                    {{"type": "#text", "text": "HHH"}}]}}]}}"##
+        ))
+    };
+    assert_eq!(span(""), [0, 0, 0, 255]);
+    // Text and background fade together: no darker where they overlap.
+    assert_eq!(span("opacity-50"), [128, 128, 128, 255]);
+    assert_eq!(span("opacity-0"), [255, 255, 255, 255]);
+    // Atomic inlines fade with the element they are in.
+    let atom = r##"{"type": "p", "className": "bg-white leading-[0]", "children": [
+        {"type": "span", "className": "opacity-50", "children": [
+            {"type": "span", "className": "inline-block h-5 w-5 bg-black"}]}]}"##;
+    assert_eq!(middle(atom), [128, 128, 128, 255]);
+}
+
+#[test]
+fn a_backgrounds_blend_stays_in_its_box() {
+    let json = r##"{"type": "div", "className": "h-full bg-[#ff0000]", "children": [
+        {"type": "div", "className": "h-full bg-[#00ff00] bg-blend-screen",
+         "style": {"backgroundImage": "linear-gradient(#0000ff, #0000ff)"}}]}"##;
+    assert_eq!(middle(json), [0, 255, 255, 255]);
+}
+
+#[test]
+fn mask_images_are_checked_like_img() {
+    let t = tree(
+        r##"{"type": "div", "className": "h-full bg-black mask-[url(half.png)] mask-size-[100%]"}"##,
+    );
+    let mut r = Resources::new();
+    r.add_image("half.png", png(4, 4, [255, 255, 255, 128]));
+    let options = || ImageOptions::new((20.0, 20.0)).base(Base::Tailwind);
+    let data = rgba(&t, &r, options());
+    assert_eq!(pixel(&data, 20, 10, 10)[3], 255, "over a white page");
+    assert!(pixel(&data, 20, 10, 10)[0].abs_diff(127) <= 1);
+    // One that does not decode is an error too.
+    r.add_image("half.png", b"not a picture".to_vec());
+    let e = render_image(&t, &r, &options()).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Invalid);
+    assert!(e.to_string().contains("half.png"), "{e}");
+    // It counts towards the pixel limit.
+    r.add_image("half.png", png(4, 4, [0, 0, 0, 255]));
+    let mut small = options();
+    small.page.max_image_pixels = 15;
+    let e = render_image(&t, &r, &small).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Limit);
 }
 
 #[test]
@@ -749,10 +897,8 @@ fn radial_stops_past_the_end_grow_the_circle() {
 }
 
 /// Browsers composite in gamma-encoded sRGB: white at 60 % over black is
-/// 153. 2D-Engine composites in linear light and gives 203, for solid
-/// colours and gradients alike (docs/PLAN.md §8).
+/// 153 (linear light would give 203).
 #[test]
-#[ignore = "2D-Engine composites in linear light; browsers in sRGB"]
 fn translucent_fills_composite_as_in_browsers() {
     let json = r#"{"type": "div", "className": "h-full bg-black", "children": [
         {"type": "div", "className": "h-full bg-white/60"}]}"#;
@@ -768,18 +914,37 @@ fn translucent_fills_composite_as_in_browsers() {
     );
 }
 
+/// With no background, translucent paint comes out as the straight colour
+/// and alpha it was given.
 #[test]
-fn conic_gradients_are_unsupported() {
-    for class in ["bg-conic from-red-500 to-blue-500", "bg-conic-90"] {
-        let json = format!(r#"{{"type": "div", "className": "{class}"}}"#);
-        let err = render_image(
-            &tree(&json),
-            &resources(),
-            &ImageOptions::new((10.0, 10.0)).base(Base::Tailwind),
-        )
-        .unwrap_err();
-        assert_eq!(err.code(), ErrorCode::Unsupported, "{class}: {err}");
-    }
+fn translucent_fills_keep_their_colour_on_transparent() {
+    let json = r##"{"type": "div", "style": {"height": "100%", "backgroundColor": "#ff800080"}}"##;
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((4.0, 4.0)).background(None),
+    );
+    assert!(
+        near(pixel(&data, 4, 1, 1), [255, 128, 0, 128], 2),
+        "{:?}",
+        pixel(&data, 4, 1, 1)
+    );
+}
+
+#[test]
+fn conic_gradients_are_drawn() {
+    let json = r#"{"type": "div", "className": "h-full bg-conic from-red-500 to-blue-500"}"#;
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((10.0, 10.0)).base(Base::Tailwind),
+    );
+    // Red just after the top, blue just before it.
+    let (after, before) = (pixel(&data, 10, 5, 0), pixel(&data, 10, 4, 0));
+    assert!(
+        after[0] > after[2] && before[2] > before[0],
+        "{after:?} {before:?}"
+    );
 }
 
 /// Images and SVG take the scheme too, and it leaves the page's own
@@ -803,4 +968,168 @@ fn dark_classes_follow_the_colour_scheme() {
         render_svg(&t, &resources(), &options).unwrap()
     };
     assert_ne!(svg(ColorScheme::Light), svg(ColorScheme::Dark));
+}
+
+/// A 20 px box at (10, 10) on a white 40 px page, with `style` added.
+fn shadowed(style: &str) -> Vec<u8> {
+    let json = format!(
+        r##"{{"type": "div", "className": "h-full p-[10px]", "children": [
+            {{"type": "div", "style": {{"height": "20px", {style}}}}}]}}"##
+    );
+    rgba(
+        &tree(&json),
+        &resources(),
+        ImageOptions::new((40.0, 40.0)).base(Base::Tailwind),
+    )
+}
+
+#[test]
+fn shadows_paint_first_on_top_and_only_outside_the_box() {
+    // The blue one is wider, and under the red; the box itself is empty.
+    let data = shadowed(r##""boxShadow": "0 0 0 2px #f00, 0 0 0 4px #00f""##);
+    assert_eq!(pixel(&data, 40, 20, 20), WHITE);
+    assert_eq!(pixel(&data, 40, 9, 20), RED);
+    assert_eq!(pixel(&data, 40, 7, 20), BLUE);
+    assert_eq!(pixel(&data, 40, 5, 20), WHITE);
+    // The other way round, the wide one covers the narrow one.
+    let data = shadowed(r##""boxShadow": "0 0 0 4px #00f, 0 0 0 2px #f00""##);
+    assert_eq!(pixel(&data, 40, 9, 20), BLUE);
+    // An offset one shows beside a see-through box, not through it.
+    let data = shadowed(r##""boxShadow": "6px 0 0 #f00", "backgroundColor": "#00f0""##);
+    assert_eq!(pixel(&data, 40, 32, 20), RED);
+    assert_eq!(pixel(&data, 40, 28, 20), WHITE);
+    assert_eq!(pixel(&data, 40, 8, 20), WHITE);
+}
+
+#[test]
+fn shadows_blur_and_follow_the_corners() {
+    let data = shadowed(r##""boxShadow": "0 0 8px #000", "backgroundColor": "#fff""##);
+    let at = |x| pixel(&data, 40, x, 20)[0];
+    assert!(
+        at(9) < at(6) && at(6) < at(3),
+        "{} {} {}",
+        at(9),
+        at(6),
+        at(3)
+    );
+    assert_eq!(pixel(&data, 40, 20, 20), WHITE);
+    // A round box's ring is round: its corner stays empty.
+    let data = shadowed(r##""boxShadow": "0 0 0 3px #f00", "borderRadius": "10px""##);
+    assert_eq!(pixel(&data, 40, 8, 20), RED);
+    assert_eq!(pixel(&data, 40, 8, 8), WHITE);
+    // `currentcolor` when no colour is given, and `em` of the box's own font.
+    let data = shadowed(r##""boxShadow": "0 0 0 0.5em", "color": "#00f", "fontSize": "8px""##);
+    assert_eq!(pixel(&data, 40, 7, 20), BLUE);
+    assert_eq!(pixel(&data, 40, 5, 20), WHITE);
+}
+
+#[test]
+fn inset_shadows_sit_between_the_background_and_the_border() {
+    let data = shadowed(
+        r##""boxShadow": "inset 0 0 0 3px #f00", "border": "2px solid #0f0", "backgroundColor": "#00f""##,
+    );
+    assert_eq!(pixel(&data, 40, 9, 20), WHITE);
+    assert_eq!(pixel(&data, 40, 11, 20), [0, 255, 0, 255]);
+    assert_eq!(pixel(&data, 40, 13, 20), RED);
+    assert_eq!(pixel(&data, 40, 17, 20), BLUE);
+    // An offset one falls from one side only.
+    let data = shadowed(r##""boxShadow": "inset 4px 0 0 #f00", "backgroundColor": "#00f""##);
+    assert_eq!(pixel(&data, 40, 12, 20), RED);
+    assert_eq!(pixel(&data, 40, 27, 20), BLUE);
+    // So wide that it covers the box.
+    let data = shadowed(r##""boxShadow": "inset 0 0 0 30px #f00""##);
+    assert_eq!(pixel(&data, 40, 20, 20), RED);
+    assert_eq!(pixel(&data, 40, 9, 20), WHITE);
+}
+
+#[test]
+fn a_style_shadow_replaces_the_classes() {
+    let ringed = |style: &str| {
+        let json = format!(
+            r##"{{"type": "div", "className": "h-full p-[10px]", "children": [
+                {{"type": "div", "className": "h-[20px] ring-2 ring-[#f00] inset-ring-2", "style": {{{style}}}}}]}}"##
+        );
+        rgba(
+            &tree(&json),
+            &resources(),
+            ImageOptions::new((40.0, 40.0)).base(Base::Tailwind),
+        )
+    };
+    assert_eq!(pixel(&ringed(""), 40, 9, 20), RED);
+    let data = ringed(r##""boxShadow": "0 0 0 1px #00f""##);
+    assert_eq!(pixel(&data, 40, 9, 20), BLUE);
+    assert_eq!(pixel(&data, 40, 8, 20), WHITE);
+    assert_eq!(pixel(&data, 40, 11, 20), WHITE);
+    assert_eq!(pixel(&ringed(r##""boxShadow": "none""##), 40, 9, 20), WHITE);
+}
+
+/// As in Chrome: a span's shadow stops where its line broke, and goes on at
+/// the start of the next.
+#[test]
+fn a_shadow_is_sliced_where_a_line_breaks() {
+    let json = r##"{"type": "div", "className": "h-full bg-white p-[20px] text-[16px]/[40px] text-white", "children": [
+        {"type": "span", "style": {"boxShadow": "0 0 0 4px #f00"}, "children": [
+            {"type": "#text", "text": "mmmmmm mmmmmm"}]}]}"##;
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((130.0, 120.0)).base(Base::Tailwind),
+    );
+    // Line 1 starts at x = 20 with the ring's left side; line 2 is cut there.
+    assert_eq!(pixel(&data, 130, 17, 40), RED);
+    assert_eq!(pixel(&data, 130, 17, 80), WHITE);
+    // The ring's top edge runs along both.
+    let reds = |y0: u32, y1: u32| (y0..y1).any(|y| pixel(&data, 130, 40, y) == RED);
+    assert!(reds(20, 40) && reds(60, 80));
+}
+
+/// `to bottom right` in a box that is not square: the halfway colour runs
+/// through the other two corners (CSS Images 3 §3.1.1's "magic corners").
+#[test]
+fn a_corner_gradient_is_halfway_at_the_other_corners() {
+    for (corner, start) in [
+        ("bottom right", (0, 0)),
+        ("bottom left", (199, 0)),
+        ("top right", (0, 49)),
+        ("top left", (199, 49)),
+    ] {
+        let json = format!(
+            r##"{{"type": "div", "className": "h-full", "style": {{"backgroundImage": "linear-gradient(to {corner}, #000, #fff)"}}}}"##
+        );
+        let data = rgba(
+            &tree(&json),
+            &resources(),
+            ImageOptions::new((200.0, 50.0)).base(Base::Tailwind),
+        );
+        let at = |x: u32, y: u32| i32::from(pixel(&data, 200, x, y)[0]);
+        let (x, y) = start;
+        assert!(at(x, y) < 4 && at(199 - x, 49 - y) > 251, "{corner}");
+        for (x, y) in [(199 - x, y), (x, 49 - y)] {
+            assert!((at(x, y) - 128).abs() < 5, "{corner}: {}", at(x, y));
+        }
+    }
+}
+
+#[test]
+fn web_fonts_are_unpacked() {
+    let woff = &include_bytes!("fonts/noto-sans-latin-400-normal.woff")[..];
+    let woff2 = &include_bytes!("fonts/noto-sans-latin-400-normal.woff2")[..];
+    let tree = Tree::from_json(
+        br##"{"type": "p", "children": [{"type": "#text", "text": "Web fonts"}]}"##,
+    )
+    .unwrap();
+    let options = ImageOptions::new((200.0, 60.0));
+    let [a, b] = [woff, woff2].map(|font| {
+        let mut r = Resources::new();
+        r.fonts.set_bundled(false);
+        assert_eq!(r.add_font(font).unwrap(), 1);
+        render_image(&tree, &r, &options).unwrap()
+    });
+    assert!(a == b, "one font, two packings, two images");
+    for font in [woff, woff2] {
+        let e = Resources::new()
+            .add_font(&font[..font.len() / 2])
+            .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Invalid);
+    }
 }

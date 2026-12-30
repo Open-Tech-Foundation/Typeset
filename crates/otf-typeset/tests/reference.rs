@@ -19,7 +19,10 @@ fn files() -> Vec<(&'static str, String)> {
     vec![
         ("SUPPORTED.md", s.to_markdown()),
         ("supported.json", s.to_json()),
-        ("tree.schema.json", otf_typeset_tree::json_schema()),
+        (
+            "tree.schema.json",
+            otf_treeframe_nodes::json_schema(&otf_typeset::fields()),
+        ),
     ]
 }
 
@@ -112,7 +115,8 @@ fn the_json_reads_back() {
     );
     let gaps = value["gaps"].as_array().unwrap();
     assert!(gaps.iter().all(|g| !g["hint"].as_str().unwrap().is_empty()));
-    let schema: serde_json::Value = serde_json::from_str(&otf_typeset_tree::json_schema()).unwrap();
+    let schema: serde_json::Value =
+        serde_json::from_str(&otf_treeframe_nodes::json_schema(&otf_typeset::fields())).unwrap();
     assert_eq!(schema["$ref"], "#/$defs/node");
 }
 
@@ -137,7 +141,7 @@ fn listed_classes_work_and_gaps_are_refused() {
         }
     }
     for gap in &s.gaps {
-        if gap.kind != otf_typeset_tree::gaps::GapKind::Class {
+        if gap.kind != otf_treeframe_nodes::gaps::GapKind::Class {
             continue;
         }
         for pattern in gap.patterns.iter().filter(|p| !p.contains('*')) {

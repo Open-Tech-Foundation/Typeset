@@ -172,12 +172,12 @@ pub(crate) fn turned(width: f32, height: f32, wide: bool) -> (f32, f32) {
     }
 }
 
-/// `ERR_TYPESET_INVALID` unless both sides are finite and positive.
-pub(crate) fn check(width: f32, height: f32) -> Result<(), otf_typeset_tree::Error> {
+/// `ERR_TREEFRAME_INVALID` unless both sides are finite and positive.
+pub(crate) fn check(width: f32, height: f32) -> Result<(), crate::Error> {
     if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
         Ok(())
     } else {
-        Err(otf_typeset_tree::Error::invalid(format!(
+        Err(crate::Error::invalid(format!(
             "page size {width} × {height} (each side must be finite and above zero)"
         )))
     }

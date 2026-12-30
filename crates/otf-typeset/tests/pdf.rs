@@ -7,6 +7,8 @@
 #![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+mod structure;
+
 use std::sync::OnceLock;
 
 use otf_2d_engine_cpu::{CpuRenderer, ImageView, PixelFormat, Pixmap, RenderParams};
@@ -14,12 +16,12 @@ use otf_2d_engine_geom::Affine;
 use otf_2d_engine_testing::golden::{GoldenCase, GoldenSuite};
 use otf_2d_engine_testing::image::Image as Golden;
 use otf_pdf::{Document, Object, OpenOptions, TextExtractor};
-use otf_pixels::ChannelOrder;
 use otf_typeset::{
     Base, Color, ErrorCode, ImageFormat, ImageOptions, Limit, PageOptions, PdfOptions, Rendered,
     Resources, Sides, Tree, render_image, render_pdf, render_scenes,
 };
-use otf_typeset::{PageSize, SvgOptions, Unit, render_svg};
+use otf_typeset::{PageSize, PdfProfile, SvgOptions, Unit, render_svg, validate};
+use structure::{marked, outline};
 
 const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
 
@@ -309,22 +311,8 @@ fn raster(page: &Rendered, scale: f32) -> (u32, u32, Vec<u8>) {
     CpuRenderer::new()
         .render(&page.scene, &mut pixmap.as_target(), &params)
         .unwrap();
-    let image = otf_pixels::Image::from_linear_premultiplied(
-        w,
-        h,
-        w as usize * 4,
-        ChannelOrder::Rgba,
-        pixmap.data(),
-    )
-    .unwrap();
-    let rgba = image
-        .output(
-            otf_pixels::Format::Raw,
-            otf_pixels::EncodeOptions::default(),
-        )
-        .bytes()
-        .unwrap();
-    (w, h, rgba)
+    // Opaque, so premultiplied and straight are the same.
+    (w, h, pixmap.data().to_vec())
 }
 
 /// The statement's pages as scenes: the same pages the PDF holds.
@@ -572,6 +560,27 @@ fn every_page_reads_back_in_order() {
 }
 
 #[test]
+fn each_header_cell_of_the_statement_is_read_once() {
+    let doc = open(statement_pdf().to_vec());
+    let read = outline(&doc);
+    // One table a month, each with its header and footer once.
+    let tables = read.matches("Table(").count();
+    assert_eq!(tables, MONTHS.len());
+    let head = "THead(TR(TH(Date) TH(Reference) TH(Description) TH(Amount) TH(Balance)))";
+    assert_eq!(read.matches(head).count(), tables);
+    assert_eq!(read.matches("TH(").count(), tables * 5);
+    assert_eq!(read.matches("TFoot(").count(), tables);
+    // Drawn on every page a table is on, and content on its first only.
+    let drawn: usize = page_texts(&doc)
+        .iter()
+        .map(|t| t.matches("Reference").count())
+        .sum();
+    let loose = marked(&doc).loose.matches("Reference").count();
+    assert!(loose > 0);
+    assert_eq!(drawn, tables + loose);
+}
+
+#[test]
 fn a_month_heading_never_ends_a_page() {
     let texts = page_texts(&open(statement_pdf().to_vec()));
     for (k, text) in texts.iter().enumerate() {
@@ -758,6 +767,59 @@ fn the_invoice_and_report_render_as_pdf() {
         let image = render_image(&tree, &r, &options).unwrap();
         assert!(pixels == image, "{name}: the page differs from the image");
     }
+}
+
+/// Writes `pdf` where `scripts/verapdf.sh` checks it: `pass-` files must
+/// conform to `flavour`, `fail-` files must not.
+fn for_verapdf(flavour: &str, name: &str, pdf: &[u8]) {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("verapdf");
+    let dir = dir.join(flavour);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.pdf")), pdf).unwrap();
+}
+
+#[test]
+fn the_documents_conform_to_pdf_ua_and_pdf_a() {
+    let letter = || PdfOptions::letter().base(Base::Tailwind);
+    let documents = [
+        (
+            "invoice",
+            documents::invoice(),
+            documents::resources(),
+            letter().title("Invoice"),
+        ),
+        (
+            "report",
+            documents::report(),
+            documents::resources(),
+            letter().title("Report"),
+        ),
+        ("statement", statement(), resources(), statement_options()),
+    ];
+    let failed: Vec<String> = std::thread::scope(|scope| {
+        let runs: Vec<_> = documents
+            .iter()
+            .flat_map(|(name, json, resources, options)| {
+                [("ua1", PdfProfile::Ua1), ("2b", PdfProfile::A2b)].map(|(flavour, profile)| {
+                    scope.spawn(move || {
+                        let tree = Tree::from_json(json.as_bytes()).unwrap();
+                        let options = options.clone().profile(profile);
+                        let found = validate(&tree, resources, &options);
+                        if !found.is_empty() {
+                            return Some(format!("{name}: {found:#?}"));
+                        }
+                        match render_pdf(&tree, resources, &options) {
+                            Ok(pdf) => for_verapdf(flavour, &format!("pass-{name}"), &pdf),
+                            Err(e) => return Some(format!("{name}: {e}")),
+                        }
+                        None
+                    })
+                })
+            })
+            .collect();
+        runs.into_iter().filter_map(|r| r.join().unwrap()).collect()
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 #[test]
@@ -1006,4 +1068,133 @@ fn zero_negative_and_non_finite_sizes_are_errors() {
             }
         }
     }
+}
+
+/// The `shadow-md` card as PDF: its text still reads back, and its shadow
+/// is a soft mask. (Its pixels are the PNG golden `shadow-card`.)
+#[test]
+fn the_shadow_card_renders_as_pdf() {
+    let options = PdfOptions::new((640.0, 388.0)).base(Base::Tailwind);
+    let render = |json: &str| {
+        let tree = Tree::from_json(json.as_bytes()).unwrap();
+        render_pdf(&tree, &resources(), &options).unwrap()
+    };
+    let pdf = render(documents::SHADOW_CARD);
+    // For looking at in a viewer.
+    std::fs::write(
+        concat!(env!("CARGO_TARGET_TMPDIR"), "/shadow-card.pdf"),
+        &pdf,
+    )
+    .unwrap();
+    let doc = open(pdf);
+    assert_eq!(doc.page_count().unwrap(), 1);
+    assert!(page_texts(&doc)[0].contains("A card with shadow-md"));
+    let card = r#"{"type": "div", "className": "p-8", "children": [
+        {"type": "div", "className": "h-20 rounded-xl bg-white SHADOW"}]}"#;
+    let plain = render(&card.replace("SHADOW", ""));
+    let shadow = render(&card.replace("SHADOW", "shadow-md"));
+    let ring = render(&card.replace("SHADOW", "ring-2"));
+    // Graphics states with a soft mask: one for each blurred shadow drawn.
+    let masks = |pdf: Vec<u8>| {
+        let doc = open(pdf);
+        let store = doc.store();
+        let pages = doc.pages().unwrap();
+        let resources = store.resolve(pages[0].dict.get(b"Resources").unwrap());
+        let Some(states) = resources
+            .as_dict()
+            .and_then(|r| r.get(b"ExtGState"))
+            .map(|s| store.resolve(s))
+        else {
+            return 0;
+        };
+        states
+            .as_dict()
+            .unwrap()
+            .iter()
+            .filter(|(_, state)| {
+                let state = store.resolve(state);
+                state
+                    .as_dict()
+                    .and_then(|s| s.get(b"SMask"))
+                    .is_some_and(|mask| store.resolve(mask).as_dict().is_some())
+            })
+            .count()
+    };
+    // `shadow-md` is two shadows; a ring is a path, not an image.
+    assert_eq!(masks(plain), 0);
+    assert_eq!(masks(shadow), 2);
+    assert_eq!(masks(ring), 0);
+}
+
+/// Blend modes, masks and cast shadows as PDF: the text reads back once,
+/// whatever shadows it casts.
+#[test]
+fn compositing_renders_as_pdf() {
+    for (name, json, width, height, look) in documents::cases() {
+        if !matches!(name, "blend-modes" | "masks" | "cast-shadows") {
+            continue;
+        }
+        let tree = Tree::from_json(json.as_bytes()).unwrap();
+        let options = PdfOptions::new((width, height)).base(look.0);
+        let text = page_texts(&open(
+            render_pdf(&tree, &documents::resources(), &options).unwrap(),
+        ))
+        .join(" ");
+        let once = match name {
+            "blend-modes" => "bg-blend-luminosity",
+            "masks" => "mask-clip-padding",
+            _ => "Underlined",
+        };
+        assert_eq!(text.matches(once).count(), 1, "{name}: {text}");
+    }
+}
+
+/// A shadow over the pixel limit is sampled more coarsely, not
+/// refused.
+#[test]
+fn an_enormous_shadow_still_renders() {
+    for shadow in [
+        "0 0 400px 50px #000",
+        "0 0 1e30px #000",
+        "inset 0 0 9000px #000",
+    ] {
+        let json = format!(
+            r##"{{"type": "div", "className": "p-8", "children": [
+                {{"type": "div", "className": "h-[6000px]", "style": {{"boxShadow": "{shadow}"}}}}]}}"##
+        );
+        let tree = Tree::from_json(json.as_bytes()).unwrap();
+        let options = PdfOptions::new((7000.0, 7000.0)).base(Base::Tailwind);
+        assert!(
+            render_pdf(&tree, &resources(), &options).is_ok(),
+            "{shadow}"
+        );
+    }
+}
+
+/// A box a page break cuts: its shadow stops at the cut, on both pages.
+#[test]
+fn a_shadow_is_sliced_at_a_page_break() {
+    let json = r##"{"type": "div", "children": [
+        {"type": "div", "className": "mx-[20px] mt-[20px] h-[120px]", "style": {"boxShadow": "0 0 0 5px #f00"}}]}"##;
+    let options = PageOptions::new((100.0, 100.0))
+        .base(Base::Tailwind)
+        .margins(Sides::new(10.0, 0.0, 10.0, 0.0));
+    let pages = render_scenes(
+        &Tree::from_json(json.as_bytes()).unwrap(),
+        &resources(),
+        &options,
+    )
+    .unwrap();
+    assert_eq!(pages.len(), 2);
+    let red = |page: usize, x: usize, y: usize| {
+        let (w, _, data) = raster(&pages[page], 1.0);
+        let i = (y * w as usize + x) * 4;
+        data[i..i + 3] == [255, 0, 0]
+    };
+    // Page 1: the box from y = 30 to the area's end at 90.
+    assert!(red(0, 50, 27) && red(0, 17, 60) && red(0, 17, 88));
+    assert!(!red(0, 50, 92) && !red(0, 17, 92));
+    // Page 2: from the area's top at 10 to y = 70, the ring under it.
+    assert!(red(1, 17, 12) && red(1, 50, 72));
+    assert!(!red(1, 50, 8) && !red(1, 17, 8));
 }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Open-Tech-Foundation/Typeset/blob/main/docs/tree.schema.json",
-  "title": "Typeset input tree",
-  "description": "The tree otf-typeset renders: what JSX compiles to, as JSON. Generated from otf-typeset-tree's tables.",
+  "$id": "https://github.com/Open-Tech-Foundation/TreeFrame/blob/main/docs/tree.schema.json",
+  "title": "TreeFrame input tree",
+  "description": "The tree otf-treeframe renders: what JSX compiles to, as JSON. Generated from otf-treeframe-nodes's tables.",
   "$ref": "#/$defs/node",
   "$defs": {
     "node": {
@@ -11,10 +11,7 @@
           "$ref": "#/$defs/text"
         },
         {
-          "$ref": "#/$defs/pageNumber"
-        },
-        {
-          "$ref": "#/$defs/pageCount"
+          "$ref": "#/$defs/field"
         },
         {
           "$ref": "#/$defs/image"
@@ -30,6 +27,9 @@
         },
         {
           "$ref": "#/$defs/cell"
+        },
+        {
+          "$ref": "#/$defs/header"
         }
       ]
     },
@@ -43,28 +43,6 @@
         },
         "text": {
           "type": "string"
-        }
-      },
-      "additionalProperties": false
-    },
-    "pageNumber": {
-      "description": "The number of the page it lands on, filled in after pagination.",
-      "type": "object",
-      "required": ["type"],
-      "properties": {
-        "type": {
-          "const": "PageNumber"
-        }
-      },
-      "additionalProperties": false
-    },
-    "pageCount": {
-      "description": "The number of pages, filled in after pagination.",
-      "type": "object",
-      "required": ["type"],
-      "properties": {
-        "type": {
-          "const": "PageCount"
         }
       },
       "additionalProperties": false
@@ -89,11 +67,44 @@
         "lang": {
           "$ref": "#/$defs/lang"
         },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "aria-label": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-description": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-hidden": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-disabled": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-checked": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-expanded": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-selected": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-pressed": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-current": {
+          "$ref": "#/$defs/current"
+        },
         "style": {
           "$ref": "#/$defs/style"
         },
         "src": {
           "type": "string"
+        },
+        "alt": {
+          "$ref": "#/$defs/alt"
         }
       },
       "additionalProperties": false
@@ -118,12 +129,45 @@
         "lang": {
           "$ref": "#/$defs/lang"
         },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "aria-label": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-description": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-hidden": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-disabled": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-checked": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-expanded": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-selected": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-pressed": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-current": {
+          "$ref": "#/$defs/current"
+        },
         "style": {
           "$ref": "#/$defs/style"
         },
         "viewBox": {
           "type": "string",
           "description": "Four numbers: min-x, min-y, width, height."
+        },
+        "alt": {
+          "$ref": "#/$defs/alt"
         },
         "width": {
           "$ref": "#/$defs/number"
@@ -170,7 +214,7 @@
       "required": ["type"],
       "properties": {
         "type": {
-          "enum": ["div", "p", "span", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "strong", "em", "b", "i", "u", "s", "small", "sub", "sup", "br", "hr", "code", "pre", "section", "article", "header", "footer", "nav", "main", "aside", "figure", "figcaption", "blockquote", "address", "mark"]
+          "enum": ["div", "p", "span", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "caption", "thead", "tbody", "tfoot", "tr", "strong", "em", "b", "i", "u", "s", "small", "sub", "sup", "br", "hr", "code", "pre", "section", "article", "header", "footer", "nav", "main", "aside", "figure", "figcaption", "blockquote", "address", "mark"]
         },
         "className": {
           "$ref": "#/$defs/className"
@@ -183,6 +227,36 @@
         },
         "lang": {
           "$ref": "#/$defs/lang"
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "aria-label": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-description": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-hidden": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-disabled": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-checked": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-expanded": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-selected": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-pressed": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-current": {
+          "$ref": "#/$defs/current"
         },
         "style": {
           "$ref": "#/$defs/style"
@@ -213,6 +287,36 @@
         "lang": {
           "$ref": "#/$defs/lang"
         },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "aria-label": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-description": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-hidden": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-disabled": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-checked": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-expanded": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-selected": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-pressed": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-current": {
+          "$ref": "#/$defs/current"
+        },
         "style": {
           "$ref": "#/$defs/style"
         },
@@ -231,7 +335,7 @@
       "required": ["type"],
       "properties": {
         "type": {
-          "enum": ["th", "td"]
+          "enum": ["td"]
         },
         "className": {
           "$ref": "#/$defs/className"
@@ -245,6 +349,36 @@
         "lang": {
           "$ref": "#/$defs/lang"
         },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "aria-label": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-description": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-hidden": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-disabled": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-checked": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-expanded": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-selected": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-pressed": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-current": {
+          "$ref": "#/$defs/current"
+        },
         "style": {
           "$ref": "#/$defs/style"
         },
@@ -253,6 +387,87 @@
         },
         "colspan": {
           "$ref": "#/$defs/span"
+        },
+        "rowSpan": {
+          "$ref": "#/$defs/rowSpan"
+        },
+        "rowspan": {
+          "$ref": "#/$defs/rowSpan"
+        },
+        "children": {
+          "$ref": "#/$defs/children"
+        }
+      },
+      "additionalProperties": false
+    },
+    "header": {
+      "description": "A table header cell.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["th"]
+        },
+        "className": {
+          "$ref": "#/$defs/className"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "lang": {
+          "$ref": "#/$defs/lang"
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "aria-label": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-description": {
+          "$ref": "#/$defs/words"
+        },
+        "aria-hidden": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-disabled": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-checked": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-expanded": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-selected": {
+          "$ref": "#/$defs/flag"
+        },
+        "aria-pressed": {
+          "$ref": "#/$defs/toggle"
+        },
+        "aria-current": {
+          "$ref": "#/$defs/current"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "colSpan": {
+          "$ref": "#/$defs/span"
+        },
+        "colspan": {
+          "$ref": "#/$defs/span"
+        },
+        "rowSpan": {
+          "$ref": "#/$defs/rowSpan"
+        },
+        "rowspan": {
+          "$ref": "#/$defs/rowSpan"
+        },
+        "scope": {
+          "enum": ["row", "col", "rowgroup", "colgroup"],
+          "description": "Which cells it is the header of."
         },
         "children": {
           "$ref": "#/$defs/children"
@@ -353,6 +568,44 @@
       "description": "A BCP 47 language tag, such as `en` or `pt-BR`.",
       "pattern": "^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$"
     },
+    "role": {
+      "enum": ["alert", "alertdialog", "article", "banner", "blockquote", "button", "caption", "cell", "checkbox", "code", "columnheader", "combobox", "complementary", "contentinfo", "dialog", "document", "figure", "form", "generic", "group", "heading", "img", "link", "list", "listbox", "listitem", "log", "main", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "navigation", "none", "note", "option", "paragraph", "radio", "radiogroup", "region", "row", "rowgroup", "rowheader", "search", "searchbox", "separator", "status", "switch", "tab", "table", "tablist", "tabpanel", "textbox", "toolbar", "tooltip", "tree", "treeitem", "image", "presentation"],
+      "description": "What it is to assistive technology, if not what its tag says."
+    },
+    "words": {
+      "type": "string",
+      "description": "For assistive technology; never drawn."
+    },
+    "flag": {
+      "enum": [
+        "true",
+        "false",
+        true,
+        false
+      ]
+    },
+    "toggle": {
+      "enum": [
+        "true",
+        "false",
+        "mixed",
+        true,
+        false
+      ]
+    },
+    "current": {
+      "enum": [
+        "page",
+        "step",
+        "location",
+        "date",
+        "time",
+        "true",
+        "false",
+        true,
+        false
+      ]
+    },
     "style": {
       "description": "CSS properties in camelCase (`paddingLeft`); bare numbers are px where CSS takes lengths: see docs/SUPPORTED.md.",
       "type": "object",
@@ -375,6 +628,16 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 1000
+    },
+    "rowSpan": {
+      "type": "integer",
+      "description": "0 is to the end of the row group.",
+      "minimum": 0,
+      "maximum": 65534
+    },
+    "alt": {
+      "type": "string",
+      "description": "What it shows, in words; empty for decoration."
     },
     "paintValue": {
       "type": "string",
@@ -687,6 +950,17 @@
         },
         "stroke-linejoin": {
           "$ref": "#/$defs/lineJoin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "field": {
+      "description": "Text the program that renders the tree fills in.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["PageNumber", "PageCount"]
         }
       },
       "additionalProperties": false

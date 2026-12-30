@@ -1,0 +1,14 @@
+{"type": "div", "className": "grid h-full w-full grid-cols-3 gap-8 bg-slate-100 p-8",
+  "children": [
+    {"type": "div", "className": "flex h-20 items-center justify-center rounded-xl bg-white text-slate-700 inset-shadow-sm",
+     "children": [{"type": "p", "className": "text-xs", "children": [{"type": "#text", "text": "inset-shadow-sm"}]}]},
+    {"type": "div", "className": "flex h-20 items-center justify-center rounded-xl bg-white text-slate-700 border-4 border-indigo-500 inset-shadow-[0_4px_12px_#000]",
+     "children": [{"type": "p", "className": "text-xs", "children": [{"type": "#text", "text": "under a border"}]}]},
+    {"type": "div", "className": "flex h-20 items-center justify-center rounded-xl bg-white text-slate-700 inset-ring-4 inset-ring-rose-500/60",
+     "children": [{"type": "p", "className": "text-xs", "children": [{"type": "#text", "text": "inset-ring-4"}]}]},
+    {"type": "div", "className": "flex h-20 items-center justify-center rounded-3xl bg-linear-to-r from-sky-300 to-indigo-300 text-slate-900 inset-shadow-sm inset-shadow-black/60",
+     "children": [{"type": "p", "className": "text-xs", "children": [{"type": "#text", "text": "over a gradient"}]}]},
+    {"type": "div", "className": "flex h-20 items-center justify-center rounded-xl bg-white text-slate-700 shadow-lg inset-shadow-sm inset-shadow-amber-600/80 ring-2 ring-inset ring-amber-500",
+     "children": [{"type": "p", "className": "text-xs", "children": [{"type": "#text", "text": "all of them"}]}]},
+    {"type": "div", "className": "flex h-20 items-center justify-center rounded-xl bg-white text-slate-700", "style": {"boxShadow": "inset 8px 8px 0 #f472b6, inset -8px -8px 0 #60a5fa, inset 0 0 10px 6px #0f172a"},
+     "children": [{"type": "p", "className": "text-xs", "children": [{"type": "#text", "text": "boxShadow list"}]}]}]}

@@ -1,0 +1,82 @@
+{
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz",
+    "node": "v26.15.0",
+    "typeset": "0.2.0",
+    "date": "2026-12-23"
+  },
+  "rows": [
+    {
+      "template": "Social card, 1200 × 630",
+      "engine": "Typeset",
+      "ms": 68.2,
+      "renders": 45,
+      "bytes": 43583,
+      "pages": 1
+    },
+    {
+      "template": "Social card, 1200 × 630",
+      "engine": "Takumi 2.23.2",
+      "ms": 2.85,
+      "renders": 1041,
+      "bytes": 33465,
+      "pages": 1
+    },
+    {
+      "template": "Social card, 1200 × 630",
+      "engine": "Satori 0.67.1 + resvg-js 2.6.2",
+      "ms": 19.7,
+      "renders": 153,
+      "bytes": 36211,
+      "pages": 1
+    },
+    {
+      "template": "Invoice, 1 page",
+      "engine": "Typeset",
+      "ms": 8.65,
+      "renders": 347,
+      "bytes": 12065,
+      "pages": 1
+    },
+    {
+      "template": "Invoice, 1 page",
+      "engine": "takumi-pdf 0.22.2",
+      "ms": 8.73,
+      "renders": 331,
+      "bytes": 12078,
+      "pages": 1
+    },
+    {
+      "template": "Invoice, 1 page",
+      "engine": "react-pdf 4.9.2",
+      "ms": 21.7,
+      "renders": 119,
+      "bytes": 10517,
+      "pages": 1
+    },
+    {
+      "template": "Statement, 1,200 rows",
+      "engine": "Typeset",
+      "ms": 473,
+      "renders": 9,
+      "bytes": 234432,
+      "pages": 33
+    },
+    {
+      "template": "Statement, 1,200 rows",
+      "engine": "takumi-pdf 0.22.2",
+      "ms": 419,
+      "renders": 9,
+      "bytes": 155145,
+      "pages": 33
+    },
+    {
+      "template": "Statement, 1,200 rows",
+      "engine": "react-pdf 4.9.2",
+      "ms": 4040,
+      "renders": 9,
+      "bytes": 144933,
+      "pages": 32
+    }
+  ]
+}

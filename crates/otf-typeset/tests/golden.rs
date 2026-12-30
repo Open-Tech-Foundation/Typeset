@@ -36,10 +36,11 @@ fn goldens() {
         let (_, json, width, height, look) = cases().swap_remove(I);
         render(&json, width, height, look)
     }
-    let runs: [fn(bool) -> Result<Golden, String>; 11] = [
-        case::<0>, case::<1>, case::<2>, case::<3>, case::<4>, case::<5>, case::<6>, case::<7>,
-        case::<8>, case::<9>, case::<10>,
-    ];
+    macro_rules! runs {
+        ($($i:literal)*) => { [$(case::<$i>),*] };
+    }
+    let runs: [fn(bool) -> Result<Golden, String>; 21] =
+        runs!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20);
     assert_eq!(runs.len(), cases().len(), "a case for every document");
     for ((name, ..), run) in cases().into_iter().zip(runs) {
         suite.register(GoldenCase::new(name, run));
@@ -79,14 +80,11 @@ fn svg_goldens() {
     }
 }
 
-/// Chrome's rendering of each SVG golden against its PNG golden, when
-/// `scripts/svg-check.sh` has made them (`OTF_SVG_RASTERS` names where).
-/// Two renderers never agree pixel for pixel; this asks that they draw the
-/// same thing: on average within 1.5 %, and at most 2.5 % of pixels off by
-/// more than 48 levels in a channel (edges, anti-aliasing, image filters).
-#[test]
-fn svg_rasters_match_the_goldens() {
-    let Some(dir) = std::env::var_os("OTF_SVG_RASTERS") else {
+/// Compares the rasters in the directory `var` names with the goldens: on
+/// average within `mean` %, and at most `off` % of pixels more than 48
+/// levels off in a channel (edges, anti-aliasing, image filters).
+fn compare_rasters(var: &str, mean: f64, off: impl Fn(&str) -> f64) {
+    let Some(dir) = std::env::var_os(var) else {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
@@ -113,14 +111,44 @@ fn svg_rasters_match_the_goldens() {
             far += u64::from(d > 48);
         }
         let n = u64::from(golden.width()) * u64::from(golden.height());
-        let mean = sum as f64 / n as f64 / 255.0 * 100.0;
-        let off = far as f64 / n as f64 * 100.0;
-        println!("{name}: mean {mean:.2} %, {off:.2} % of pixels off by more than 48");
-        if mean > 1.5 || off > 2.5 {
-            failures.push(format!("{name}: mean {mean:.2} %, {off:.2} % off"));
+        let average = sum as f64 / n as f64 / 255.0 * 100.0;
+        let share = far as f64 / n as f64 * 100.0;
+        println!("{name}: mean {average:.2} %, {share:.2} % of pixels off by more than 48");
+        if average > mean || share > off(name) {
+            failures.push(format!("{name}: mean {average:.2} %, {share:.2} % off"));
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// Chrome's rendering of each SVG golden against its PNG golden, when
+/// `scripts/svg-check.sh` has made them. Two renderers never agree pixel
+/// for pixel; this asks that they draw the same thing.
+#[test]
+fn svg_rasters_match_the_goldens() {
+    compare_rasters("OTF_SVG_RASTERS", 1.5, |_| 2.5);
+}
+
+/// Chrome's rendering of each document as HTML with the real Tailwind
+/// against its golden, when `scripts/chrome-check.sh` has made them. Text
+/// is hinted and placed by another engine, so small text counts for more
+/// than in the SVG check.
+#[test]
+fn html_rasters_match_the_goldens() {
+    compare_rasters("OTF_HTML_RASTERS", 2.0, |_| 4.0);
+}
+
+/// Writes each document as JSON for `scripts/chrome/render.mjs`.
+#[test]
+fn html_documents() {
+    const DIR: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/html-goldens");
+    let _ = std::fs::remove_dir_all(DIR);
+    std::fs::create_dir_all(DIR).unwrap();
+    let images = html_images();
+    for (name, json, width, height, look) in cases() {
+        let document = html_document(&json, width, height, look, &images);
+        std::fs::write(format!("{DIR}/{name}.json"), document.to_string()).unwrap();
+    }
 }
 
 /// A3 turned landscape: 420 × 297 mm, 1587.4 × 1122.5 CSS px, drawn on

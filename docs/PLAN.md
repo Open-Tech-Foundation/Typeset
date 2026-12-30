@@ -34,11 +34,11 @@ write UI.
 | D1 | Input is a data tree of four node kinds; tag names only pick default styles. |
 | D2 | Styling is CSS properties in a `style` object, over a base stylesheet the options pick: `Base::Browser` (the default, the HTML spec's) or `Base::Tailwind` (its preflight on top). Tailwind v4 utilities in `className` are an optional layer over that core, behind the `tailwind` feature (on by default). No CSS file. |
 | D3 | A `theme` option extends or overrides the default theme (colours, fonts, spacing, breakpoints), like Tailwind's `@theme`. |
-| D4 | Anything unsupported fails loudly: `ERR_TYPESET_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. Known gaps carry a hint, a supported alternative where there is one; `validate` lists every problem before layout at once, and `docs/SUPPORTED.md` is generated from the same tables. |
+| D4 | Anything unsupported fails loudly: `ERR_TREEFRAME_UNSUPPORTED: class "float-left" at Invoice > div[2]`. Never silently dropped. Known gaps carry a hint, a supported alternative where there is one; `validate` lists every problem before layout at once, and `docs/SUPPORTED.md` is generated from the same tables. |
 | D5 | Layout: block, inline, flex, simple grid, tables, absolute/fixed. Fragmentation is designed in from the start, not added later. |
 | D6 | `fixed` boxes repeat on every page and are placed on the whole sheet, margins included, so headers and footers sit in the margins. This departs from CSS, where they are placed inside the page area; it is documented. |
 | D7 | Page numbers are placeholders (`<PageNumber/>`, `<PageCount/>`) filled in after pagination. No callbacks into the caller. |
-| D8 | Typeset paints straight into a 2D-Engine `Scene`; `otf-2d-engine-draw` stays the absolute-position API for images. Shared helpers (colour and SVG path parsing) come from `draw`. |
+| D8 | Typeset paints straight into a 2D-Engine `Scene` (`otf-treeframe-paint`); `otf-2d-engine-draw` stays the absolute-position API for images. Shared helpers (colour and SVG path parsing) come from `draw`. |
 | D9 | One scene per page, three kinds of output: PDF via `otf-pdf-write`, SVG via `otf-2d-engine-svg`, raster via `otf-2d-engine-cpu` plus the otf-pixels encoders. SVG text is written as glyph outlines, so it renders the same everywhere without embedded fonts. |
 | D10 | The JSX runtime, TypeScript types and the `runtime:` module live in ES-Runtime, not here. |
 
@@ -57,7 +57,7 @@ write UI.
   `polygon` and `g`, styled by `fill`, `stroke`, `stroke-width`, `viewBox`). This covers inline
   icon sets such as Lucide, which agents use constantly.
 - **Tags:** default styles for `div p span h1–h6 ul ol li table thead tbody
-  tfoot tr th td a img strong em b i u s small sub sup br hr code pre section
+  tfoot tr th td caption a img strong em b i u s small sub sup br hr code pre section
   article header footer nav main aside figure figcaption blockquote address
   mark`, from the base styles (§4). Any other tag is an error.
 - **`src`:** a key into `resources.images`, or the bytes themselves.
@@ -65,21 +65,22 @@ write UI.
   for shape (a `mailto:` holds addresses and `?name=value` headers, RFC 6068;
   a `tel:` a global `+` number or a local one with `phone-context`, RFC 3966);
   `#id` jumps to the node with that `id`. Other schemes are unsupported.
-- **`dir`:** `"ltr"`, `"rtl"` or `"auto"`, inherited, `ltr` when no node
+- **`alt`:** on `img` and `svg` (HTML's `svg` has none): what it shows, in
+  words; `""` says it is decoration. **`scope`:** on `th`, as in HTML. Both
+  are for a PDF's structure (§6).
+- **`dir`:** `"ltr", `"rtl"` or `"auto"`, inherited, `ltr` when no node
   sets it. It sets the base direction of the paragraphs inside (and CSS
   `direction`: `text-start`, logical classes such as `ps-*` and `space-x-*`,
   flex rows and block placement follow it), and decides whether `rtl:` and
   `ltr:` classes apply. `auto` takes the direction of the first strong
   character of the text inside, skipping nodes with their own `dir`, as
   HTML does; it suits user-supplied text such as names. On an inline
-  element a direction different from its paragraph's is unsupported (D4):
-  HTML would isolate it, and otf-fonts has no bidi isolation.
+  element it isolates the text, as HTML does: what is inside does not
+  reorder what is around it.
 - **`lang`:** a BCP 47 tag (`en`, `he-IL`, `sr-Latn`), checked for shape,
-  inherited. On a block it is its paragraphs' language for otf-fonts
-  (language forms) and for `text-transform` (Turkish and Azerbaijani `i`).
-  The root's is the document language: the PDF `/Lang` in T5. On an inline
-  element a language different from its paragraph's is unsupported (D4)
-  until otf-fonts takes a language per span (§8, item 7).
+  inherited. It is its text's language for otf-fonts (language forms, line
+  breaks), each span having its own, and for `text-transform`, which reads a word across elements (Chrome does not).
+  The root's is the document language: the PDF `/Lang` in T5.
 - **Rust API:** build the tree directly, or deserialize it from JSON (our own
   small reader, with limits).
 
@@ -101,7 +102,7 @@ write UI.
 
 **The CSS core** is every property in `docs/SUPPORTED.md`, in `style`
 objects. It is complete without Tailwind: with the `tailwind` feature off,
-a non-empty `className` is `ERR_TYPESET_UNSUPPORTED` with a hint. CI builds
+a non-empty `className` is `ERR_TREEFRAME_UNSUPPORTED` with a hint. CI builds
 and tests that (`tsr test:css`).
 
 **List markers** hang outside the item (`list-style-position: inside` is
@@ -124,11 +125,15 @@ numbers (decimal, alpha, roman) are text ending a space before the item.
   presentation attributes sit under every class, as in browsers.
 - **Paint:** `bg-*`, gradients (`bg-linear-to-*`, `bg-radial` with
   `/srgb`, `/oklab` and arbitrary shape, size and `at` position,
-  `from/via/to-*`; `bg-conic` is unsupported), the table `display` values
-  (`table`, `table-row`, `table-cell` and the row groups; not
-  `table-caption`, `table-column` or `inline-table`),
-  `opacity-*`, `shadow-*`, `rotate-* scale-* translate-*`,
-  `mix-blend-*`, `object-contain/cover`.
+  `from/via/to-*`; `bg-conic` in images and SVG, not in PDF), the table `display` values
+  (`table`, `table-row`, `table-cell`, `table-caption` and the row groups;
+  not `table-column` or `inline-table`), `caption-top` and `caption-bottom`,
+  `opacity-*`, `shadow-*`, `inset-shadow-*`, `ring-*` (`ring-offset-*`,
+  `ring-inset`), `inset-ring-*`, `rotate-* scale-* translate-*`,
+  `mix-blend-*`, `bg-blend-*`, `isolate`, `drop-shadow-*`, `text-shadow-*`,
+  `mask-*` (linear and radial gradients, images by key, and the longhands;
+  not `mask-conic-*`, `mask-subtract`, `mask-exclude`, `round` or `space`),
+  `box-decoration-clone`, `object-contain/cover`.
 - **Print:** `break-before-* break-after-* break-inside-*`.
 
 **Value syntax and variants:**
@@ -143,26 +148,30 @@ numbers (decimal, alpha, roman) are text ending a space before the item.
 - Units: CSS px (1/96 in) and `rem` = 16 px; the default spacing step is
   0.25 rem.
 
-**Checked against Tailwind:** a committed fixture maps each supported class to
-the CSS that Tailwind v4 generates for it. The fixture is produced by a dev-only
-script; neither Tailwind nor Node is needed at build or run time.
+**Checked against Tailwind:** TreeFrame checks each class against the CSS that
+Tailwind v4 generates for it. `tsr reference:tailwind` checks here that every
+class the reference lists is one Tailwind has.
 
 **Hints, validation and the reference:**
 - Every known gap is in a table with a hint: tags and attributes in
-  `otf-typeset-tree`, classes, variants, `style` properties and what only
-  layout refuses in `otf-typeset-style`. Errors carry the hint, render
+  `otf-treeframe-nodes`, classes, variants, `style` properties and what only
+  layout refuses in `otf-treeframe-style`. Errors carry the hint, render
   errors included.
 - `validate` runs every check the tree, its computed styles, the images
   and the fonts decide, in the order rendering makes them, but collects
   every problem instead of stopping: options, styles, images, then what
   layout checks before measuring (table structure and collapsed borders,
-  an inline element's `lang` and `dir`, `vertical-align` on inline boxes,
-  `mix-blend-*`, SVG paint and paths, text with no font). The first
+  `vertical-align` on inline boxes,
+  masks on inline elements, SVG paint and paths, text with no font); for
+  PDF/UA, the structure (§6). The first
   diagnostic is always the error a render returns. A test replays the
   fuzz corpus to keep them in step, and the render fuzz target asserts it.
 - Only what needs the layout itself is left to rendering:
   - more pages than `max_pages`;
-  - an `#id` link whose target lands on no page (a `hidden` element, say).
+  - an `#id` link whose target lands on no page (a `hidden` element, say);
+  - more layers inside each other than 2D-Engine takes (256);
+  - under a PDF/A profile, what is drawn: transparency (PDF/A-1) and
+    characters no font has.
 
   When `validate` finds nothing, rendering fails only for these (or when
   an output writer does).
@@ -171,6 +180,21 @@ script; neither Tailwind nor Node is needed at build or run time.
   class parser itself; `tsr ci` fails when they are stale, and `tsr
   reference:tailwind` fails if they list a class Tailwind does not
   generate.
+
+**Compositing** (CSS Compositing 1, Masking 1, Filter Effects 1):
+- A stacking context is an isolated group. It gets a layer when something in
+  it blends, so a blend stops at `isolate`, a `z-index`, opacity, a
+  transform, a filter or a mask, and passes through plain clips.
+- Opacity, blending, isolation and `drop-shadow()` on an inline element
+  apply to all it holds as one, over every line. A mask there is an error,
+  as is an absolute box inside such an element.
+- `drop-shadow()` takes the blur's standard deviation, `text-shadow` a blur
+  radius, twice that. Text casts its shadow as if opaque, whatever its own
+  colour's alpha.
+- One `background-blend-mode`, `mask-size`, `mask-position` and so on
+  applies to every layer; lists of them are not read.
+- Known difference: a gradient background is not repeated under a
+  translucent border, where browsers start it again; it runs on instead.
 
 ## 5. Layout and pagination
 
@@ -181,23 +205,40 @@ script; neither Tailwind nor Node is needed at build or run time.
 - **Flex:** the full single-line and wrapping algorithm, including `grow`,
   `shrink`, `basis` and `gap`.
 - **Grid (simple):** fixed, `fr` and `auto` tracks; `gap`; column and row
-  spans; items placed in order. No named areas and no subgrid.
-- **Table:** fixed and automatic column widths, and `colspan`. `rowspan` comes
-  later. Both border models: collapsing (preflight's default; borders on the
+  spans; items placed in order; `justify-content` and `align-content`
+  place the tracks. No named areas and no subgrid.
+- **Table:** fixed and automatic column widths, `colspan` and
+  `rowspan` (0 is to the end of the row group), and captions above or below
+  the grid, as wide as the table and outside its border and background.
+  Both border models: collapsing (preflight's default; borders on the
   table, row groups, rows and cells merge per CSS 2 §17.6.2.1) and separate
   with `border-spacing`. `thead` first and `tfoot` last; cells stretch to
   their row and align their content by `vertical-align` (middle by default).
+  Height that a spanning cell or the table's own `height` adds is shared as
+  Chrome shares it (measured: `row_heights_are_shared_as_in_chrome`). The
+  backgrounds of rows and row groups show behind their cells only, a
+  spanning cell showing those of the row it starts in. Rows a cell spans
+  stay on one page when they fit; past that the cell goes on with its rows.
+  A caption stays with its table's first or last rows. A grid may have a
+  million cells, columns times rows; columns that only a `colspan` makes
+  are dropped, as in browsers.
   A `tr` directly in a `table` gets an implied `tbody`, as HTML's parser
-  gives it. Not yet, each an `ERR_TYPESET_UNSUPPORTED`: `rowSpan`,
-  `caption`, `col` and `colgroup` (and Tailwind's `table-caption`,
-  `table-column*` and `caption-*`); other misplaced table content (text, a
+  gives it. Not yet, each an `ERR_TREEFRAME_UNSUPPORTED`: `col` and
+  `colgroup` (and Tailwind's `table-column*`); table parts outside a table; other misplaced table content (text, a
   block, or a cell where a row or group belongs); dashed and dotted
   collapsed borders. Collapsed outer borders lie wholly inside the table's
   box. This is deliberate: CSS 2.1 §17.6.2 puts half of each outside, but
   Chrome and Firefox both draw them inside (a table with 1 px collapsed
   borders around two 20 px cells measures 43 px, its left line at its
   edge, checked in both). Templates are written and checked in browsers, so
-  matching them wins over the letter of CSS 2.1.
+  matching them wins over the letter of CSS 2.1. Cells meet in the middle of
+  the lines between them, and lines are drawn on whole pixels, as in Chrome.
+  Column widths are Chromium's algorithm (`table_layout_utils.cc`, CSS Tables
+  3 §3.9.3), also for `colspan`, percentages and columns with a width.
+  `scripts/chrome/tables.mjs` measures tables in Chrome for `tests/tables.rs`;
+  with `--random` it measures random ones for a sweep. One Chrome quirk is
+  left out: a collapsing table with no border at all on the right of a row
+  takes the next row's left one for it.
 
 **Pagination:**
 - **Lines:** a block breaks between lines. Orphans and widows default to 2.
@@ -222,7 +263,7 @@ script; neither Tailwind nor Node is needed at build or run time.
   legal, ledger, upright as the spec gives them) or a width and height in
   px, pt, mm or inches; `landscape()` and `portrait()` turn them, as
   `size: A4 landscape` does, and turning twice is turning once. A side
-  that is zero, negative or not finite is `ERR_TYPESET_INVALID`. `fixed` boxes repeat on
+  that is zero, negative or not finite is `ERR_TREEFRAME_INVALID`. `fixed` boxes repeat on
   every page (D6), and page placeholders are filled in after all pages are
   known (D7).
 - **How:** the flow is laid out once at the page area's width, then cut into
@@ -233,11 +274,9 @@ script; neither Tailwind nor Node is needed at build or run time.
   resort, and cuts through it if nothing else fits. A box cut by a break has
   no border, radius or padding at the cut, and runs to the foot of the page
   area, as Chrome draws it (`box-decoration-break: slice`, the default and
-  `box-decoration-slice`). `box-decoration-clone` is
-  `ERR_TYPESET_UNSUPPORTED`: its main use, an inline box repeating its
-  padding and border on each line, needs otf-fonts to space every line end
-  (§8), and for page breaks pagination would have to keep room for the
-  repeated edges. A margin at a break is dropped.
+  `box-decoration-slice`). With `box-decoration-clone` each piece has its
+  own, on every page and, for an inline box, on every line, and the content
+  makes room for them. A margin at a break is dropped.
 - **Placeholders:** `<PageNumber/>` and `<PageCount/>` are laid out with a
   guess, the flow is paginated, and the pass repeats with the real numbers
   until they stop changing (at most three passes). In a `fixed` box they
@@ -254,6 +293,24 @@ script; neither Tailwind nor Node is needed at build or run time.
 | `render_image(tree, options)` | One page at `width × height`; PNG, JPEG, WebP or AVIF through otf-pixels; a device-pixel ratio option |
 | `render_scenes(tree, options)` | The page scenes, for callers that draw or write them themselves |
 
+**Structure.** Every PDF is tagged. `structure.rs` makes the elements from
+TreeFrame's accessibility tree (`AccessTree`), before layout: headings, paragraphs (one around
+each run of text that has none), lists with labels and bodies, tables with
+header scopes and spans, figures with their `alt`, links, and `Span`s for
+another language. The first page's scene opens them all, empty, in the order
+of the tree, and painting names the element of each run of text and each
+image, so reading order does not follow painting order. Everything else is
+an artifact: backgrounds, borders, shadows, text decorations, and what
+repeats on later pages.
+
+**Profiles.** `PdfOptions::profile`: PDF/UA-1 and one of PDF/A-1a, 1b, 2a,
+2b, 2u, 3a, 3b, 3u. otf-pdf's writer holds the rules; `validate` has it check
+the structure alone, with nothing drawn, so the rules are in one place. A
+violation is an error at its node; the writer names boxes only as artifacts,
+so for transparency Typeset looks for the node whose style brings it.
+`tsr verapdf` has veraPDF check the invoice, report and statement (PDF/UA-1,
+PDF/A-2b) and a small document in every profile.
+
 JPEG images pass into the PDF without being decoded and re-encoded where the
 writer allows it.
 
@@ -263,39 +320,48 @@ writer allows it.
   parser and layout are fuzzed.
 - **Limits, each with a default and an error naming the limit:** nodes, tree
   depth, text bytes, pages, page and image size, decoded image pixels.
-- A cancel/budget hook is checked during layout and painting, not only
-  between pages.
+- **Cancelling:** `PageOptions::cancel` takes a `CancelToken`, checked
+  between nodes while computing styles, laying out and painting, between
+  images, and between pages; the render returns `ERR_TREEFRAME_CANCELLED`.
+  Rasterizing and encoding one image, and writing a PDF's fonts, each run
+  to their end.
 - **Text stays text.** Nothing is parsed as markup, so data cannot inject
   anything.
 
 ## 8. Crates and dependencies
 
 ```
-otf-typeset-tree    node types, node paths, limits, JSON reader, the shared
-                    error and path types
-otf-typeset-style   base styles, CSS properties, theme, computed styles; feature: tailwind (classes)
-otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
-otf-typeset         painting into Scene; features: pdf, svg, raster
+otf-treeframe-nodes   node types, node paths, limits, JSON reader, errors
+otf-treeframe-style   base styles, CSS properties, Tailwind classes, theme
+otf-treeframe-layout  box tree, block/inline/flex/grid/table, fragmentation
+otf-treeframe-paint   a laid-out page into a Scene, hit testing, accessibility tree
+otf-typeset           pages, page numbers, the page limit; features: pdf, svg, raster
 ```
 
-Style and layout depend on `otf-typeset-tree`. The tree is the input contract
-that ES-Runtime and Rust callers build: it changes rarely and carries its own
-semver. The Tailwind table changes with every Tailwind release; keeping the
-two apart means a Tailwind update never touches the contract crate.
+The first four are [TreeFrame](https://github.com/Open-Tech-Foundation/TreeFrame)'s,
+from crates.io. They began here, as `otf-typeset-{tree,style,layout,paint}`, and
+moved so that a program with no pages, such as the OTF Web Browser drawing its
+interface, need not depend on a document engine. A fix to the tree, styles,
+layout or painting is made there. `otf-typeset` has what is about documents:
 
-**Allowed dependencies:** `otf-fonts` 0.7+, `otf-2d-engine-{geom,color,scene,draw}`,
+- `tree.rs`: `Tree`, with the fields `PageNumber` and `PageCount`;
+- `pages.rs`: which side a page is on, blank pages, margins, `fixed` boxes on each
+  sheet, page numbers, `max_pages`;
+- `structure.rs`: PDF's elements from the accessibility tree;
+- `error.rs`: TreeFrame's errors pass through with their `ERR_TREEFRAME_*` codes;
+  only the page limit has its own, `ERR_TYPESET_LIMIT`.
+
+**Allowed dependencies:** `otf-treeframe-{nodes,style,layout,paint}` 0.1, `otf-fonts` 0.12+, `otf-2d-engine-{geom,color,scene,draw}`,
 `otf-2d-engine-cpu` and `otf-pixels` (feature `raster`), `otf-2d-engine-svg`
-(feature `svg`), `otf-pdf` 0.4+ with `write` (feature `pdf`). Nothing else at
-run time. `otf-pdf` reads compressed streams with `otf-compress`, whose Brotli
+(feature `svg`), and `otf-pdf` 0.9+ with `write` (feature `pdf`). Nothing else at run time. `otf-pdf` reads compressed streams with `otf-compress`, whose Brotli
 decoder brings `alloc-no-stdlib` (BSD-3-Clause): `deny.toml` allows that
 licence for that one crate, as Fonts does. The default `bundled-fonts` feature adds
 `otf-fonts-bundled`, whose Noto fonts are OFL-1.1 font data: `deny.toml`
 allows that licence for that crate only, as Fonts does.
 
 **Where the 2D-Engine crates come from:**
-- `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.3.0; use
-  those, never local path dependencies. `otf-typeset-style` parses colours
-  with `draw`'s `parse_color` (D8).
+- `geom`, `color`, `scene`, `draw`, `cpu` and `svg` are on crates.io at 0.9.0; use
+  those, never local path dependencies.
 - `otf-2d-engine-testing` stays `publish = false` on purpose. The golden
   images take it as a git dev-dependency pinned to a commit, allowed for that
   one crate in `deny.toml`. Dev-dependencies are dropped on publish, so CI
@@ -306,15 +372,18 @@ allows that licence for that crate only, as Fonts does.
 | Repo | Need | Needed by |
 |---|---|---|
 | Fonts | **Rich-text layout:** styled runs (font, size, weight, colour, decoration, link range) and inline atoms with a width and a baseline, in one paragraph. *Done:* `layout_spans` in otf-fonts 0.6, which T3 uses | T3 |
-| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core` 0.7, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
+| 2D-Engine | A release of `raster` and `cpu` on otf-fonts 0.6. *Done:* 2D-Engine 0.3.0 reads fonts through `otf-fonts-core`, one copy with Typeset's, and records each font's face (`SceneBuilder::add_font`) | T5 |
 | 2D-Engine | The CPU renderer filled an even-odd path solid across whole 256 px tiles inside it. *Done:* fixed in 0.3.0. Border rings stay one non-zero path, because the same path clips multi-coloured borders and clips are non-zero (D-73) | T4 |
-| 2D-Engine | Blend modes beyond source-over (`mix-blend-*`); until then a blend mode other than `normal` is an error | T6 |
-| 2D-Engine | **Compositing in sRGB, as browsers do.** The CPU renderer composites in linear light (D-71 decodes even gradient colours to it), so translucent fills come out lighter than in Chrome: white at 60 % over black is 203 in Typeset's PNG, 153 in Chrome. Solid colours, `opacity-*` and gradients to `transparent` alike; SVG and PDF output are unaffected. Needs an sRGB compositing mode for the raster output; `translucent_fills_composite_as_in_browsers` is the ignored test that tracks it | — |
-| Fonts | Still open after otf-fonts 0.7, each an `ERR_TYPESET_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); **(7)** a language per span, for `lang` on an inline element (a block's `lang` is its paragraphs' language already); spacing at each line's start and end for an inline box broken across lines, for `box-decoration-clone`; and bidi isolation (UAX #9 isolates), for `dir` on an inline element. Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
+| 2D-Engine | Blend modes beyond source-over (`mix-blend-*`). *Done:* 2D-Engine 0.6 has the 16 CSS shares with PDF, soft masks and drop shadows; `plus-lighter` and `plus-darker` stay errors | T6 |
+| Fonts | Still open after otf-fonts 0.9, each an `ERR_TREEFRAME_UNSUPPORTED` until then: **(2)** alignment to the line box, for `align-top` and `align-bottom`; **(5)** a `break-spaces` mode where preserved spaces take room and wrap instead of hanging (`whitespace-break-spaces` lays out as `pre-wrap` meanwhile); Also, from Typeset's side: an absolutely positioned box with neither `left` nor `right` takes its static position from the left even in `rtl`; `align-text-top` and `align-text-bottom` on inline text (they work on images and inline blocks), and `word-break` is the paragraph's, as `layout_spans` takes one per layout | T5 |
+| Fonts | A right-to-left line too wide for its box should start at the box's right edge and run out to the left, as in Chrome (CSS Text 3 aligns such lines to the start). It starts at the left edge: `layout.rs` takes negative free space as 0 | — |
+| Fonts | **Waiting, next round:** a bundled monospaced face, Noto Sans Mono, in `otf-fonts-bundled`, next to Noto Sans | `font-mono` |
+| TreeFrame | **Waiting, next round, after Fonts:** using that face for `monospace`, and for nothing else. Until then `font-mono` and `code` are set in Noto Sans when no font is added. Typeset cannot add the face itself: with no font of the caller's, other text would be set in it too | `font-mono` |
 | 2D-Engine | **`otf-2d-engine-svg`:** a scene-to-SVG writer, the vector counterpart of `otf-pdf-write`. *Done:* on crates.io at 0.3.0 | T3b |
-| 2D-Engine | Blurred shadows (T6.4) for `shadow-*`; until then `shadow-*` is an error | T3 |
-| PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page | T5 |
-| PDF | A release on 2D-Engine 0.3 and otf-fonts 0.7. *Done:* otf-pdf 0.4.0, one copy of each with Typeset's | T5 |
+| 2D-Engine | Blurred shadows for `shadow-*`. *Done:* 2D-Engine 0.4.0 draws them (D-99), and otf-pdf 0.5.0 writes them | T3 |
+| 2D-Engine | `otf-2d-engine-svg` 0.6 places a pattern's content in the space around it, but SVG measures it from the tile's `x` and `y`: a tile whose rectangle does not start at the origin draws wrong or not at all. Typeset draws its tiles at the origin and moves the paint | — |
+| PDF | Write blend modes (`/BM`) and transparency-group flags (`/I`, `/K`); jumps to positions inside a page. *Done:* otf-pdf 0.6 | T5 |
+| PDF | A release on 2D-Engine 0.3 and otf-fonts 0.7. *Done:* otf-pdf 0.4.0, and 0.5.0 on 2D-Engine 0.4, one copy of each with Typeset's | T5 |
 
 ## 9. Tasks
 
@@ -322,14 +391,14 @@ allows that licence for that crate only, as Fonts does.
   `AGENTS.md`, changelog, release tooling as in the other repos, and a golden
   image harness (reuse `otf-2d-engine-testing`, §8; it arrives with the first
   goldens in T3).
-- **T1 — Tree.** `otf-typeset-tree`: node types, validation with node paths,
+- **T1 — Tree.** `otf-treeframe-nodes`, as it is now (§8): node types, validation with node paths,
   limits, JSON reader.
   *Check:* fuzz target runs clean; every limit has a test.
 - **T2 — Style.** Class parser, Tailwind table, theme, `style` object, variants,
   D4 errors. *Check:* every supported class matches the Tailwind v4 fixture.
   *Done:* 7,925 classes and 34 class sets match Tailwind 4.3.5's CSS and sort
   order; 51 real Tailwind classes Typeset lacks fail as unsupported.
-  `tsr tailwind` regenerates the fixture, and CI checks it is current.
+  The fixture is now TreeFrame's.
 - **T3 — Single page and images.** Block, inline, flex and positioned layout;
   painting; `render_image`. *Check:* social card, badge and certificate goldens.
   *Done:* the three goldens render byte for byte; layout tests check boxes
@@ -356,15 +425,16 @@ allows that licence for that crate only, as Fonts does.
   by reading the PDF back.
 - **T6 — Hardening.** Fuzzing the whole pipeline, limits under hostile trees,
   committed benches against react-pdf, Satori and Takumi on the same templates.
+  *Done:* the fuzz targets edit inputs as trees (`fuzz/src/lib.rs`), and
+  `tsr fuzz` fails when under 20% of a target's inputs are rendered; a
+  `CancelToken` stops a render between nodes and pages (§7); `bench/` times
+  the same templates in each library, and writes the README's table.
 - **T7 — Agent corpus.** A committed set of templates written by AI agents
   (invoice, receipt, report, card). *Check:* no unsupported-class errors beyond
   those listed in the docs; every gap found is fixed or documented.
 
 **Later:**
-- PDF/A-3 with an attached invoice XML (Factur-X/ZUGFeRD), the second release
-  after T5.
-- Tagged PDF from tag meaning.
-- `rowspan`.
+- An attached invoice XML (Factur-X/ZUGFeRD) in PDF/A-3.
 - Vertical writing.
 
 ## 10. ES-Runtime integration (its own D-number there)
