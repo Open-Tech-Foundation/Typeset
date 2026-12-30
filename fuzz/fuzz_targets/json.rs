@@ -5,9 +5,8 @@
 #![no_main]
 
 use libfuzzer_sys::{fuzz_mutator, fuzz_target};
-use otf_typeset::{PageOptions, Resources, render_scenes};
+use otf_typeset::{Limits, PageOptions, Resources, Tree, render_scenes};
 use otf_typeset_fuzz::{Share, Stage, mutate};
-use otf_typeset_tree::{Limits, Tree};
 
 static SHARE: Share = Share::new();
 

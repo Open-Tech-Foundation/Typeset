@@ -214,7 +214,7 @@ fn images_by_key_and_by_bytes() {
     assert_eq!(scenes[0].images.len(), 2);
     assert_eq!(scenes[0].images[0].width, 4);
     // Bytes in the tree, from Rust.
-    use otf_typeset_tree::{Image as ImageNode, ImageSource, Node};
+    use otf_treeframe_nodes::{Image as ImageNode, ImageSource, Node};
     let node = Node::Image(ImageNode::new(ImageSource::Bytes(png(
         2,
         2,
@@ -932,17 +932,19 @@ fn translucent_fills_keep_their_colour_on_transparent() {
 }
 
 #[test]
-fn conic_gradients_are_unsupported() {
-    for class in ["bg-conic from-red-500 to-blue-500", "bg-conic-90"] {
-        let json = format!(r#"{{"type": "div", "className": "{class}"}}"#);
-        let err = render_image(
-            &tree(&json),
-            &resources(),
-            &ImageOptions::new((10.0, 10.0)).base(Base::Tailwind),
-        )
-        .unwrap_err();
-        assert_eq!(err.code(), ErrorCode::Unsupported, "{class}: {err}");
-    }
+fn conic_gradients_are_drawn() {
+    let json = r#"{"type": "div", "className": "h-full bg-conic from-red-500 to-blue-500"}"#;
+    let data = rgba(
+        &tree(json),
+        &resources(),
+        ImageOptions::new((10.0, 10.0)).base(Base::Tailwind),
+    );
+    // Red just after the top, blue just before it.
+    let (after, before) = (pixel(&data, 10, 5, 0), pixel(&data, 10, 4, 0));
+    assert!(
+        after[0] > after[2] && before[2] > before[0],
+        "{after:?} {before:?}"
+    );
 }
 
 /// Images and SVG take the scheme too, and it leaves the page's own

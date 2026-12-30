@@ -1,10 +1,10 @@
 //! `render_image`: a page drawn by 2D-Engine's CPU renderer and encoded by
 //! Pixels.
 
+use crate::{Error, Tree};
 use otf_2d_engine_cpu::{CpuRenderer, ImageView, PixelFormat, Pixmap, RenderParams};
 use otf_2d_engine_geom::Affine;
 use otf_pixels::{EncodeOptions, Format};
-use otf_typeset_tree::{Error, Tree};
 
 use crate::{Color, PageOptions, Resources, render_page};
 
@@ -89,7 +89,7 @@ impl ImageOptions {
     }
 
     /// Lets `cancel` stop the render from another thread: it checks between
-    /// nodes and pages, and returns `ERR_TYPESET_CANCELLED`.
+    /// nodes and pages, and returns `ERR_TREEFRAME_CANCELLED`.
     #[must_use]
     pub fn cancel(mut self, cancel: crate::CancelToken) -> Self {
         self.page.cancel = Some(cancel);
@@ -170,10 +170,10 @@ impl ImageOptions {
 ///
 /// # Errors
 ///
-/// As [`render_scenes`](crate::render_scenes), and `ERR_TYPESET_INVALID` for
+/// As [`render_scenes`](crate::render_scenes), and `ERR_TREEFRAME_INVALID` for
 /// a scale that is not finite and positive, a quality outside 1 to 100 or a
 /// PNG compression level above 9;
-/// `ERR_TYPESET_LIMIT` past [`ImageOptions::max_output_pixels`].
+/// `ERR_TREEFRAME_LIMIT` past [`ImageOptions::max_output_pixels`].
 pub fn render_image(
     tree: &Tree,
     resources: &Resources,

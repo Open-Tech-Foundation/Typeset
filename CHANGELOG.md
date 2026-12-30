@@ -8,26 +8,16 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+The tree, styles, layout and painting are now TreeFrame's crates. Entries below
+that name otf-typeset-tree, -style, -layout or -paint are about code that is in
+otf-treeframe-nodes, -style, -layout and -paint since.
+
 ### Added
-- **otf-typeset-paint:** a new crate that paints a laid-out page into a
-  2D-Engine scene, for callers that draw with a renderer of their own, such
-  as a browser's interface. `paint` takes a page of otf-typeset-layout, the
-  images' sizes (`ImageSizes`) and a `CancelToken`; `Registry` names the
-  fonts and images the scene's handles stand for, and pages can share one.
-  `paint_tagged` also marks content with the elements of a `Structure`. It
-  is the code otf-typeset painted with, which now uses this crate: its own
-  API and every byte it renders are as before. No PDF or SVG writer,
-  renderer or image decoder comes with it, which `tsr paint:deps` checks in
-  CI.
-- **otf-typeset-paint:** `element_at`: the topmost element (its node path) at
-  a point of a laid-out page, as `document.elementFromPoint` in browsers. It
-  goes through the page by the same walk as painting, so stacking contexts,
-  `z-index`, clips, transforms and rounded corners count alike. `tsr
-  chrome:check` compares it with Chrome on a grid over the golden documents,
-  and the `render` fuzz target covers it.
-- **otf-typeset-layout:** for hit testing, `TextSpan::content_area`;
-  `Text::boxes` also has inline elements with only padding or around atomic
-  inlines, and a bullet's `Fragment::areas` its room on the line.
+- **otf-typeset:** `layout_pages` and `Pages`, which break a tree into pages,
+  `fields`, `PAGE_NUMBER` and `PAGE_COUNT`. They were otf-typeset-layout's.
+- **otf-typeset:** from TreeFrame 0.1: conic and repeating gradients, several
+  backgrounds and images in `background`, gradient text (`bg-clip-text`), and
+  `calc()`, `min()`, `max()` and `clamp()`, in `style` objects and classes.
 - **otf-typeset:** `ImageOptions::png_compression`: the PNG compression
   level, 0 to 9, passed to Pixels. A lower one is faster and the file
   larger; the pixels are the same. The default stays at 7. A level out of
@@ -173,6 +163,21 @@ versioning: [SemVer](https://semver.org/).
   task runner does not read.
 
 ### Changed
+- **otf-typeset (breaking):** built on TreeFrame 0.1, which has the tree, styles,
+  layout and painting that began here. otf-typeset-tree, -style and -layout are
+  no longer released: use otf-treeframe-nodes, -style and -layout.
+  - Error codes are `ERR_TREEFRAME_*`, but for a document over `max_pages`, which
+    stays `ERR_TYPESET_LIMIT`. `Error` has `code_name()` for the code as written.
+  - `Tree`, `Error` and `Limit` are otf-typeset's own types; `Tree` derefs to
+    TreeFrame's.
+- **otf-typeset (breaking):** Fonts 0.12, 2D-Engine 0.9, Pixels 0.12 and PDF 0.9
+  (were 0.9, 0.6, 0.9 and 0.6), whose types are in the API.
+- x86-64 needs x86-64-v3, which includes AVX2 (Intel Core from 2013, AMD from
+  2015), as the organisation's Code Policy sets out; any 64-bit ARM processor is
+  supported. Build x86-64 programs with `-C target-cpu=x86-64-v3`.
+- The Tailwind fixture and `tsr tailwind:check` are TreeFrame's, as is
+  `tsr paint:deps`. The fuzz targets take their classes from
+  `docs/supported.json`.
 - **otf-typeset-layout:** `text-transform` uses ICU's case mappings
   (`icu_casemap`), in each element's language: Turkish and Azerbaijani `i`,
   Lithuanian dots, Greek capitals without accents and final sigma, Dutch

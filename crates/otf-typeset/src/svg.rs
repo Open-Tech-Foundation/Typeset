@@ -3,9 +3,9 @@
 
 use std::borrow::Cow;
 
+use crate::{Error, Tree};
 use otf_2d_engine_geom::Size;
 use otf_2d_engine_svg::{EncodedImage, SvgError, render_svg as write_svg};
-use otf_typeset_tree::{Error, Tree};
 
 use crate::{DecodedImage, PageOptions, Resources, render_page};
 
@@ -48,7 +48,7 @@ impl SvgOptions {
     }
 
     /// Lets `cancel` stop the render from another thread: it checks between
-    /// nodes and pages, and returns `ERR_TYPESET_CANCELLED`.
+    /// nodes and pages, and returns `ERR_TREEFRAME_CANCELLED`.
     #[must_use]
     pub fn cancel(mut self, cancel: crate::CancelToken) -> Self {
         self.page.cancel = Some(cancel);
@@ -88,8 +88,8 @@ impl SvgOptions {
 ///
 /// # Errors
 ///
-/// As [`render_scenes`](crate::render_scenes); `ERR_TYPESET_INVALID` for an
-/// ID prefix that is not an XML name; `ERR_TYPESET_UNSUPPORTED` for what
+/// As [`render_scenes`](crate::render_scenes); `ERR_TREEFRAME_INVALID` for an
+/// ID prefix that is not an XML name; `ERR_TREEFRAME_UNSUPPORTED` for what
 /// SVG 1.1 cannot express (a colour glyph).
 pub fn render_svg(
     tree: &Tree,

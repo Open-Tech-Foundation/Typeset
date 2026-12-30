@@ -5,24 +5,26 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use otf_pixels::{EncodeOptions, Format, Image, ImageDescriptor, Orientation, PixelFormat};
-use otf_typeset_tree::{Error, ImageSource, Limit, Node, NodePath, Segment, Tree};
+use otf_treeframe_nodes::{ImageSource, Node, NodePath, Segment};
+
+use crate::{Error, Limit, Tree};
 
 use crate::{DecodedImage, Resources};
 
 /// The images a tree uses, decoded.
 #[derive(Default)]
 pub(crate) struct Decoded {
-    /// `img` elements' by their index in document order, then masks'.
+    /// `img` elements' by their index in document order, then those styles name.
     pub images: HashMap<usize, DecodedImage>,
     /// The number of each image a mask names, by key.
-    pub masks: HashMap<String, usize>,
+    pub named: HashMap<String, usize>,
 }
 
 impl Decoded {
     /// The size layout asks for, of an `img` or a mask's image.
     pub(crate) fn size(&self, node: usize, source: &ImageSource) -> Option<(f32, f32)> {
         let image = self.images.get(&node).or_else(|| match source {
-            ImageSource::Key(key) => self.images.get(self.masks.get(key)?),
+            ImageSource::Key(key) => self.images.get(self.named.get(key)?),
             ImageSource::Bytes(_) => None,
         })?;
         Some((image.width as f32, image.height as f32))
@@ -35,7 +37,7 @@ impl Decoded {
 /// until the pixel limit stops it.
 pub(crate) fn decode(
     tree: &Tree,
-    styles: &[otf_typeset_style::ComputedStyle],
+    styles: &[otf_treeframe_style::ComputedStyle],
     resources: &Resources,
     options: &crate::PageOptions,
     mut problems: Option<&mut Vec<Error>>,
@@ -50,7 +52,7 @@ pub(crate) fn decode(
     struct Frame<'t> {
         children: &'t [Node],
         next: usize,
-        counts: HashMap<&'static str, usize>,
+        counts: HashMap<&'t str, usize>,
     }
     let root = tree.root();
     let mut path = NodePath::new();
@@ -61,9 +63,12 @@ pub(crate) fn decode(
         if let Some(current) = node.take() {
             options.go_on()?;
             if !matches!(current, Node::Text(_)) {
-                let images = styles.get(index).map_or(&[][..], |s| &s.mask_image);
-                for image in images {
-                    let otf_typeset_style::MaskImage::Url(key) = image else {
+                let named = styles
+                    .get(index)
+                    .into_iter()
+                    .flat_map(|s| s.background_image.iter().chain(&s.mask_image));
+                for image in named {
+                    let otf_treeframe_style::LayerImage::Url(key) = image else {
                         continue;
                     };
                     if masks.iter().any(|(k, _)| k == key) {
@@ -73,7 +78,7 @@ pub(crate) fn decode(
                         Ok(decoded) => masks.push((key.clone(), decoded)),
                         Err(e) => {
                             let e = e.at(&path);
-                            let stop = e.code() == otf_typeset_tree::ErrorCode::Limit;
+                            let stop = e.code() == otf_treeframe_nodes::ErrorCode::Limit;
                             match problems.as_deref_mut() {
                                 Some(problems) => problems.push(e),
                                 None => return Err(e),
@@ -110,7 +115,7 @@ pub(crate) fn decode(
                         }
                         Err(e) => {
                             let e = e.at(&path);
-                            let stop = e.code() == otf_typeset_tree::ErrorCode::Limit;
+                            let stop = e.code() == otf_treeframe_nodes::ErrorCode::Limit;
                             match problems.as_deref_mut() {
                                 Some(problems) => {
                                     problems.push(e);
@@ -146,7 +151,7 @@ pub(crate) fn decode(
     }
     for (key, image) in masks {
         out.images.insert(index, image);
-        out.masks.insert(key, index);
+        out.named.insert(key, index);
         index += 1;
     }
     Ok(out)
@@ -173,7 +178,7 @@ fn keyed(
 }
 
 fn prefix(e: Error, what: &str) -> Error {
-    if e.code() == otf_typeset_tree::ErrorCode::Limit {
+    if e.code() == otf_treeframe_nodes::ErrorCode::Limit {
         e
     } else {
         Error::new(e.code(), format!("{what}: {}", e.message()))

@@ -13,13 +13,15 @@ use otf_pdf::write::{
     ViewerPreferences, Violation,
 };
 use otf_pdf::{Info, SaveOptions};
-use otf_typeset_layout::{Content, Fragment};
-use otf_typeset_paint::structure::{self, Attributes, Structure};
-use otf_typeset_paint::{Registry, Tags, paint_tagged};
-use otf_typeset_style::{
-    BackgroundImage, BlendMode as CssBlend, Color, ComputedStyle, Isolation, Length,
+use otf_treeframe_layout::{Content, Fragment};
+use otf_treeframe_nodes::{HeaderScope, Href, Node, Tag, Text};
+use otf_treeframe_paint::{AccessTree, Registry, Tagger, Tags, paint_tagged};
+use otf_treeframe_style::{
+    BlendMode as CssBlend, Color, ComputedStyle, Isolation, LayerImage, Length,
 };
-use otf_typeset_tree::{Error, HeaderScope, Href, Node, Tag, Text, Tree};
+
+use crate::structure::{self, Attributes, Structure};
+use crate::{Error, Tree};
 
 use crate::validate::Output;
 use crate::{PageOptions, Resources, Sides, lay_out};
@@ -128,8 +130,9 @@ impl Profiles {
         if !self.ua {
             return out;
         }
-        let structure = Structure::new(tree, styles, self.row_groups());
-        let paths = otf_typeset_layout::node_paths(tree);
+        let access = AccessTree::new(tree, styles);
+        let structure = Structure::new(&access, self.row_groups());
+        let paths = otf_treeframe_layout::node_paths(tree);
         let mut found = match self.audit(tree, &structure) {
             Ok(()) => Vec::new(),
             Err(WriteError::NotAccessible(_, violations)) => violations
@@ -140,7 +143,7 @@ impl Profiles {
                 .collect(),
             Err(e) => vec![(None, write_error(e))],
         };
-        found.extend(structure.undescribed().iter().map(|node| {
+        found.extend(access.undescribed().iter().map(|node| {
             let message = "not PDF/UA-1: has no alternate text (7.3)";
             let error = Error::invalid(message).with_hint(Some(ALT_HINT));
             (Some(*node), error)
@@ -256,7 +259,7 @@ fn violation(profile: PdfProfile, v: &Violation, structure: &Structure) -> (Opti
     (node, Error::invalid(message).with_hint(hint))
 }
 
-fn place(e: Error, node: Option<usize>, paths: &[otf_typeset_tree::NodePath]) -> Error {
+fn place(e: Error, node: Option<usize>, paths: &[otf_treeframe_nodes::NodePath]) -> Error {
     match node.and_then(|n| paths.get(n)) {
         Some(path) => e.at(path),
         None => e,
@@ -363,7 +366,7 @@ impl PdfOptions {
     }
 
     /// Lets `cancel` stop the render from another thread: it checks between
-    /// nodes and pages, and returns `ERR_TYPESET_CANCELLED`.
+    /// nodes and pages, and returns `ERR_TREEFRAME_CANCELLED`.
     #[must_use]
     pub fn cancel(mut self, cancel: crate::CancelToken) -> Self {
         self.page.cancel = Some(cancel);
@@ -463,9 +466,9 @@ impl PdfOptions {
 ///
 /// # Errors
 ///
-/// As [`render_scenes`](crate::render_scenes); `ERR_TYPESET_INVALID` for a
+/// As [`render_scenes`](crate::render_scenes); `ERR_TREEFRAME_INVALID` for a
 /// `#id` link to an `id` no page shows, a font or image the writer cannot
-/// embed; `ERR_TYPESET_UNSUPPORTED` for what the writer cannot write yet.
+/// embed; `ERR_TREEFRAME_UNSUPPORTED` for what the writer cannot write yet.
 pub fn render_pdf(
     tree: &Tree,
     resources: &Resources,
@@ -483,7 +486,8 @@ pub fn render_pdf(
     )?;
     let profiles = options.profiles();
     let groups = profiles.as_ref().is_none_or(Profiles::row_groups);
-    let structure = Structure::new(tree, &laid.styles, groups);
+    let access = AccessTree::new(tree, &laid.styles);
+    let structure = Structure::new(&access, groups);
     let mut reg = Registry::new();
     let cancel = options.page.token();
     let mut scenes = Vec::with_capacity(laid.pages.len());
@@ -494,7 +498,7 @@ pub fn render_pdf(
             &laid.sizes,
             &mut reg,
             &cancel,
-            Tags::new(&structure, page == 0),
+            Tags::new(&access, &structure, page == 0),
         )?);
     }
 
@@ -589,7 +593,7 @@ fn refused(e: WriteError, tree: &Tree, structure: &Structure, laid: &crate::Laid
         }
         _ => return write_error(e),
     };
-    let paths = otf_typeset_layout::node_paths(tree);
+    let paths = otf_treeframe_layout::node_paths(tree);
     let mut found: Vec<(Option<usize>, Error)> = violations
         .iter()
         .map(|v| {
@@ -651,10 +655,10 @@ fn uses(style: &ComputedStyle, feature: &str) -> bool {
         "an opacity below 1" => {
             style.opacity < 1.0
                 || [
-                    (&style.border_top_color, style.border_top_width),
-                    (&style.border_right_color, style.border_right_width),
-                    (&style.border_bottom_color, style.border_bottom_width),
-                    (&style.border_left_color, style.border_left_width),
+                    (&style.border_top_color, &style.border_top_width),
+                    (&style.border_right_color, &style.border_right_width),
+                    (&style.border_bottom_color, &style.border_bottom_width),
+                    (&style.border_left_color, &style.border_left_width),
                 ]
                 .iter()
                 .any(|(c, w)| matches!(w, Length::Px(w) if *w > 0.0) && partly(c))
@@ -663,23 +667,29 @@ fn uses(style: &ComputedStyle, feature: &str) -> bool {
                 || partly(&style.text_decoration_color)
                 || style.box_shadow.iter().any(|s| partly(&s.color))
         }
-        "a gradient with varying opacity" => {
-            let stops = match &style.background_image {
-                BackgroundImage::Linear(g) => &g.stops,
-                BackgroundImage::Radial(g) => &g.stops,
-                BackgroundImage::None => return false,
+        "a gradient with varying opacity" => style.background_image.iter().any(|image| {
+            let stops = match image {
+                LayerImage::Linear(g) => &g.stops,
+                LayerImage::Radial(g) => &g.stops,
+                LayerImage::Conic(g) => &g.stops,
+                _ => return false,
             };
             stops
                 .iter()
                 .any(|s| alpha(&s.color, &style.color).is_some_and(|a| a < 1.0))
-        }
+        }),
         "a box shadow" => style.box_shadow.iter().any(|s| shows(&s.color)),
         "a drop shadow" => {
             style.filter.iter().any(|s| shows(&s.color))
                 || style.text_shadow.iter().any(|s| shows(&s.color))
         }
         "a blend mode" => blends || style.background_blend_mode != CssBlend::Normal,
-        "a soft mask" => !style.mask_image.is_empty(),
+        "a soft mask" => {
+            !style.mask_image.is_empty()
+                || style
+                    .background_clip
+                    .contains(&otf_treeframe_style::LayerBox::Text)
+        }
         "an isolated or knockout group" => {
             style.isolation != Isolation::Auto
                 || blends

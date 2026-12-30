@@ -1,15 +1,15 @@
 //! The element at a point against Chrome: `document.elementFromPoint` on a
 //! grid over every golden document and one made for the purpose. The rules
-//! one at a time are in otf-typeset-paint's tests.
+//! one at a time are in otf-treeframe-paint's tests.
 // Written with Tailwind classes, as the goldens are.
 #![cfg(feature = "tailwind")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+use otf_treeframe_layout::{LayoutOptions, Page, layout, node_paths};
+use otf_treeframe_nodes::{Error, ImageSource};
+use otf_treeframe_paint::element_at;
+use otf_treeframe_style::{Media, compute};
 use otf_typeset::{Base, ColorScheme, Theme, Tree};
-use otf_typeset_layout::{LayoutOptions, Page, layout, node_paths};
-use otf_typeset_paint::element_at;
-use otf_typeset_style::{Media, compute};
-use otf_typeset_tree::{Error, ImageSource};
 
 mod documents;
 

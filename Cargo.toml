@@ -1,21 +1,10 @@
 # Virtual workspace root for otf-typeset.
 #
-# Crates and dependency direction follow docs/PLAN.md §8:
-#
-#   tree ← style ← layout ← paint ← typeset   (each also uses those before it)
-#
-#   otf-typeset-tree    node types, node paths, limits, errors, JSON reader
-#   otf-typeset-style   class parser, Tailwind table, theme, computed styles
-#   otf-typeset-layout  box tree, block/inline/flex/grid/table, fragmentation
-#   otf-typeset-paint   painting a page into a Scene; no output formats
-#   otf-typeset         rendering; features: pdf, svg, raster
+# One crate: pages, page numbers, PDF and the other outputs. The tree, styles,
+# layout and painting under them are TreeFrame's crates (docs/PLAN.md §8).
 [workspace]
 resolver = "3"
 members = [
-    "crates/otf-typeset-tree",
-    "crates/otf-typeset-style",
-    "crates/otf-typeset-layout",
-    "crates/otf-typeset-paint",
     "crates/otf-typeset",
 ]
 # cargo-fuzz needs its own workspace: it builds with sanitizer flags on nightly.
@@ -32,24 +21,25 @@ authors = ["Open Tech Foundation <https://opentechf.org> and its contributors"]
 
 # Run-time dependencies are limited to the allowlist in docs/PLAN.md §8.
 [workspace.dependencies]
-otf-typeset-tree = { version = "0.2.0", path = "crates/otf-typeset-tree" }
-otf-typeset-style = { version = "0.2.0", path = "crates/otf-typeset-style", default-features = false }
-otf-typeset-layout = { version = "0.2.0", path = "crates/otf-typeset-layout", default-features = false }
-otf-typeset-paint = { version = "0.2.0", path = "crates/otf-typeset-paint" }
-otf-2d-engine-draw = { version = "0.6.0", default-features = false }
-otf-2d-engine-geom = "0.6.0"
-otf-2d-engine-color = "0.6.0"
-otf-2d-engine-scene = "0.6.0"
-otf-2d-engine-cpu = "0.6.0"
-otf-2d-engine-svg = "0.6.0"
+# The tree, styles, layout and painting.
+otf-treeframe-nodes = "0.1.0"
+otf-treeframe-style = { version = "0.1.0", default-features = false }
+otf-treeframe-layout = { version = "0.1.0", default-features = false }
+otf-treeframe-paint = "0.1.0"
+otf-2d-engine-draw = { version = "0.9.0", default-features = false }
+otf-2d-engine-geom = "0.9.0"
+otf-2d-engine-color = "0.9.0"
+otf-2d-engine-scene = "0.9.0"
+otf-2d-engine-cpu = "0.9.0"
+otf-2d-engine-svg = "0.9.0"
 # PDF: writing pages from scenes, and reading them back in tests.
-otf-pdf = { version = "0.6.0", default-features = false }
+otf-pdf = { version = "0.9.0", default-features = false }
 # Decoding images and encoding rendered ones. `raw` carries pixels between
 # Pixels and the renderer.
-otf-pixels = { version = "0.9.0", default-features = false, features = ["raw", "png", "jpeg", "webp", "avif"] }
+otf-pixels = { version = "0.12.0", default-features = false, features = ["raw", "png", "jpeg", "webp", "avif"] }
 # Text: matching, shaping and rich-text layout. No system fonts, no bundled
 # ones: fonts come from the caller.
-otf-fonts = { version = "0.9.1", default-features = false, features = ["layout", "complex-scripts", "woff"] }
+otf-fonts = { version = "0.12.0", default-features = false, features = ["layout", "complex-scripts", "woff"] }
 
 [workspace.lints.rust]
 missing_docs = "deny"
@@ -71,3 +61,12 @@ debug = false
 
 [profile.dev]
 debug = "line-tables-only"
+
+# The golden-image harness builds with the engine it is next to. This gives it
+# the released one, so there is one copy of each crate, and the tests and what
+# they test share its types.
+[patch."https://github.com/Open-Tech-Foundation/2D-Engine"]
+otf-2d-engine-color = "0.9.0"
+otf-2d-engine-geom = "0.9.0"
+otf-2d-engine-raster = "0.9.0"
+otf-2d-engine-scene = "0.9.0"

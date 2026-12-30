@@ -6,11 +6,12 @@
 //! random tables.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+use otf_treeframe_layout::{Fonts, Fragment, LayoutOptions, layout};
+use otf_treeframe_style::{Media, compute};
 use otf_typeset::{Base, Theme, Tree};
-use otf_typeset_layout::{Fonts, Fragment, LayoutOptions, layout};
-use otf_typeset_style::{Media, compute};
 
 const TABLES: &str = include_str!("fixtures/chrome-tables.json");
+const FONT: &[u8] = include_bytes!("fonts/Cantarell-VF.otf");
 
 /// Chrome keeps 1/64 px, and a table adds several.
 const NEAR: f32 = 0.1;
@@ -36,7 +37,10 @@ fn differs(case: &serde_json::Value) -> Option<String> {
     let media = Media::new(400.0, 1000.0);
     let styles = compute(&tree, &Theme::new(), Base::Browser, media).unwrap();
     let options = LayoutOptions::new(400.0, 1000.0);
-    let page = layout(&tree, &styles, &Fonts::new(), &options).unwrap();
+    // Of no height, but text needs a font without the bundled ones too.
+    let mut fonts = Fonts::new();
+    fonts.add(FONT).unwrap();
+    let page = layout(&tree, &styles, &fonts, &options).unwrap();
     let mut all = Vec::new();
     boxes(&page.root, 0.0, 0.0, &mut all);
     all.sort_by_key(|(node, _)| *node);

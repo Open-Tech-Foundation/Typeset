@@ -106,7 +106,7 @@ fn box_shadows_work_in_style_objects() {
         assert_ne!(render(shadow).unwrap(), plain, "{shadow}");
     }
     let found = validate(&doc("0 0 -2px"), &r, PdfOptions::a4());
-    assert_eq!(found[0].code, "ERR_TYPESET_INVALID");
+    assert_eq!(found[0].code, "ERR_TREEFRAME_INVALID");
     assert_eq!(
         render("0 0 -2px").unwrap_err().to_string(),
         found[0].to_string()

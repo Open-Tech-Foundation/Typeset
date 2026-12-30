@@ -16,11 +16,10 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4.13"
 # The mutator edits inputs as JSON values.
 serde_json = "1.0.157"
-otf-typeset-tree = { path = "../crates/otf-typeset-tree" }
 # Hit testing, on the pages otf-typeset would paint.
-otf-typeset-style = { path = "../crates/otf-typeset-style" }
-otf-typeset-layout = { path = "../crates/otf-typeset-layout" }
-otf-typeset-paint = { path = "../crates/otf-typeset-paint" }
+otf-treeframe-style = "0.1.0"
+otf-treeframe-layout = "0.1.0"
+otf-treeframe-paint = "0.1.0"
 otf-typeset = { path = "../crates/otf-typeset", default-features = false, features = ["raster", "svg", "pdf", "tailwind", "bundled-fonts"] }
 
 [[bin]]

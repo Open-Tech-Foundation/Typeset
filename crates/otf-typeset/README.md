@@ -68,4 +68,7 @@ and drawn by [otf-2d-engine-cpu](https://crates.io/crates/otf-2d-engine-cpu);
 SVG is written by [otf-2d-engine-svg](https://crates.io/crates/otf-2d-engine-svg),
 PDF by [otf-pdf](https://crates.io/crates/otf-pdf).
 
+Requires Rust 1.98.1+ and a modern CPU: x86-64-v3 (with AVX2) or 64-bit ARM
+([more](https://github.com/Open-Tech-Foundation/Typeset#requirements)).
+
 Part of [Typeset](https://github.com/Open-Tech-Foundation/Typeset), an [Open Tech Foundation](https://opentechf.org/) project. Licensed under Apache-2.0.

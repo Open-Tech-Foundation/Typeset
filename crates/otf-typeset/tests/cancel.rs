@@ -39,10 +39,10 @@ fn a_cancelled_token_stops_every_render() {
     ];
     for e in errors {
         assert_eq!(e.code(), ErrorCode::Cancelled);
-        assert_eq!(e.to_string(), "ERR_TYPESET_CANCELLED: cancelled");
+        assert_eq!(e.to_string(), "ERR_TREEFRAME_CANCELLED: cancelled");
     }
     let found = validate(&tree, &r, page);
-    assert_eq!(found.last().unwrap().code, "ERR_TYPESET_CANCELLED");
+    assert_eq!(found.last().unwrap().code, "ERR_TREEFRAME_CANCELLED");
 }
 
 #[test]

@@ -51,8 +51,8 @@ fn a_tree_with_several_mistakes_reports_all_of_them_in_document_order() {
             )
         })
         .collect();
-    const U: &str = "ERR_TYPESET_UNSUPPORTED";
-    const I: &str = "ERR_TYPESET_INVALID";
+    const U: &str = "ERR_TREEFRAME_UNSUPPORTED";
+    const I: &str = "ERR_TREEFRAME_INVALID";
     assert_eq!(
         rows,
         [
@@ -150,7 +150,7 @@ fn options_are_checked_first() {
     // A page with no size: nothing else can be checked.
     let found = validate(&t, &r, PageOptions::new((0.0, 100.0)).base(Base::Tailwind));
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].code, "ERR_TYPESET_INVALID");
+    assert_eq!(found[0].code, "ERR_TREEFRAME_INVALID");
     assert_eq!(found[0].path, None);
     assert!(found[0].message.starts_with("page size"), "{}", found[0]);
     // A bad scale and a bad size are both reported.
@@ -167,7 +167,7 @@ fn options_are_checked_first() {
     let mut options = ImageOptions::new((100.0, 100.0)).base(Base::Tailwind);
     options.max_output_pixels = 10;
     let found = validate(&t, &r, &options);
-    assert_eq!(found[0].code, "ERR_TYPESET_LIMIT");
+    assert_eq!(found[0].code, "ERR_TREEFRAME_LIMIT");
     assert_eq!(found[0].limit, Some("max_output_pixels"));
     assert_eq!(found[1].subject.as_deref(), Some("float-left"));
     assert_eq!(
@@ -250,7 +250,7 @@ fn tree_errors_come_through_validate_json() {
         &r,
         PageOptions::new(PageSize::A4).base(Base::Tailwind),
     );
-    assert_eq!(found[0].code, "ERR_TYPESET_INVALID");
+    assert_eq!(found[0].code, "ERR_TREEFRAME_INVALID");
     let found = validate_json(
         br##"{"type": "div", "className": "blur"}"##,
         &r,
@@ -270,7 +270,7 @@ fn diagnostics_serialize_to_json() {
     // Parsed back by an independent reader, field by field.
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let d = &value[0];
-    assert_eq!(d["code"], "ERR_TYPESET_UNSUPPORTED");
+    assert_eq!(d["code"], "ERR_TREEFRAME_UNSUPPORTED");
     assert_eq!(d["path"], "div#a\"b");
     assert_eq!(d["subject"], "float-left");
     assert_eq!(d["message"], "class \"float-left\"");
@@ -536,23 +536,27 @@ fn validate_and_render_agree_on_shadows() {
     };
     let style = |value: &str| format!(r##""boxShadow":"{value}""##);
     let bad = [
-        ("", style("1px"), "ERR_TYPESET_INVALID"),
-        ("", style("0 0 -1px red"), "ERR_TYPESET_INVALID"),
-        ("", style("0 0 10% red"), "ERR_TYPESET_INVALID"),
-        ("", style("0 0 5px var(--x)"), "ERR_TYPESET_INVALID"),
-        ("", style("0 0 5px red blue"), "ERR_TYPESET_INVALID"),
+        ("", style("1px"), "ERR_TREEFRAME_INVALID"),
+        ("", style("0 0 -1px red"), "ERR_TREEFRAME_INVALID"),
+        ("", style("0 0 10% red"), "ERR_TREEFRAME_INVALID"),
+        ("", style("0 0 5px var(--x)"), "ERR_TREEFRAME_INVALID"),
+        ("", style("0 0 5px red blue"), "ERR_TREEFRAME_INVALID"),
         (
             "",
             r##""backdropFilter":"blur(2px)""##.into(),
-            "ERR_TYPESET_UNSUPPORTED",
+            "ERR_TREEFRAME_UNSUPPORTED",
         ),
-        ("shadow-huge", String::new(), "ERR_TYPESET_UNSUPPORTED"),
-        ("shadow-[1px]", String::new(), "ERR_TYPESET_UNSUPPORTED"),
-        ("shadow-inherit", String::new(), "ERR_TYPESET_UNSUPPORTED"),
-        ("ring-[1em]", String::new(), "ERR_TYPESET_UNSUPPORTED"),
-        ("ring-2/50", String::new(), "ERR_TYPESET_UNSUPPORTED"),
-        ("inset-shadow", String::new(), "ERR_TYPESET_UNSUPPORTED"),
-        ("drop-shadow-huge", String::new(), "ERR_TYPESET_UNSUPPORTED"),
+        ("shadow-huge", String::new(), "ERR_TREEFRAME_UNSUPPORTED"),
+        ("shadow-[1px]", String::new(), "ERR_TREEFRAME_UNSUPPORTED"),
+        ("shadow-inherit", String::new(), "ERR_TREEFRAME_UNSUPPORTED"),
+        ("ring-[1em]", String::new(), "ERR_TREEFRAME_UNSUPPORTED"),
+        ("ring-2/50", String::new(), "ERR_TREEFRAME_UNSUPPORTED"),
+        ("inset-shadow", String::new(), "ERR_TREEFRAME_UNSUPPORTED"),
+        (
+            "drop-shadow-huge",
+            String::new(),
+            "ERR_TREEFRAME_UNSUPPORTED",
+        ),
     ];
     for (class, style, code) in &bad {
         let t = shadowed(class, style);

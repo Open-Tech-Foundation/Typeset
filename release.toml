@@ -16,26 +16,6 @@ otf-typeset = [
     "**/tests/**",
     "**/examples/**",
 ]
-otf-typeset-layout = [
-    "**/*.md",
-    "**/tests/**",
-    "**/examples/**",
-]
-otf-typeset-paint = [
-    "**/*.md",
-    "**/tests/**",
-    "**/examples/**",
-]
-otf-typeset-style = [
-    "**/*.md",
-    "**/tests/**",
-    "**/examples/**",
-]
-otf-typeset-tree = [
-    "**/*.md",
-    "**/tests/**",
-    "**/examples/**",
-]
 
 [[package]]
 name = "otf-typeset"
@@ -45,39 +25,3 @@ matrix = false
 command = ""
 artifacts = ""
 manifest = "crates/otf-typeset/Cargo.toml"
-
-[[package]]
-name = "otf-typeset-layout"
-adapter = "crates.io"
-mode = "publish"
-matrix = false
-command = ""
-artifacts = ""
-manifest = "crates/otf-typeset-layout/Cargo.toml"
-
-[[package]]
-name = "otf-typeset-paint"
-adapter = "crates.io"
-mode = "publish"
-matrix = false
-command = ""
-artifacts = ""
-manifest = "crates/otf-typeset-paint/Cargo.toml"
-
-[[package]]
-name = "otf-typeset-style"
-adapter = "crates.io"
-mode = "publish"
-matrix = false
-command = ""
-artifacts = ""
-manifest = "crates/otf-typeset-style/Cargo.toml"
-
-[[package]]
-name = "otf-typeset-tree"
-adapter = "crates.io"
-mode = "publish"
-matrix = false
-command = ""
-artifacts = ""
-manifest = "crates/otf-typeset-tree/Cargo.toml"

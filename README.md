@@ -74,7 +74,7 @@ is tagged for screen readers, and can be held to PDF/UA-1 and PDF/A.
 | 📄 **Real documents, not just cards** | Pagination designed in from the start: lines, table rows and blocks break across pages, with orphans, widows and `break-*`. |
 | 🦀 **Pure Rust** | No browser, no Node, no C libraries; fonts, images, drawing and PDF all come from the Open Tech Foundation's own crates. |
 | 🔒 **Safe on hostile input** | `unsafe` is forbidden; limits on input size, depth, nodes, pages and pixels; every target is fuzzed, and most of what the fuzzer makes gets as far as rendering; a `CancelToken` stops a render from another thread. |
-| 🚫 **Nothing silently dropped** | An unsupported class or feature is an error that names it and the node, e.g. `ERR_TYPESET_UNSUPPORTED: class "float-left" at div > p[2]`. |
+| 🚫 **Nothing silently dropped** | An unsupported class or feature is an error that names it and the node, e.g. `ERR_TREEFRAME_UNSUPPORTED: class "float-left" at div > p[2]`. |
 | 🔁 **Deterministic** | The same input writes the same bytes, in every format. |
 
 ## Compared with other libraries
@@ -142,7 +142,7 @@ that run off the isolate thread.
 cargo add otf-typeset
 ```
 
-Requires Rust 1.98.1+. Every output is on by default; for a smaller build, use
+Every output is on by default; for a smaller build, use
 `default-features = false` and enable only what you need.
 
 | Feature | Adds |
@@ -161,15 +161,25 @@ Typeset never reads system fonts. The fonts you add always win: with
 the characters your fonts lack, even where a `font-family` names "Noto
 Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 
+### Requirements
+
+| | |
+| --- | --- |
+| **Rust** | 1.98.1 or newer |
+| **CPU, x86** | x86-64-v3, which has AVX2: Intel Core from 2013 (Haswell), AMD from 2015 (Excavator, and every Ryzen). Many Pentium, Celeron and Atom chips made since lack it |
+| **CPU, ARM** | Any 64-bit ARM |
+
+Older CPUs are not supported, and nothing checks for one. A virtual machine can
+hide AVX2 from its guest; giving it the host's CPU type shows it. Build programs
+for x86 with `RUSTFLAGS="-C target-cpu=x86-64-v3"`; they stop with an illegal
+instruction on an older CPU, so tell their users.
+
 ## Crates
 
 | Crate | Role |
 | --- | --- |
 | [`otf-typeset`](https://crates.io/crates/otf-typeset) | **Start here.** `render_pdf`, `render_image`, `render_svg`, `render_scenes` |
-| [`otf-typeset-paint`](https://crates.io/crates/otf-typeset-paint) | A laid-out page to a 2D-Engine scene, for a renderer of your own, and the element at a point |
-| [`otf-typeset-layout`](https://crates.io/crates/otf-typeset-layout) | The box tree, layout and pagination |
-| [`otf-typeset-style`](https://crates.io/crates/otf-typeset-style) | Base styles, `style` objects and Tailwind classes to computed styles |
-| [`otf-typeset-tree`](https://crates.io/crates/otf-typeset-tree) | The input tree: node types, the JSON reader, limits and errors |
+| [`otf-treeframe-*`](https://github.com/Open-Tech-Foundation/TreeFrame) | The tree, styles, layout and painting under it, for a program that needs no pages or PDF |
 
 ## Documentation
 
@@ -185,7 +195,7 @@ Sans". Turn it off at run time with `resources.fonts.set_bundled(false)`.
 tsr ci              # fmt, clippy, tests, docs, README checks
 tsr test:css        # the build without Tailwind
 tsr deny            # licences, advisories, duplicate crates
-tsr tailwind:check  # the Tailwind fixture matches the pinned Tailwind release
+tsr reference:tailwind  # every class listed is one the pinned Tailwind has
 tsr verapdf         # check PDF/UA and PDF/A output with veraPDF
 tsr reference       # regenerate docs/SUPPORTED.md, supported.json, tree.schema.json
 tsr svg:check       # SVG output validates and matches the PNG goldens in Chrome

@@ -7,7 +7,7 @@
 //! [`Supported::to_markdown`] writes `docs/SUPPORTED.md`, the reference for
 //! people and AI agents writing templates; [`Supported::to_json`] writes
 //! `docs/supported.json`, for tools that check templates at build time; and
-//! [`otf_typeset_tree::json_schema`] gives `docs/tree.schema.json`. A test
+//! [`otf_treeframe_nodes::json_schema`] gives `docs/tree.schema.json`. A test
 //! keeps the committed files current.
 //!
 //! ```
@@ -23,12 +23,14 @@
 
 use std::fmt::Write as _;
 
+use otf_treeframe_nodes::gaps::{Gap, GapKind};
+use otf_treeframe_nodes::{Limits, Tag};
 #[cfg(feature = "tailwind")]
-use otf_typeset_style::Theme;
-use otf_typeset_style::reference as style;
-use otf_typeset_style::reference::{Group, StyleProperty};
-use otf_typeset_tree::gaps::{Gap, GapKind};
-use otf_typeset_tree::{Limit, Limits, Tag};
+use otf_treeframe_style::Theme;
+use otf_treeframe_style::reference as style;
+use otf_treeframe_style::reference::{Group, StyleProperty};
+
+use crate::Limit;
 
 use crate::validate::json_string;
 use crate::{PageSize, Unit};
@@ -128,7 +130,7 @@ pub fn supported() -> Supported {
             what: "pixels of a rendered image, after scaling",
         },
     ];
-    let mut gaps: Vec<Gap> = otf_typeset_tree::gaps::GAPS.to_vec();
+    let mut gaps: Vec<Gap> = otf_treeframe_nodes::gaps::GAPS.to_vec();
     gaps.extend_from_slice(style::gaps());
     // Without classes, their gaps say nothing.
     if cfg!(not(feature = "tailwind")) {
@@ -227,7 +229,7 @@ Every PDF is tagged, so screen readers read it in the order of the tree. The tag
 | Backgrounds, borders, shadows, repeated `thead`, `tfoot` and `fixed` boxes | Decoration |
 
 `PdfOptions::profile` holds the document to PDF/UA-1 (accessible) and to one of PDF/A-1a, 1b, \
-2a, 2b, 2u, 3a, 3b, 3u (archival). What breaks a rule is an `ERR_TYPESET_INVALID` error at the \
+2a, 2b, 2u, 3a, 3b, 3u (archival). What breaks a rule is an `ERR_TREEFRAME_INVALID` error at the \
 node. PDF/UA-1 needs a title, `lang` on the root, an `alt` on every `img` and `svg`, headings \
 that start at `h1` and skip no level, `th` cells in every table, and rows of equal length. \
 PDF/A-1 needs a page without transparency.
@@ -237,13 +239,13 @@ impl Supported {
     #[cfg(feature = "tailwind")]
     /// Whether `class` (variants included) is one Typeset applies.
     pub fn class_is_supported(&self, class: &str) -> bool {
-        otf_typeset_style::reference::check_class(class, &self.theme).is_ok()
+        otf_treeframe_style::reference::check_class(class, &self.theme).is_ok()
     }
 
     #[cfg(feature = "tailwind")]
     /// The hint for a refused class, if a gap covers it.
     pub fn class_hint(&self, class: &str) -> Option<String> {
-        otf_typeset_style::reference::check_class(class, &self.theme)
+        otf_treeframe_style::reference::check_class(class, &self.theme)
             .err()
             .and_then(|e| e.hint().map(str::to_owned))
     }
@@ -258,7 +260,7 @@ impl Supported {
              <!-- Generated from the engine's own tables by `tsr reference`. Do not edit: \
              a test fails when this file is out of date. -->\n\n\
              The reference for writing Typeset templates, by hand or as an AI agent. \
-             Anything not listed here is refused with `ERR_TYPESET_UNSUPPORTED`, never \
+             Anything not listed here is refused with `ERR_TREEFRAME_UNSUPPORTED`, never \
              dropped, and the error names the node and, where there is one, a supported \
              alternative. `validate` (Rust) lists every problem in a tree at once, as \
              JSON-ready diagnostics.\n\n\
@@ -310,7 +312,7 @@ impl Supported {
              | any other container tag | A box | none |\n\n\
              SVG children: {}, and `g` (a group). Paint: `fill`, `stroke`, `strokeWidth`, \
              `strokeLinecap`, `strokeLinejoin` (SVG's `stroke-width` spellings too).\n",
-            otf_typeset_tree::SHAPE_NAMES
+            otf_treeframe_nodes::SHAPE_NAMES
                 .iter()
                 .filter(|s| **s != "g")
                 .map(|s| format!("`{s}`"))
@@ -393,7 +395,7 @@ impl Supported {
         let _ = writeln!(
             o,
             "\n## Limits\n\n\
-             Going over one is `ERR_TYPESET_LIMIT`, naming it. Each can be set.\n\n\
+             Going over one is `ERR_TREEFRAME_LIMIT`, or `ERR_TYPESET_LIMIT` for `max_pages`, naming it. Each can be set.\n\n\
              | Limit | Default | Set on | Bounds |\n|---|---|---|---|"
         );
         for l in &self.limits {
@@ -412,9 +414,9 @@ impl Supported {
              `validate` reports every other problem. These need the layout itself:\n\n\
              - more pages than `max_pages` (`ERR_TYPESET_LIMIT`);\n\
              - an `#id` link whose target lands on no page, such as a `hidden` element \
-             (`ERR_TYPESET_INVALID`);\n\
+             (`ERR_TREEFRAME_INVALID`);\n\
              - with a PDF/A profile, what is drawn: transparency under PDF/A-1, and a \
-             character no font has (`ERR_TYPESET_INVALID`)."
+             character no font has (`ERR_TREEFRAME_INVALID`)."
         );
         o.push_str(ACCESSIBLE);
         if let Some(tailwind) = self.tailwind {
@@ -663,7 +665,7 @@ mod tests {
 
     #[test]
     fn the_depth_ceiling_is_the_one_described() {
-        assert_eq!(otf_typeset_tree::MAX_DEPTH_CEILING, 1024);
+        assert_eq!(otf_treeframe_nodes::MAX_DEPTH_CEILING, 1024);
         let s = supported();
         let depth = s.limits.iter().find(|l| l.name == "max_depth");
         assert!(depth.is_some_and(|l| l.what.contains("1024")));

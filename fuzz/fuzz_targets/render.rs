@@ -5,15 +5,15 @@
 #![no_main]
 
 use libfuzzer_sys::{fuzz_mutator, fuzz_target};
+use otf_treeframe_layout::{LayoutOptions, node_paths};
+use otf_treeframe_paint::element_at;
+use otf_treeframe_style::{Media, compute};
 use otf_typeset::{
     Base, CancelToken, ColorScheme, ErrorCode, ImageFormat, ImageOptions, Limits, PageOptions,
-    PdfOptions, PdfProfile, Resources, Sides, SvgOptions, Tree, render_image, render_pdf,
-    render_scenes, render_svg, validate,
+    PdfOptions, PdfProfile, Resources, Sides, SvgOptions, Tree, layout_pages, render_image,
+    render_pdf, render_scenes, render_svg, validate,
 };
 use otf_typeset_fuzz::{Share, Stage, mutate};
-use otf_typeset_layout::{LayoutOptions, layout_pages, node_paths};
-use otf_typeset_paint::element_at;
-use otf_typeset_style::{Media, compute};
 
 static SHARE: Share = Share::new();
 
@@ -63,8 +63,8 @@ fn hits(tree: &Tree, r: &Resources, options: &PageOptions) -> bool {
     let styles = compute(tree, &r.theme, options.base, media).expect("it renders");
     // Every image is the one picture.
     let size = |_: usize, _: &_| Ok((2.0, 2.0));
-    let layout = LayoutOptions::new(w, h).image_size(&size).margins(m);
-    let laid = layout_pages(tree, &styles, &r.fonts, &layout, options.max_pages);
+    let layout = LayoutOptions::new(w, h).image_size(&size);
+    let laid = layout_pages(tree, &styles, &r.fonts, &layout, m, options.max_pages);
     let laid = laid.expect("it renders");
     let paths = node_paths(tree);
     let (w, h) = (laid.width, laid.height);

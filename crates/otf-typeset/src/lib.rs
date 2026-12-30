@@ -28,7 +28,7 @@
 //! borders, rounded corners, shadows, gradients, opacity and transforms are drawn;
 //! documents break into pages between lines, blocks and table rows, with
 //! repeating `fixed` boxes and table headers and page numbers. What is not
-//! supported is an `ERR_TYPESET_UNSUPPORTED` error, never dropped.
+//! supported is an `ERR_TREEFRAME_UNSUPPORTED` error, never dropped.
 //!
 //! # Styling
 //!
@@ -73,34 +73,48 @@
 //!
 //! Without them, a tree lays out and paints into scenes through
 //! [`render_scenes`]; an `img` is an error without `raster`.
+//!
+//! # Processors
+//!
+//! x86-64-v3, which includes AVX2 (Intel Core from 2013, AMD from 2015), or any
+//! 64-bit ARM. Older ones are not supported, and nothing checks for one. Build
+//! programs for x86-64 with `-C target-cpu=x86-64-v3`.
 #![forbid(unsafe_code)]
 
+mod error;
 #[cfg(feature = "raster")]
 mod images;
 mod page;
+mod pages;
 #[cfg(feature = "pdf")]
 mod pdf;
 #[cfg(feature = "raster")]
 mod raster;
 pub mod reference;
+#[cfg(feature = "pdf")]
+mod structure;
 #[cfg(feature = "svg")]
 mod svg;
+mod tree;
 mod validate;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use otf_typeset_paint::{ImageSizes, Registry, paint};
+use otf_treeframe_paint::{ImageSizes, Registry, paint};
 
 use crate::validate::Output;
 
 pub use otf_2d_engine_color::Color;
 pub use otf_2d_engine_scene::Scene;
-pub use otf_typeset_layout::{Face, Fonts, Page, Sides};
-pub use otf_typeset_style::{Base, ColorScheme, Theme};
-pub use otf_typeset_tree::{CancelToken, Error, ErrorCode, Limit, Limits, Tree};
+pub use otf_treeframe_layout::{Face, Fonts, Page, Sides};
+pub use otf_treeframe_nodes::{CancelToken, ErrorCode, Limits};
+pub use otf_treeframe_style::{Base, ColorScheme, Theme};
 
+pub use crate::error::{Error, Limit};
 pub use crate::page::{PageSize, Unit};
+pub use crate::pages::{Pages, layout_pages};
+pub use crate::tree::{PAGE_COUNT, PAGE_NUMBER, Tree, fields};
 
 /// [`PageOptions::max_image_pixels`]'s default: pixels of all images,
 /// decoded.
@@ -145,9 +159,9 @@ impl Resources {
     ///
     /// # Errors
     ///
-    /// `ERR_TYPESET_INVALID` if it is not a font.
+    /// `ERR_TREEFRAME_INVALID` if it is not a font.
     pub fn add_font(&mut self, data: impl Into<Arc<[u8]>>) -> Result<usize, Error> {
-        self.fonts.add(data)
+        Ok(self.fonts.add(data)?)
     }
 
     /// Adds an encoded image (PNG, JPEG, WebP or AVIF) for `img` elements
@@ -192,7 +206,7 @@ pub struct PageOptions {
 impl PageOptions {
     /// An error once the render was cancelled.
     pub(crate) fn go_on(&self) -> Result<(), Error> {
-        self.cancel.as_ref().map_or(Ok(()), CancelToken::check)
+        Ok(self.cancel.as_ref().map_or(Ok(()), CancelToken::check)?)
     }
 
     /// What stops the render: a token nobody has, if none was given.
@@ -248,7 +262,7 @@ impl PageOptions {
     }
 
     /// Lets `cancel` stop the render from another thread: it checks between
-    /// nodes and pages, and returns `ERR_TYPESET_CANCELLED`.
+    /// nodes and pages, and returns `ERR_TREEFRAME_CANCELLED`.
     #[must_use]
     pub fn cancel(mut self, cancel: CancelToken) -> Self {
         self.cancel = Some(cancel);
@@ -278,10 +292,10 @@ impl PageOptions {
 ///
 /// # Errors
 ///
-/// As [`otf_typeset_style::compute`] and [`otf_typeset_layout::layout`]:
-/// `ERR_TYPESET_UNSUPPORTED` for classes and layout Typeset does not do,
-/// `ERR_TYPESET_INVALID` for bad values, margins that leave no page area,
-/// images that do not decode, text with no fonts; `ERR_TYPESET_LIMIT` past
+/// As [`otf_treeframe_style::compute`] and [`otf_treeframe_layout::layout`]:
+/// `ERR_TREEFRAME_UNSUPPORTED` for classes and layout Typeset does not do,
+/// `ERR_TREEFRAME_INVALID` for bad values, margins that leave no page area,
+/// images that do not decode, text with no fonts; `ERR_TREEFRAME_LIMIT` past
 /// [`PageOptions::max_image_pixels`] or [`PageOptions::max_pages`].
 pub fn render_scenes(
     tree: &Tree,
@@ -349,9 +363,9 @@ pub(crate) struct Laid {
     /// The page size, margins included.
     pub width: f32,
     pub height: f32,
-    pub styles: Vec<otf_typeset_style::ComputedStyle>,
+    pub styles: Vec<otf_treeframe_style::ComputedStyle>,
     /// The page boxes.
-    pub pages: Vec<otf_typeset_layout::Fragment>,
+    pub pages: Vec<otf_treeframe_layout::Fragment>,
     /// Each image's pixel size.
     pub sizes: ImageSizes,
     #[cfg(feature = "raster")]
@@ -378,9 +392,11 @@ impl Laid {
 #[cfg(not(feature = "raster"))]
 pub(crate) fn no_raster_sizer(
     _: usize,
-    _: &otf_typeset_tree::ImageSource,
-) -> Result<(f32, f32), Error> {
-    Err(Error::unsupported("images need the `raster` feature"))
+    _: &otf_treeframe_nodes::ImageSource,
+) -> Result<(f32, f32), otf_treeframe_nodes::Error> {
+    Err(otf_treeframe_nodes::Error::unsupported(
+        "images need the `raster` feature",
+    ))
 }
 
 /// Styles and lays `tree` out: on one page, or broken into pages.
@@ -400,29 +416,30 @@ pub(crate) fn lay_out(
     #[cfg(feature = "raster")]
     let decoded = ready.decoded;
     #[cfg(feature = "raster")]
-    let sizer =
-        |node: usize, source: &otf_typeset_tree::ImageSource| -> Result<(f32, f32), Error> {
-            decoded
-                .size(node, source)
-                .ok_or_else(|| Error::invalid("image: not decoded"))
-        };
+    let sizer = |node: usize,
+                 source: &otf_treeframe_nodes::ImageSource|
+     -> Result<(f32, f32), otf_treeframe_nodes::Error> {
+        decoded
+            .size(node, source)
+            .ok_or_else(|| otf_treeframe_nodes::Error::invalid("image: not decoded"))
+    };
     #[cfg(not(feature = "raster"))]
     let sizer = no_raster_sizer;
-    let layout_options = otf_typeset_layout::LayoutOptions::new(width, height)
+    let layout_options = otf_treeframe_layout::LayoutOptions::new(width, height)
         .image_size(&sizer)
-        .margins(m)
         .cancel(options.token());
     let (page_w, page_h, styles, pages) = if paginate {
-        let pages = otf_typeset_layout::layout_pages(
+        let pages = pages::layout_pages(
             tree,
             &styles,
             &resources.fonts,
             &layout_options,
+            m,
             options.max_pages,
         )?;
         (pages.width, pages.height, pages.styles, pages.pages)
     } else {
-        let page = otf_typeset_layout::layout(tree, &styles, &resources.fonts, &layout_options)?;
+        let page = pages::layout_page(tree, &styles, &resources.fonts, &layout_options, m)?;
         (page.width, page.height, page.styles, vec![page.root])
     };
     #[cfg(feature = "raster")]
@@ -432,7 +449,7 @@ pub(crate) fn lay_out(
             .iter()
             .map(|(node, d)| (*node, (d.width as f32, d.height as f32)))
             .collect(),
-        masks: decoded.masks,
+        named: decoded.named,
     };
     #[cfg(feature = "raster")]
     let decoded = decoded.images;

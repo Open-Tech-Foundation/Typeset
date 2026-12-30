@@ -111,39 +111,91 @@ pub fn mutate(
     libfuzzer_sys::fuzzer_mutate(data, size, max_size)
 }
 
-/// Every class the Tailwind fixture checks. The file is megabytes: its lines
-/// are searched, as parsing it takes a sanitized build many seconds.
-fn classes() -> impl Iterator<Item = &'static str> {
-    include_str!("../../crates/otf-typeset-style/tests/fixtures/tailwind.json")
-        .split("\"classes\":")
-        .skip(1)
-        .filter_map(|rest| rest.split('"').nth(1))
-        .filter(|classes| !classes.contains('\\'))
+/// Every class docs/supported.json lists, with a few values for each that
+/// takes one.
+fn classes() -> Vec<String> {
+    let reference: Value = serde_json::from_str(include_str!("../../docs/supported.json"))
+        .expect("the generated reference is JSON");
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let strings = |v: &Value| -> Vec<String> {
+        let items = list(v).into_iter();
+        items
+            .filter_map(|s| s.as_str().map(str::to_owned))
+            .collect()
+    };
+    let mut out = strings(&json!(ARBITRARY));
+    for group in list(&reference["classes"]) {
+        out.extend(strings(&group["classes"]));
+        for utility in list(&group["utilities"]) {
+            let root = utility["root"].as_str().unwrap_or_default();
+            if utility["bare"] == true {
+                out.push(root.to_owned());
+            }
+            if utility["negative"] == true {
+                out.extend(["1", "20"].map(|v| format!("-{root}-{v}")));
+            }
+            let mut values = strings(&utility["keywords"]);
+            for kind in strings(&utility["kinds"]) {
+                let samples: &[&str] = match kind.as_str() {
+                    "spacing" => &["0", "0.5", "4", "96", "px"],
+                    "integer" => &["0", "1", "7", "90"],
+                    "fraction" => &["1/2", "2/3"],
+                    "color" => &["red-500", "amber-200", "white", "current"],
+                    "opacity" => &["red-500/50", "black/0"],
+                    _ => &[],
+                };
+                values.extend(samples.iter().map(|s| (*s).to_owned()));
+            }
+            out.extend(values.into_iter().map(|v| format!("{root}-{v}")));
+        }
+    }
+    out
 }
 
-/// Class names the fixture holds thousands of colours for each of: picked by
-/// their first word, so `bg-red-50` is no likelier than `caption-bottom`.
+/// Classes with arbitrary values, and ones that only do something together.
+const ARBITRARY: &[&str] = &[
+    "w-[calc(100%-2rem)] max-w-[min(100%,40rem)]",
+    "text-[clamp(24px,5vw,48px)] leading-[calc(1em+4px)]",
+    "-mt-[calc(1rem+2px)] p-[max(1rem,5%)]",
+    "grid grid-cols-[minmax(0,calc(50%-1rem))_1fr] gap-[calc(1rem/2)]",
+    "bg-linear-to-br from-red-500 via-amber-500/50 to-transparent",
+    "bg-linear-[25deg,red_5%,yellow_60%,lime_90%,teal]",
+    "bg-radial-[at_50%_75%,red_10%,blue]",
+    "bg-conic from-red-500 via-amber-500 to-red-500",
+    "bg-conic-[from_45deg_at_25%_top,red,blue_50%]",
+    "bg-[url(a)] bg-size-[10px,cover] bg-position-[1px_2px,right]",
+    "bg-linear-to-r from-red-500 to-blue-500 bg-clip-text text-transparent",
+    "mask-[url(a)] mask-size-[9px]",
+    "mask-t-from-50% mask-radial-from-20%",
+    "shadow-[0_4px_9px_#0008] shadow-red-500/50",
+    "ring-2 ring-offset-4 ring-blue-500",
+    "rounded-[3px_50%] border-[7px] border-dashed",
+];
+
+/// A class or a few. They are picked by their first word, so `bg-red-50` is no
+/// likelier than `caption-bottom`.
 fn class(rng: &mut Rng) -> String {
-    static GROUPS: OnceLock<Vec<Vec<&'static str>>> = OnceLock::new();
+    static GROUPS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
     let groups = GROUPS.get_or_init(|| {
-        let mut groups = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+        let mut groups = std::collections::BTreeMap::<String, Vec<String>>::new();
         for class in classes() {
             let word = class.trim_start_matches('-').split(['-', ' ', '[']).next();
-            groups.entry(word.unwrap_or("")).or_default().push(class);
+            let word = word.unwrap_or("").to_owned();
+            groups.entry(word).or_default().push(class);
         }
-        assert!(groups.len() > 50, "the fixture's form changed");
+        assert!(groups.len() > 50, "the reference's form changed");
         groups.into_values().collect()
     });
     if groups.is_empty() {
         return String::new();
     }
     let group = rng.below(groups.len());
-    let class = *rng.pick(&groups[group]);
+    let class = rng.pick(&groups[group]).clone();
     match rng.below(12) {
         0 => format!("dark:{class}"),
         1 => format!("rtl:{class}"),
         2 => format!("sm:{class}"),
-        _ => class.to_owned(),
+        _ => class,
     }
 }
 
@@ -154,17 +206,37 @@ const STYLES: &[(&str, &[&str])] = &[
         &["flex", "grid", "block", "inline", "inline-block", "none"],
     ),
     ("position", &["relative", "absolute", "fixed", "static"]),
-    ("width", &["50%", "0", "120px", "auto", "1e6px"]),
-    ("height", &["50%", "0", "30px", "auto", "900px"]),
-    ("margin", &["-20px", "auto", "8px 0", "50%"]),
+    (
+        "width",
+        &[
+            "calc(100% - 9px)",
+            "min(50%, 3em + 2vw)",
+            "50%",
+            "0",
+            "120px",
+            "auto",
+            "1e6px",
+        ],
+    ),
+    (
+        "height",
+        &["max(9%, 1px * 7)", "50%", "0", "30px", "auto", "900px"],
+    ),
+    (
+        "margin",
+        &["calc(-1 * (3px + 5%))", "-20px", "auto", "8px 0", "50%"],
+    ),
     ("padding", &["8px", "5% 1em", "0"]),
     (
         "border",
         &["3px double red", "1px dashed", "0", "40px solid #0008"],
     ),
-    ("borderRadius", &["8px", "50%", "0"]),
+    ("borderRadius", &["calc(90% - 9px)", "8px", "50%", "0"]),
     ("boxDecorationBreak", &["clone", "slice"]),
-    ("fontSize", &["8px", "2em", "0", "60px"]),
+    (
+        "fontSize",
+        &["clamp(1px, 5vw + 1em, 60px)", "8px", "2em", "0", "60px"],
+    ),
     ("lineHeight", &["1", "normal", "0", "40px"]),
     ("letterSpacing", &["0.1em", "-3px"]),
     (
@@ -173,7 +245,21 @@ const STYLES: &[(&str, &[&str])] = &[
     ),
     ("textDecoration", &["underline wavy red", "line-through"]),
     ("textAlign", &["justify", "right", "center"]),
-    ("whiteSpace", &["nowrap", "pre-wrap", "pre"]),
+    ("textAlignLast", &["justify", "end", "auto"]),
+    ("wordSpacing", &["1em", "-9px", "normal"]),
+    (
+        "whiteSpace",
+        &[
+            "nowrap",
+            "pre-wrap",
+            "pre",
+            "break-spaces",
+            "pre-line",
+            "normal",
+        ],
+    ),
+    ("wordBreak", &["break-all", "keep-all", "normal"]),
+    ("overflowWrap", &["break-word", "normal"]),
     ("verticalAlign", &["middle", "super", "-4px"]),
     (
         "mixBlendMode",
@@ -186,8 +272,24 @@ const STYLES: &[(&str, &[&str])] = &[
         &[
             "linear-gradient(red, transparent)",
             "radial-gradient(circle, blue, lime 40%)",
+            "url(a), linear-gradient(in oklch, red, blue)",
+            "repeating-linear-gradient(9deg, red 0 3px, blue 3px 7px)",
+            "repeating-radial-gradient(circle, red 2px, blue 9px)",
+            "conic-gradient(from 1rad at 10% 90%, red, blue 40% 60%, lime)",
         ],
     ),
+    ("backgroundSize", &["cover", "contain, 7px", "0.01px 3px"]),
+    ("backgroundPosition", &["right 3px bottom", "50% -9px"]),
+    (
+        "backgroundRepeat",
+        &["space round", "no-repeat", "repeat-x"],
+    ),
+    ("backgroundOrigin", &["content-box", "border-box"]),
+    (
+        "backgroundClip",
+        &["text", "text, content-box", "padding-box"],
+    ),
+    ("WebkitTextFillColor", &["transparent", "#f008"]),
     (
         "maskImage",
         &[
@@ -240,6 +342,11 @@ const TEXTS: &[&str] = &[
     "a\nb\tc",
 ];
 
+const ROLES: &[&str] = &[
+    "button", "heading", "list", "listitem", "table", "row", "cell", "img", "none", "generic",
+    "link", "region",
+];
+
 const LANGS: &[&str] = &["en", "tr", "az", "lt", "el", "nl", "he", "de-CH", "zh-Hant"];
 
 /// A part of a document that uses one feature, whole.
@@ -283,7 +390,11 @@ fn snippet(rng: &mut Rng) -> Value {
             {"type": "circle", "cx": 12, "cy": 12, "r": 8, "stroke": "currentColor"}]}),
         9 => json!({"type": "img", "src": "a", "alt": *rng.pick(&["", "A picture"]),
             "className": "w-10 object-cover"}),
-        10 => json!({"type": "section", "children": [{"type": "h2", "children": [t]},
+        10 => json!({"type": "div", "role": *rng.pick(ROLES), "aria-label": *rng.pick(TEXTS),
+            "aria-checked": *rng.pick(&["true", "false", "mixed"]), "children": [t,
+            {"type": "span", "role": *rng.pick(ROLES), "aria-hidden": rng.below(2) == 0,
+             "children": [u]}, t]}),
+        11 => json!({"type": "section", "children": [{"type": "h2", "children": [t]},
             {"type": "p", "children": [{"type": "a", "href": "https://example.org",
              "children": [u]}, {"type": "PageNumber"}, {"type": "PageCount"}]}]}),
         _ => json!({"type": "div", "className": "flex gap-2 flex-wrap", "children": [
@@ -356,7 +467,9 @@ fn edit(tree: &mut Value, rng: &mut Rng) {
                 node.insert("alt".into(), json!(*rng.pick(TEXTS)));
             }
             _ => {
-                if rng.below(3) == 0 {
+                if rng.below(4) == 0 {
+                    node.insert("role".into(), json!(*rng.pick(ROLES)));
+                } else if rng.below(3) == 0 {
                     node.insert("dir".into(), json!(*rng.pick(&["rtl", "ltr", "auto"])));
                 } else {
                     node.insert("lang".into(), json!(*rng.pick(LANGS)));
