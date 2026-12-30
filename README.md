@@ -125,7 +125,7 @@ card's time is PNG compression, in otf-pixels.
 | 📄 **Pages** | A3 to ledger in the CSS page-size keywords, or any size in px, pt, mm or inches, portrait or landscape; breaks between lines (orphans, widows), table rows and blocks; `break-before`, `-after` and `-inside`; `thead` and `tfoot` repeat; `fixed` headers and footers on every sheet; `<PageNumber/>` and `<PageCount/>` |
 | 🎨 **Style** | `style` objects of CSS properties over base styles: plain HTML's, list markers included, or Tailwind's preflight |
 | 🌬️ **Tailwind** | 4.3.5 utilities with breakpoints, `dark:` (the `color_scheme` option), arbitrary values and theme overrides (`@theme`) |
-| 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, box, text and drop shadows, rings, linear and radial gradients, masks, blend modes, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
+| 🖌️ **Drawing** | Borders (solid, dashed, dotted, double), rounded corners, box, text and drop shadows, rings, linear, radial and conic gradients (no conic ones in PDF), masks, blend modes, opacity, transforms, text decorations, images with `object-fit`, and inline SVG (every Lucide icon renders) |
 | 🔗 **PDF** | Fonts subset-embedded, text searchable and copyable; `https:`, `mailto:` and `tel:` links and `#id` jumps; bookmarks from h1–h6; title, author, subject, keywords and language |
 | 🖼️ **SVG and images** | SVG 1.1 with text as outlines, so it needs no font; PNG, JPEG, WebP or AVIF through [otf-pixels](https://crates.io/crates/otf-pixels) |
 

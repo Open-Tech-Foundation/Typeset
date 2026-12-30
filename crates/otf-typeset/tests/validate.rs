@@ -641,3 +641,48 @@ fn validate_and_render_agree_on_shadows() {
         .unwrap();
     }
 }
+
+/// PDF has no conic gradients: each is named under PDF output, and only there.
+#[cfg(all(feature = "pdf", feature = "svg", feature = "raster"))]
+#[test]
+fn conic_gradients_are_unsupported_in_pdf_only() {
+    use otf_typeset::Resources;
+    let json = r##"{"type": "div", "children": [
+        {"type": "p", "className": "h-9 bg-conic from-red-500 to-blue-500"},
+        {"type": "p", "className": "h-9 bg-linear-to-r from-red-500 to-blue-500"},
+        {"type": "div", "className": "hidden", "children": [
+            {"type": "p", "className": "h-9 bg-conic from-red-500"}]},
+        {"type": "p", "children": [{"type": "#text", "text": "a"}, {"type": "span",
+            "style": {"backgroundImage": "repeating-conic-gradient(red, blue 9deg)"},
+            "children": [{"type": "#text", "text": "b"}]}]},
+        {"type": "div", "style": {"height": 9, "backgroundColor": "red",
+            "maskImage": "conic-gradient(black, transparent)"}}]}"##;
+    let tree = Tree::from_json(json.as_bytes()).unwrap();
+    let r = Resources::new();
+    let size = (200.0, 200.0);
+    let pdf = PdfOptions::new(size).base(Base::Tailwind);
+    let found = validate(&tree, &r, &pdf);
+    let paths: Vec<_> = found.iter().filter_map(|d| d.path.as_deref()).collect();
+    assert_eq!(
+        paths,
+        ["div > p[1]", "div > p[3] > span[1]", "div > div[2]"]
+    );
+    for d in &found {
+        assert_eq!(d.code, "ERR_TREEFRAME_UNSUPPORTED");
+        assert_eq!(d.subject.as_deref(), Some("conic-gradient"));
+        assert!(d.hint.is_some());
+    }
+    let e = render_pdf(&tree, &r, &pdf).unwrap_err();
+    assert_eq!(e.to_string(), found[0].to_string());
+    // Images and SVG draw them.
+    let image = ImageOptions::new(size).base(Base::Tailwind);
+    assert!(validate(&tree, &r, &image).is_empty());
+    assert!(render_image(&tree, &r, &image).is_ok());
+    let svg = SvgOptions::new(size).base(Base::Tailwind);
+    assert!(validate(&tree, &r, &svg).is_empty());
+    // What is not displayed is not refused.
+    let hidden = r#"{"type": "p", "className": "hidden bg-conic from-red-500"}"#;
+    let hidden = Tree::from_json(hidden.as_bytes()).unwrap();
+    assert!(validate(&hidden, &r, &pdf).is_empty());
+    assert!(render_pdf(&hidden, &r, &pdf).is_ok());
+}

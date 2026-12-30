@@ -243,6 +243,10 @@ Going over one is `ERR_TREEFRAME_LIMIT`, or `ERR_TYPESET_LIMIT` for `max_pages`,
 - an `#id` link whose target lands on no page, such as a `hidden` element (`ERR_TREEFRAME_INVALID`);
 - with a PDF/A profile, what is drawn: transparency under PDF/A-1, and a character no font has (`ERR_TREEFRAME_INVALID`).
 
+## PDF output
+
+Conic gradients (`conic-gradient()`, `bg-conic`) are drawn in images and SVG, but PDF has none: for a PDF, `validate` and `render_pdf` give `ERR_TREEFRAME_UNSUPPORTED` at each node with one. Use a linear or radial gradient, or an image of it.
+
 ## Accessible and archival PDF
 
 Every PDF is tagged, so screen readers read it in the order of the tree. The tags decide:

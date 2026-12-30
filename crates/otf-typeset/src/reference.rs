@@ -211,7 +211,13 @@ fn thousands(n: u64) -> String {
 }
 
 /// How tags become a PDF's structure, and the profiles.
-const ACCESSIBLE: &str = "
+const PDF: &str = "
+## PDF output
+
+Conic gradients (`conic-gradient()`, `bg-conic`) are drawn in images and SVG, but PDF has none: for a \
+PDF, `validate` and `render_pdf` give `ERR_TREEFRAME_UNSUPPORTED` at each node with one. Use a \
+linear or radial gradient, or an image of it.
+
 ## Accessible and archival PDF
 
 Every PDF is tagged, so screen readers read it in the order of the tree. The tags decide:
@@ -424,7 +430,7 @@ impl Supported {
              - with a PDF/A profile, what is drawn: transparency under PDF/A-1, and a \
              character no font has (`ERR_TREEFRAME_INVALID`)."
         );
-        o.push_str(ACCESSIBLE);
+        o.push_str(PDF);
         if let Some(tailwind) = self.tailwind {
             let _ = writeln!(
                 o,

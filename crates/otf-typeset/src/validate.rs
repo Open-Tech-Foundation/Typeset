@@ -26,9 +26,9 @@ pub struct ValidateOptions {
     /// For image output: what is wrong with the quality or level.
     #[cfg(feature = "raster")]
     pub(crate) encoding: Option<Error>,
-    /// For PDF: the profiles, and what they ask of the options.
+    /// For PDF: what it cannot have, and what its profiles ask.
     #[cfg(feature = "pdf")]
-    pub(crate) pdf: Option<crate::pdf::Profiles>,
+    pub(crate) pdf: Option<crate::pdf::Needs>,
 }
 
 /// What the kind of output adds to the checks.
@@ -36,9 +36,9 @@ pub struct ValidateOptions {
 pub(crate) struct Output {
     /// For an image: its scale, and the most pixels it may have.
     pub raster: Option<(f32, u64)>,
-    /// For PDF: the profiles, and what they ask of the options.
+    /// For PDF: what it cannot have, and what its profiles ask.
     #[cfg(feature = "pdf")]
-    pub pdf: Option<crate::pdf::Profiles>,
+    pub pdf: Option<crate::pdf::Needs>,
 }
 
 impl ValidateOptions {
@@ -103,7 +103,7 @@ impl From<crate::SvgOptions> for ValidateOptions {
 impl From<&crate::PdfOptions> for ValidateOptions {
     fn from(options: &crate::PdfOptions) -> Self {
         Self {
-            pdf: options.profiles(),
+            pdf: Some(options.needs()),
             ..Self::new(options.page.clone())
         }
     }
@@ -243,7 +243,8 @@ pub(crate) fn json_string(out: &mut String, text: &str) {
 /// the images and the fonts decide, in the order rendering meets them: the
 /// options (quality or compression level, scale, page size, output pixels, margins), then the tree in
 /// document order (within an element: its SVG attributes, its classes as
-/// written, its `style` properties), then its images, then what layout
+/// written, its `style` properties), then its images, then for a PDF what its
+/// profiles refuse and conic gradients, then what layout
 /// checks before measuring (table structure and collapsed borders, an
 /// inline element's `lang` and `dir`, `vertical-align` on inline boxes,
 /// masks on inline elements, SVG paint and paths, text with no font).

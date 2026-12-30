@@ -17,7 +17,7 @@ use otf_treeframe_layout::{Content, Fragment};
 use otf_treeframe_nodes::{HeaderScope, Href, Node, Tag, Text};
 use otf_treeframe_paint::{AccessTree, Registry, Tagger, Tags, paint_tagged};
 use otf_treeframe_style::{
-    BlendMode as CssBlend, Color, ComputedStyle, Isolation, LayerImage, Length,
+    BlendMode as CssBlend, Color, ComputedStyle, Display, Isolation, LayerImage, Length,
 };
 
 use crate::structure::{self, Attributes, Structure};
@@ -99,6 +99,63 @@ impl std::fmt::Display for PdfProfile {
         f.write_str(self.name())
     }
 }
+
+/// What writing a PDF asks of a document before layout.
+#[derive(Clone, Debug)]
+pub(crate) struct Needs {
+    /// The profiles, if there are any.
+    profiles: Option<Profiles>,
+}
+
+impl Needs {
+    /// What the writer would refuse that the tree and its styles decide.
+    pub(crate) fn check(&self, tree: &Tree, styles: &[ComputedStyle]) -> Vec<Error> {
+        let mut out = match &self.profiles {
+            Some(profiles) => profiles.check(tree, styles),
+            None => Vec::new(),
+        };
+        out.extend(conics(tree, styles));
+        out
+    }
+}
+
+/// An error for each element with a conic gradient, as a background or a
+/// mask: PDF has no shading for them. What is not displayed is not drawn, so
+/// that is no error.
+fn conics(tree: &Tree, styles: &[ComputedStyle]) -> Vec<Error> {
+    let conic = |s: &ComputedStyle| {
+        let mut layers = s.background_image.iter().chain(&s.mask_image);
+        layers.any(|image| matches!(image, LayerImage::Conic(_)))
+    };
+    if !styles.iter().any(conic) {
+        return Vec::new();
+    }
+    let paths = otf_treeframe_layout::node_paths(tree);
+    let mut out = Vec::new();
+    // Elements are numbered in document order, those not displayed too.
+    let mut stack = vec![(tree.root(), true)];
+    let mut index = 0;
+    while let Some((node, shown)) = stack.pop() {
+        if matches!(node, Node::Text(_)) {
+            continue;
+        }
+        let style = styles.get(index);
+        let shown = shown && style.is_none_or(|s| s.display != Display::None);
+        if shown && style.is_some_and(conic) {
+            let e = Error::unsupported("PDF output: conic gradients")
+                .with_subject("conic-gradient")
+                .with_hint(Some(CONIC_HINT));
+            out.push(place(e, Some(index), &paths));
+        }
+        index += 1;
+        if let Node::Element(e) = node {
+            stack.extend(e.children.iter().rev().map(|c| (c, shown)));
+        }
+    }
+    out
+}
+
+const CONIC_HINT: &str = "Use a linear or radial gradient, or an image of it.";
 
 /// The profiles of a document, and what they ask of its options.
 #[derive(Clone, Debug)]
@@ -335,7 +392,13 @@ impl PdfOptions {
         self
     }
 
-    pub(crate) fn profiles(&self) -> Option<Profiles> {
+    pub(crate) fn needs(&self) -> Needs {
+        Needs {
+            profiles: self.profiles(),
+        }
+    }
+
+    fn profiles(&self) -> Option<Profiles> {
         (!self.profiles.is_empty()).then(|| Profiles {
             ua: self.profiles.contains(&PdfProfile::Ua1),
             archival: self
@@ -468,7 +531,8 @@ impl PdfOptions {
 ///
 /// As [`render_scenes`](crate::render_scenes); `ERR_TREEFRAME_INVALID` for a
 /// `#id` link to an `id` no page shows, a font or image the writer cannot
-/// embed; `ERR_TREEFRAME_UNSUPPORTED` for what the writer cannot write yet.
+/// embed; `ERR_TREEFRAME_UNSUPPORTED` for what a PDF cannot have, such as a
+/// conic gradient.
 pub fn render_pdf(
     tree: &Tree,
     resources: &Resources,
@@ -480,7 +544,7 @@ pub fn render_pdf(
         &options.page,
         true,
         &Output {
-            pdf: options.profiles(),
+            pdf: Some(options.needs()),
             ..Output::default()
         },
     )?;

@@ -166,6 +166,9 @@ otf-treeframe-nodes, -style, -layout and -paint since.
   task runner does not read.
 
 ### Changed
+- **otf-typeset:** a conic gradient, as a background or a mask, is an
+  `ERR_TREEFRAME_UNSUPPORTED` at its node in PDF, which has none. `validate`
+  reports each one under `PdfOptions`; `render_pdf` stops before layout.
 - **otf-typeset (breaking):** built on TreeFrame 0.1, which has the tree, styles,
   layout and painting that began here. otf-typeset-tree, -style and -layout are
   no longer released: use otf-treeframe-nodes, -style and -layout.

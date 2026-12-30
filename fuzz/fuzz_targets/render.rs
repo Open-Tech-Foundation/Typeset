@@ -170,6 +170,12 @@ fuzz_target!(|data: &[u8]| {
                 if render_pdf(&tree, r, &held).is_ok() && pick / 240 % 8 == 0 {
                     assert!(render_pdf(&tree, r, &pdf).is_ok(), "a profile allowed more");
                 }
+                // What a PDF cannot have, `validate` finds.
+                if let Err(e) = render_pdf(&tree, r, &pdf)
+                    && e.code() == ErrorCode::Unsupported
+                {
+                    assert!(!validate(&tree, r, &pdf).is_empty(), "not found: {e}");
+                }
                 // A cancelled render says so, whatever else is wrong.
                 let token = CancelToken::new();
                 token.cancel();
