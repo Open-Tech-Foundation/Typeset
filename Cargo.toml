@@ -11,7 +11,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 # The organisation's one Rust version, as in Fonts and 2D-Engine.
 rust-version = "1.98.1"

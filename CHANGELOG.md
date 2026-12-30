@@ -8,6 +8,8 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 The tree, styles, layout and painting are now TreeFrame's crates. Entries below
 that name otf-typeset-tree, -style, -layout or -paint are about code that is in
 otf-treeframe-nodes, -style, -layout and -paint since.
