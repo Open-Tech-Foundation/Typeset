@@ -186,6 +186,8 @@ otf-treeframe-nodes, -style, -layout and -paint since.
 
   Goldens changed: all but `browser-defaults`, `icons`, `scheme-card-dark`,
   `scheme-card-light` and `side-breaks`.
+- `docs/SUPPORTED.md` says that an `img` or `svg` without `alt` is an error under
+  PDF/UA-1, which `validate` reports at its node.
 - x86-64 needs x86-64-v3, which includes AVX2 (Intel Core from 2013, AMD from
   2015), as the organisation's Code Policy sets out; any 64-bit ARM processor is
   supported. Build x86-64 programs with `-C target-cpu=x86-64-v3`.

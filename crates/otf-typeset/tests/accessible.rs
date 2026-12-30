@@ -536,3 +536,26 @@ fn a_document_has_one_pdf_a_profile() {
         ["a PDF has one PDF/A profile, not both PDF/A-2b and PDF/A-3b @ -"]
     );
 }
+
+/// As docs/SUPPORTED.md says: without a profile, an `img` nothing describes is
+/// a figure and an `svg` decoration.
+#[test]
+fn images_without_alt_need_it_only_under_pdf_ua() {
+    let json = r##"{"type": "div", "lang": "en", "children": [
+        {"type": "p", "children": [{"type": "#text", "text": "Text"}]},
+        {"type": "img", "src": "dot"},
+        {"type": "svg", "children": [{"type": "rect", "width": 8, "height": 8}]}]}"##;
+    let ua = options().profile(PdfProfile::Ua1);
+    let found = validate(&tree(json), &resources(), &ua);
+    let paths: Vec<_> = found.iter().filter_map(|d| d.path.as_deref()).collect();
+    assert_eq!(paths, ["div > img[1]", "div > svg[1]"]);
+    assert!(found.iter().all(|d| d.code == "ERR_TREEFRAME_INVALID"));
+    assert!(validate(&tree(json), &resources(), options()).is_empty());
+    assert_eq!(structure_of(json).matches("Figure").count(), 1);
+    // Said to be decoration, both pass.
+    let json = json
+        .replace(r#""src": "dot""#, r#""src": "dot", "alt": """#)
+        .replace(r#""type": "svg""#, r#""type": "svg", "alt": """#);
+    let made = render_pdf(&tree(&json), &resources(), &ua);
+    assert!(made.is_ok(), "{:?}", made.err());
+}

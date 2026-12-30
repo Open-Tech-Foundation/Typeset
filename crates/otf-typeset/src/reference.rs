@@ -223,7 +223,8 @@ Every PDF is tagged, so screen readers read it in the order of the tree. The tag
 | `ul`, `ol`, `li` | Lists, with their markers as labels |
 | `table` and its parts | Tables; a `th` heads its column in a `thead` or in a row of only `th`, else its row, unless `scope` says |
 | `img` with `alt`, `svg` with `alt` | Figures with that text |
-| `img` with `alt: \"\"`, `svg` without `alt` | Decoration |
+| `img` or `svg` with `alt: \"\"`, `svg` without `alt` | Decoration |
+| `img` without `alt` | A figure nothing describes |
 | `a` with `href` | Links |
 | `lang` | The language of the text inside |
 | Backgrounds, borders, shadows, repeated `thead`, `tfoot` and `fixed` boxes | Decoration |
@@ -233,6 +234,11 @@ Every PDF is tagged, so screen readers read it in the order of the tree. The tag
 node. PDF/UA-1 needs a title, `lang` on the root, an `alt` on every `img` and `svg`, headings \
 that start at `h1` and skip no level, `th` cells in every table, and rows of equal length. \
 PDF/A-1 needs a page without transparency.
+
+Under PDF/UA-1, an `img` or `svg` without `alt` is an error, not decoration: \
+`ERR_TREEFRAME_INVALID: not PDF/UA-1: has no alternate text (7.3) at div > svg[1]`. `validate` \
+reports each one, naming its node. Set `alt` to what it shows, or to `\"\"` if it is decoration. \
+Without that profile neither is an error.
 ";
 
 impl Supported {
