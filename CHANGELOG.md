@@ -172,6 +172,17 @@ otf-treeframe-nodes, -style, -layout and -paint since.
     TreeFrame's.
 - **otf-typeset (breaking):** Fonts 0.12, 2D-Engine 0.9, Pixels 0.12 and PDF 0.9
   (were 0.9, 0.6, 0.9 and 0.6), whose types are in the API.
+- **otf-typeset:** output that changes with TreeFrame, each file closer to
+  Chrome's than before or as the CSS specification asks:
+  - text, and what is on its lines, is on whole pixels in every line, not only
+    under `line-height: normal`: it moves up or down by less than a pixel;
+  - what is below a line of only an image or a box is 3 px higher;
+  - the gap beside a repeated `thead` or `tfoot` has the table's
+    `border-spacing`;
+  - dashed borders have whole dashes, the same at every corner.
+
+  Goldens changed: all but `browser-defaults`, `icons`, `scheme-card-dark`,
+  `scheme-card-light` and `side-breaks`.
 - x86-64 needs x86-64-v3, which includes AVX2 (Intel Core from 2013, AMD from
   2015), as the organisation's Code Policy sets out; any 64-bit ARM processor is
   supported. Build x86-64 programs with `-C target-cpu=x86-64-v3`.
