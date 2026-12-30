@@ -24,7 +24,7 @@ otf-treeframe-nodes, -style, -layout and -paint since.
 - **otf-typeset:** `ImageOptions::png_compression`: the PNG compression
   level, 0 to 9, passed to Pixels. A lower one is faster and the file
   larger; the pixels are the same. The default stays at 7. A level out of
-  range is `ERR_TYPESET_INVALID`.
+  range is `ERR_TREEFRAME_INVALID`.
 - **otf-typeset:** tagged PDF. Headings, paragraphs, lists, tables with
   header scopes and spans, figures with their `alt`, links and other
   languages are elements of the document's structure, in the order of the
@@ -41,7 +41,7 @@ otf-treeframe-nodes, -style, -layout and -paint since.
 - **otf-typeset-tree, otf-typeset-style, otf-typeset-layout, otf-typeset:**
   `CancelToken`, and `cancel` on every options type, to stop a render from
   another thread. It is checked between nodes and pages and gives
-  `ERR_TYPESET_CANCELLED` (`ErrorCode::Cancelled`), whatever else is wrong
+  `ERR_TREEFRAME_CANCELLED` (`ErrorCode::Cancelled`), whatever else is wrong
   with a tree cancelled before it starts.
 - **otf-typeset-tree:** `alt` on `img` and `svg`, and `scope` on `th`
   (`HeaderScope`).
@@ -172,8 +172,15 @@ otf-treeframe-nodes, -style, -layout and -paint since.
 - **otf-typeset (breaking):** built on TreeFrame 0.1, which has the tree, styles,
   layout and painting that began here. otf-typeset-tree, -style and -layout are
   no longer released: use otf-treeframe-nodes, -style and -layout.
-  - Error codes are `ERR_TREEFRAME_*`, but for a document over `max_pages`, which
-    stays `ERR_TYPESET_LIMIT`. `Error` has `code_name()` for the code as written.
+  - Error codes are TreeFrame's. `Error` has `code_name()` for the code as
+    written.
+
+    | Was | Is |
+    | --- | --- |
+    | `ERR_TYPESET_UNSUPPORTED` | `ERR_TREEFRAME_UNSUPPORTED` |
+    | `ERR_TYPESET_INVALID` | `ERR_TREEFRAME_INVALID` |
+    | `ERR_TYPESET_CANCELLED` | `ERR_TREEFRAME_CANCELLED` |
+    | `ERR_TYPESET_LIMIT` | `ERR_TREEFRAME_LIMIT`; over `max_pages` it stays `ERR_TYPESET_LIMIT` |
   - `Tree`, `Error` and `Limit` are otf-typeset's own types; `Tree` derefs to
     TreeFrame's.
 - **otf-typeset (breaking):** Fonts 0.12, 2D-Engine 0.9, Pixels 0.12 and PDF 0.9
