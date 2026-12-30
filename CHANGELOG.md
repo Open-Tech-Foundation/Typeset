@@ -13,6 +13,9 @@ that name otf-typeset-tree, -style, -layout or -paint are about code that is in
 otf-treeframe-nodes, -style, -layout and -paint since.
 
 ### Added
+- **otf-typeset:** PDF's tags come from TreeFrame's accessibility tree, so `role`
+  and `aria-*` count: a `role` PDF has is that element, `aria-label` describes a
+  figure, and what is `aria-hidden` is decoration.
 - **otf-typeset:** `layout_pages` and `Pages`, which break a tree into pages,
   `fields`, `PAGE_NUMBER` and `PAGE_COUNT`. They were otf-typeset-layout's.
 - **otf-typeset:** from TreeFrame 0.1: conic and repeating gradients, several
